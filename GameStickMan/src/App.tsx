@@ -1,0 +1,813 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CharacterSelectOverlay } from './components/CharacterSelectOverlay';
+import { GameHud } from './components/GameHud';
+import { OrientationOverlay, useOrientationLock } from './components/OrientationGuard';
+import { TouchControls, type TouchInputCallbacks } from './components/TouchControls';
+import {
+  TrainingAdminDrawer,
+  type TrainingAdminCallbacks,
+} from './components/TrainingAdminDrawer';
+import { ProceduralAudio } from './game/audio';
+import { DojoRenderer } from './game/renderer';
+import { createEmptyInput, DojoSimulation } from './game/simulation';
+import {
+  ARENA,
+  FIGHTER_LIST,
+  type BotDifficulty,
+  type BotFighterChoice,
+  type DummyBehavior,
+  type FighterId,
+  type GameMode,
+  type GameSpeedOption,
+  type HudSnapshot,
+} from './game/types';
+
+function hudChanged(a: HudSnapshot, b: HudSnapshot): boolean {
+  return (
+    a.phase !== b.phase ||
+    a.gameMode !== b.gameMode ||
+    a.botDifficulty !== b.botDifficulty ||
+    a.botFighterChoice !== b.botFighterChoice ||
+    a.fighterId !== b.fighterId ||
+    a.opponentFighterId !== b.opponentFighterId ||
+    a.opponentIsDummy !== b.opponentIsDummy ||
+    a.playerHp !== b.playerHp ||
+    a.playerGhostHp !== b.playerGhostHp ||
+    a.playerEnergy !== b.playerEnergy ||
+    a.playerBlocking !== b.playerBlocking ||
+    a.playerGuardStamina !== b.playerGuardStamina ||
+    a.playerGuardCooldown !== b.playerGuardCooldown ||
+    a.playerGuardBroken !== b.playerGuardBroken ||
+    a.dummyHp !== b.dummyHp ||
+    a.dummyGhostHp !== b.dummyGhostHp ||
+    a.opponentEnergy !== b.opponentEnergy ||
+    a.opponentUltimateReady !== b.opponentUltimateReady ||
+    a.opponentGuardStamina !== b.opponentGuardStamina ||
+    a.opponentGuardCooldown !== b.opponentGuardCooldown ||
+    a.opponentGuardBroken !== b.opponentGuardBroken ||
+    a.dummyMode !== b.dummyMode ||
+    a.dummyHealing !== b.dummyHealing ||
+    a.comboCount !== b.comboCount ||
+    a.comboDamage !== b.comboDamage ||
+    a.botComboCount !== b.botComboCount ||
+    a.botComboDamage !== b.botComboDamage ||
+    a.dashCooldown !== b.dashCooldown ||
+    a.skill1Cooldown !== b.skill1Cooldown ||
+    a.skill2Cooldown !== b.skill2Cooldown ||
+    a.ultimateReady !== b.ultimateReady ||
+    a.ultimateActive !== b.ultimateActive ||
+    a.playerAwakeningTimer !== b.playerAwakeningTimer ||
+    a.opponentAwakeningTimer !== b.opponentAwakeningTimer ||
+    a.awakeningCutsceneActive !== b.awakeningCutsceneActive ||
+    a.awakeningCutsceneStage !== b.awakeningCutsceneStage ||
+    a.realManZCutsceneFullscreen !== b.realManZCutsceneFullscreen ||
+    a.winner !== b.winner ||
+    a.koBannerActive !== b.koBannerActive ||
+    a.playerMaxCombo !== b.playerMaxCombo ||
+    a.playerParries !== b.playerParries ||
+    a.playerLockoutReady !== b.playerLockoutReady ||
+    a.playerLockoutWindowTimer !== b.playerLockoutWindowTimer ||
+    a.playerSkillLockoutTimer !== b.playerSkillLockoutTimer ||
+    a.opponentSkillLockoutTimer !== b.opponentSkillLockoutTimer ||
+    a.lockoutGrabActive !== b.lockoutGrabActive ||
+    a.playerAdminBlocks !== b.playerAdminBlocks ||
+    a.playerAdminM1Charge !== b.playerAdminM1Charge ||
+    a.playerAdminSaveStateTimer !== b.playerAdminSaveStateTimer ||
+    a.opponentAdminBlocks !== b.opponentAdminBlocks ||
+    a.opponentAdminM1Charge !== b.opponentAdminM1Charge ||
+    a.playerFreshHair !== b.playerFreshHair ||
+    a.playerCombing !== b.playerCombing ||
+    a.opponentFreshHair !== b.opponentFreshHair ||
+    a.opponentCombing !== b.opponentCombing ||
+    a.playerChainOpener !== b.playerChainOpener ||
+    a.playerChainTimer !== b.playerChainTimer ||
+    a.playerAuraWalkDebuffTimer !== b.playerAuraWalkDebuffTimer ||
+    a.playerCancelledZDebuffTimer !== b.playerCancelledZDebuffTimer ||
+    a.playerFlashStunTimer !== b.playerFlashStunTimer ||
+    a.opponentAuraWalkDebuffTimer !== b.opponentAuraWalkDebuffTimer ||
+    a.opponentCancelledZDebuffTimer !== b.opponentCancelledZDebuffTimer ||
+    a.opponentFlashStunTimer !== b.opponentFlashStunTimer ||
+    a.trainingNoCooldown !== b.trainingNoCooldown ||
+    a.trainingInfiniteAwakening !== b.trainingInfiniteAwakening ||
+    a.trainingP1GodMode !== b.trainingP1GodMode ||
+    a.trainingDummyGodMode !== b.trainingDummyGodMode ||
+    a.trainingDummyFighterId !== b.trainingDummyFighterId ||
+    a.trainingDummyBehavior !== b.trainingDummyBehavior ||
+    a.trainingForcedSkillId !== b.trainingForcedSkillId ||
+    a.trainingAutoLoop !== b.trainingAutoLoop ||
+    a.trainingAutoLoopCountdown !== b.trainingAutoLoopCountdown ||
+    a.trainingGameSpeed !== b.trainingGameSpeed ||
+    a.trainingShowHitboxes !== b.trainingShowHitboxes
+  );
+}
+
+function parseFighterParam(raw: string | null): FighterId | null {
+  if (
+    raw === 'crimson' ||
+    raw === 'azure' ||
+    raw === 'void' ||
+    raw === 'tdl' ||
+    raw === 'admin' ||
+    raw === 'american' ||
+    raw === 'strength' ||
+    raw === 'realman'
+  ) {
+    return raw;
+  }
+  return null;
+}
+
+export default function App() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const simRef = useRef<DojoSimulation | null>(null);
+  const rendererRef = useRef<DojoRenderer | null>(null);
+  const audioRef = useRef<ProceduralAudio | null>(null);
+
+  // Unified keyboard + touch input hub (never triggers React renders)
+  const keysHeldRef = useRef<Set<string>>(new Set());
+  const touchMoveXRef = useRef(0);
+  const touchJumpHeldRef = useRef(false);
+  const touchBlockHeldRef = useRef(false);
+  const edgeQueueRef = useRef({
+    jump: false,
+    attack: false,
+    dash: false,
+    block: false,
+    skill1: false,
+    skill2: false,
+    subSkill: false,
+    ultimate: false,
+  });
+
+  // Lazily construct simulation once (lands directly on Character Select unless ?autostart=1)
+  if (!simRef.current) {
+    const initialSim = new DojoSimulation();
+    const params =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const requestedFighter = parseFighterParam(params?.get('fighter') ?? null);
+    if (requestedFighter) {
+      initialSim.selectFighter(requestedFighter, false);
+    }
+    const requestedDifficulty = params?.get('difficulty');
+    if (requestedDifficulty === 'normal' || requestedDifficulty === 'aggressive') {
+      initialSim.setBotDifficulty(requestedDifficulty);
+    }
+    const requestedBot = params?.get('bot');
+    if (
+      requestedBot === 'random' ||
+      requestedBot === 'crimson' ||
+      requestedBot === 'azure' ||
+      requestedBot === 'void' ||
+      requestedBot === 'tdl' ||
+      requestedBot === 'admin' ||
+      requestedBot === 'american' ||
+      requestedBot === 'strength' ||
+      requestedBot === 'realman'
+    ) {
+      initialSim.setBotFighterChoice(requestedBot);
+    }
+    if (params?.get('mode') === 'bot') {
+      initialSim.setGameMode('bot');
+    }
+    if (params?.get('autostart') === '1') {
+      initialSim.resetAndRefill(false);
+      initialSim.setPhase('playing');
+    }
+    simRef.current = initialSim;
+  }
+  if (!rendererRef.current) {
+    rendererRef.current = new DojoRenderer();
+  }
+  if (!audioRef.current) {
+    audioRef.current = new ProceduralAudio();
+  }
+
+  const [hud, setHud] = useState<HudSnapshot>(() => simRef.current!.getHudSnapshot());
+  const hudRef = useRef<HudSnapshot>(hud);
+  const [muted, setMuted] = useState(false);
+  const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
+
+  const orientation = useOrientationLock();
+
+  const clearInputs = useCallback(() => {
+    keysHeldRef.current.clear();
+    touchMoveXRef.current = 0;
+    touchJumpHeldRef.current = false;
+    touchBlockHeldRef.current = false;
+    edgeQueueRef.current.jump = false;
+    edgeQueueRef.current.attack = false;
+    edgeQueueRef.current.dash = false;
+    edgeQueueRef.current.block = false;
+    edgeQueueRef.current.skill1 = false;
+    edgeQueueRef.current.skill2 = false;
+    edgeQueueRef.current.subSkill = false;
+    edgeQueueRef.current.ultimate = false;
+  }, []);
+
+  const syncHudImmediate = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim) return;
+    const snap = sim.getHudSnapshot();
+    hudRef.current = snap;
+    setHud(snap);
+    document.body.dataset.state = snap.phase;
+    document.body.dataset.fighter = snap.fighterId;
+    document.body.dataset.mode = snap.gameMode;
+  }, []);
+
+  const handleSelectFighter = useCallback(
+    (id: FighterId) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      audioRef.current?.unlock();
+      sim.selectFighter(id, false);
+      audioRef.current?.play({ type: 'ui_select' });
+      syncHudImmediate();
+    },
+    [syncHudImmediate]
+  );
+
+  const handleSetGameMode = useCallback(
+    (mode: GameMode) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      audioRef.current?.unlock();
+      if (mode !== 'training') {
+        setAdminDrawerOpen(false);
+      }
+      sim.setGameMode(mode);
+      audioRef.current?.play({ type: 'ui_select' });
+      syncHudImmediate();
+    },
+    [syncHudImmediate]
+  );
+
+  const handleSetBotDifficulty = useCallback(
+    (difficulty: BotDifficulty) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      audioRef.current?.unlock();
+      sim.setBotDifficulty(difficulty);
+      audioRef.current?.play({ type: 'ui_select' });
+      syncHudImmediate();
+    },
+    [syncHudImmediate]
+  );
+
+  const handleSetBotFighterChoice = useCallback(
+    (choice: BotFighterChoice) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      audioRef.current?.unlock();
+      sim.setBotFighterChoice(choice);
+      audioRef.current?.play({ type: 'ui_select' });
+      syncHudImmediate();
+    },
+    [syncHudImmediate]
+  );
+
+  const handleEnterArena = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim) return;
+    audioRef.current?.unlock();
+    clearInputs();
+    sim.resetAndRefill(false);
+    sim.setPhase('playing');
+    audioRef.current?.play({ type: 'ui_select' });
+    syncHudImmediate();
+  }, [clearInputs, syncHudImmediate]);
+
+  const handleRematch = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim) return;
+    audioRef.current?.unlock();
+    clearInputs();
+    sim.rematch();
+    audioRef.current?.play({ type: 'ui_select' });
+    syncHudImmediate();
+  }, [clearInputs, syncHudImmediate]);
+
+  const handleTogglePause = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim || sim.phase === 'select' || sim.phase === 'ko' || sim.awakeningCutsceneTimer > 0) return;
+    clearInputs();
+    sim.setPhase(sim.phase === 'paused' ? 'playing' : 'paused');
+    syncHudImmediate();
+  }, [clearInputs, syncHudImmediate]);
+
+  const handleSwitchFighter = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim) return;
+    audioRef.current?.unlock();
+    clearInputs();
+    setAdminDrawerOpen(false);
+    sim.resetAndRefill(false);
+    sim.setPhase('select');
+    syncHudImmediate();
+  }, [clearInputs, syncHudImmediate]);
+
+  const handleToggleDummyMode = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim) return;
+    audioRef.current?.unlock();
+    sim.toggleDummyMode();
+    syncHudImmediate();
+  }, [syncHudImmediate]);
+
+  const handleResetRefill = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim || sim.awakeningCutsceneTimer > 0) return;
+    audioRef.current?.unlock();
+    if (sim.gameMode === 'bot') {
+      sim.rematch();
+    } else {
+      sim.resetAndRefill(true);
+    }
+    syncHudImmediate();
+  }, [syncHudImmediate]);
+
+  const handleToggleMute = useCallback(() => {
+    audioRef.current?.unlock();
+    setMuted((prev) => {
+      const next = !prev;
+      audioRef.current?.setMuted(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleAdminDrawer = useCallback(() => {
+    audioRef.current?.unlock();
+    setAdminDrawerOpen((prev) => !prev);
+  }, []);
+
+  const trainingAdminCallbacks = useMemo<TrainingAdminCallbacks>(
+    () => ({
+      onSetNoCooldown: (enabled: boolean) => {
+        audioRef.current?.unlock();
+        simRef.current?.setTrainingNoCooldown(enabled);
+        syncHudImmediate();
+      },
+      onSetInfiniteAwakening: (enabled: boolean) => {
+        audioRef.current?.unlock();
+        simRef.current?.setTrainingInfiniteAwakening(enabled);
+        syncHudImmediate();
+      },
+      onSetP1GodMode: (enabled: boolean) => {
+        audioRef.current?.unlock();
+        simRef.current?.setTrainingP1GodMode(enabled);
+        syncHudImmediate();
+      },
+      onSetDummyGodMode: (enabled: boolean) => {
+        audioRef.current?.unlock();
+        simRef.current?.setTrainingDummyGodMode(enabled);
+        syncHudImmediate();
+      },
+      onFillMaxResources: () => {
+        audioRef.current?.unlock();
+        simRef.current?.fillMaxResources();
+        syncHudImmediate();
+      },
+      onSetDummyFighter: (id: FighterId) => {
+        audioRef.current?.unlock();
+        simRef.current?.setTrainingDummyFighter(id);
+        audioRef.current?.play({ type: 'ui_select' });
+        syncHudImmediate();
+      },
+      onSetDummyBehavior: (behavior: DummyBehavior) => {
+        audioRef.current?.unlock();
+        simRef.current?.setTrainingDummyBehavior(behavior);
+        audioRef.current?.play({ type: 'ui_select' });
+        syncHudImmediate();
+      },
+      onSetForcedSkill: (skillId: string) => {
+        audioRef.current?.unlock();
+        simRef.current?.setTrainingForcedSkill(skillId);
+        syncHudImmediate();
+      },
+      onTriggerForcedSkill: () => {
+        audioRef.current?.unlock();
+        simRef.current?.triggerDummyForcedSkill();
+        syncHudImmediate();
+      },
+      onSetAutoLoop: (enabled: boolean) => {
+        audioRef.current?.unlock();
+        simRef.current?.setTrainingAutoLoop(enabled);
+        syncHudImmediate();
+      },
+      onResetCenter: () => {
+        audioRef.current?.unlock();
+        simRef.current?.resetCenterPositions();
+        audioRef.current?.play({ type: 'ui_select' });
+        syncHudImmediate();
+      },
+      onSetGameSpeed: (speed: GameSpeedOption) => {
+        audioRef.current?.unlock();
+        simRef.current?.setTrainingGameSpeed(speed);
+        audioRef.current?.play({ type: 'ui_select' });
+        syncHudImmediate();
+      },
+      onSetShowHitboxes: (enabled: boolean) => {
+        audioRef.current?.unlock();
+        simRef.current?.setTrainingShowHitboxes(enabled);
+        syncHudImmediate();
+      },
+      onClose: () => {
+        setAdminDrawerOpen(false);
+      },
+    }),
+    [syncHudImmediate]
+  );
+
+  const touchCallbacks = useMemo<TouchInputCallbacks>(
+    () => ({
+      setMoveX: (x: number) => {
+        audioRef.current?.unlock();
+        touchMoveXRef.current = x;
+      },
+      setJumpHeld: (held: boolean) => {
+        touchJumpHeldRef.current = held;
+      },
+      setBlockHeld: (held: boolean) => {
+        touchBlockHeldRef.current = held;
+      },
+      triggerBlock: () => {
+        audioRef.current?.unlock();
+        edgeQueueRef.current.block = true;
+      },
+      triggerJump: () => {
+        audioRef.current?.unlock();
+        edgeQueueRef.current.jump = true;
+      },
+      triggerAttack: () => {
+        audioRef.current?.unlock();
+        edgeQueueRef.current.attack = true;
+      },
+      triggerDash: () => {
+        audioRef.current?.unlock();
+        edgeQueueRef.current.dash = true;
+      },
+      triggerSkill1: () => {
+        audioRef.current?.unlock();
+        edgeQueueRef.current.skill1 = true;
+      },
+      triggerSkill2: () => {
+        audioRef.current?.unlock();
+        edgeQueueRef.current.skill2 = true;
+      },
+      triggerSubSkill: () => {
+        audioRef.current?.unlock();
+        edgeQueueRef.current.subSkill = true;
+      },
+      triggerUltimate: () => {
+        audioRef.current?.unlock();
+        edgeQueueRef.current.ultimate = true;
+      },
+    }),
+    []
+  );
+
+  // Sync body dataset attributes on initial mount
+  useEffect(() => {
+    document.body.dataset.state = simRef.current?.phase ?? 'select';
+    document.body.dataset.fighter = simRef.current?.fighterId ?? 'crimson';
+    document.body.dataset.mode = simRef.current?.gameMode ?? 'training';
+  }, []);
+
+  // Keyboard listeners + blur/visibility hygiene
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      if (document.activeElement?.tagName === 'SELECT') return;
+
+      const code = e.code;
+
+      if (code === 'KeyM') {
+        e.preventDefault();
+        handleToggleMute();
+        return;
+      }
+
+      // Character Select keyboard navigation
+      if (sim.phase === 'select') {
+        if (code === 'ArrowLeft' || code === 'KeyA') {
+          e.preventDefault();
+          const idx = FIGHTER_LIST.findIndex((f) => f.id === sim.fighterId);
+          const next = FIGHTER_LIST[(idx - 1 + FIGHTER_LIST.length) % FIGHTER_LIST.length];
+          handleSelectFighter(next.id);
+          return;
+        }
+        if (code === 'ArrowRight' || code === 'KeyD') {
+          e.preventDefault();
+          const idx = FIGHTER_LIST.findIndex((f) => f.id === sim.fighterId);
+          const next = FIGHTER_LIST[(idx + 1) % FIGHTER_LIST.length];
+          handleSelectFighter(next.id);
+          return;
+        }
+        if (code === 'Enter' || code === 'Space') {
+          e.preventDefault();
+          handleEnterArena();
+        }
+        return;
+      }
+
+      // KO overlay quick rematch
+      if (sim.phase === 'ko') {
+        if (code === 'Enter' || code === 'Space' || code === 'KeyR') {
+          e.preventDefault();
+          handleRematch();
+        } else if (code === 'Escape') {
+          e.preventDefault();
+          handleSwitchFighter();
+        }
+        return;
+      }
+
+      // Unskippable 4.5s Awakening cutscene blocks Esc/P/R and combat interrupts
+      if (sim.awakeningCutsceneTimer > 0) {
+        return;
+      }
+
+      if (code === 'Escape' || code === 'KeyP') {
+        e.preventDefault();
+        handleTogglePause();
+        return;
+      }
+
+      if (code === 'Backspace' && sim.phase === 'playing') {
+        e.preventDefault();
+        handleResetRefill();
+        return;
+      }
+
+      if (sim.phase !== 'playing') return;
+
+      audioRef.current?.unlock();
+
+      if (
+        code === 'Space' ||
+        code === 'ArrowUp' ||
+        code === 'ArrowDown' ||
+        code === 'ArrowLeft' ||
+        code === 'ArrowRight'
+      ) {
+        e.preventDefault();
+      }
+
+      const alreadyHeld = keysHeldRef.current.has(code);
+      keysHeldRef.current.add(code);
+
+      if (!alreadyHeld) {
+        if (code === 'KeyW' || code === 'Space' || code === 'ArrowUp') {
+          edgeQueueRef.current.jump = true;
+        } else if (code === 'KeyS' || code === 'ArrowDown' || code === 'KeyH') {
+          edgeQueueRef.current.block = true;
+        } else if (code === 'KeyJ') {
+          edgeQueueRef.current.attack = true;
+        } else if (code === 'KeyK' || code === 'ShiftLeft' || code === 'ShiftRight') {
+          edgeQueueRef.current.dash = true;
+        } else if (code === 'KeyL') {
+          edgeQueueRef.current.skill1 = true;
+        } else if (code === 'KeyU') {
+          edgeQueueRef.current.skill2 = true;
+        } else if (code === 'KeyR' && sim.fighterId === 'realman') {
+          e.preventDefault();
+          edgeQueueRef.current.subSkill = true;
+        } else if (code === 'KeyI' || code === 'KeyO') {
+          edgeQueueRef.current.ultimate = true;
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysHeldRef.current.delete(e.code);
+    };
+
+    const onBlur = () => {
+      clearInputs();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        clearInputs();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [
+    clearInputs,
+    handleEnterArena,
+    handleRematch,
+    handleResetRefill,
+    handleSelectFighter,
+    handleSwitchFighter,
+    handleToggleMute,
+    handleTogglePause,
+  ]);
+
+  // Isolated 60FPS Canvas Fixed-Timestep Loop (mounted once)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    const sim = simRef.current;
+    const renderer = rendererRef.current;
+    const audio = audioRef.current;
+    if (!canvas || !container || !sim || !renderer || !audio) return;
+
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+
+    let viewW = container.clientWidth || window.innerWidth;
+    let viewH = container.clientHeight || window.innerHeight;
+
+    const resizeCanvas = () => {
+      viewW = Math.max(1, container.clientWidth || window.innerWidth);
+      viewH = Math.max(1, container.clientHeight || window.innerHeight);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(viewW * dpr);
+      canvas.height = Math.round(viewH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    resizeCanvas();
+    const ro = new ResizeObserver(resizeCanvas);
+    ro.observe(container);
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let accumulator = 0;
+
+    const frame = (now: number) => {
+      const rawDt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+      const timeSpeed = sim.getEffectiveTimeSpeed();
+      const maxSteps = Math.max(4, Math.ceil(4 * timeSpeed));
+      accumulator = Math.min(accumulator + rawDt * timeSpeed, ARENA.FIXED_DT * maxSteps);
+
+      let steps = 0;
+      while (accumulator >= ARENA.FIXED_DT && steps < maxSteps) {
+        const held = keysHeldRef.current;
+        let keyMoveX = 0;
+        if (held.has('KeyA') || held.has('ArrowLeft')) keyMoveX -= 1;
+        if (held.has('KeyD') || held.has('ArrowRight')) keyMoveX += 1;
+
+        const moveX = keyMoveX !== 0 ? keyMoveX : touchMoveXRef.current;
+        const jumpHeld =
+          held.has('KeyW') ||
+          held.has('Space') ||
+          held.has('ArrowUp') ||
+          touchJumpHeldRef.current;
+        const blockHeld =
+          held.has('KeyS') ||
+          held.has('ArrowDown') ||
+          held.has('KeyH') ||
+          touchBlockHeldRef.current;
+
+        const input = createEmptyInput();
+        input.moveX = moveX;
+        input.jumpHeld = jumpHeld;
+        input.blockHeld = blockHeld;
+        input.jumpJustPressed = edgeQueueRef.current.jump;
+        input.blockJustPressed = edgeQueueRef.current.block;
+        input.attackJustPressed = edgeQueueRef.current.attack;
+        input.dashJustPressed = edgeQueueRef.current.dash;
+        input.skill1JustPressed = edgeQueueRef.current.skill1;
+        input.skill2JustPressed = edgeQueueRef.current.skill2;
+        input.subSkillJustPressed = edgeQueueRef.current.subSkill;
+        input.ultimateJustPressed = edgeQueueRef.current.ultimate;
+
+        // Clear single-frame edges right after consuming
+        edgeQueueRef.current.jump = false;
+        edgeQueueRef.current.block = false;
+        edgeQueueRef.current.attack = false;
+        edgeQueueRef.current.dash = false;
+        edgeQueueRef.current.skill1 = false;
+        edgeQueueRef.current.skill2 = false;
+        edgeQueueRef.current.subSkill = false;
+        edgeQueueRef.current.ultimate = false;
+
+        sim.step(ARENA.FIXED_DT, input);
+
+        // Drain synthesized sound events
+        const sounds = sim.drainSounds();
+        for (let i = 0; i < sounds.length; i++) {
+          audio.play(sounds[i]);
+        }
+
+        accumulator -= ARENA.FIXED_DT;
+        steps += 1;
+      }
+
+      // Render frame at display refresh rate
+      renderer.render(ctx, sim, viewW, viewH, rawDt * timeSpeed);
+
+      // Sync React HUD only when observable state changes
+      const nextHud = sim.getHudSnapshot();
+      if (hudChanged(hudRef.current, nextHud)) {
+        hudRef.current = nextHud;
+        document.body.dataset.state = nextHud.phase;
+        setHud(nextHud);
+      }
+
+      rafId = window.requestAnimationFrame(frame);
+    };
+
+    rafId = window.requestAnimationFrame(frame);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, []);
+
+  return (
+    <main className="relative h-full w-full overflow-hidden bg-[#090A0E] select-none">
+      {/* Isolated Full-Viewport Canvas Layer */}
+      <div
+        ref={containerRef}
+        className="fixed inset-0 z-0 h-full w-full"
+        style={{ touchAction: 'none' }}
+      >
+        <canvas
+          ref={canvasRef}
+          data-testid="dojo-canvas"
+          className="block h-full w-full"
+          style={{ touchAction: 'none' }}
+        />
+      </div>
+
+      {/* Direct Landing: Dark Ink-Wash Character Selection Screen */}
+      {hud.phase === 'select' && (
+        <CharacterSelectOverlay
+          selectedFighterId={hud.fighterId}
+          gameMode={hud.gameMode}
+          botDifficulty={hud.botDifficulty}
+          botFighterChoice={hud.botFighterChoice}
+          muted={muted}
+          isFullscreen={orientation.isFullscreen}
+          onSelectFighter={handleSelectFighter}
+          onSetGameMode={handleSetGameMode}
+          onSetBotDifficulty={handleSetBotDifficulty}
+          onSetBotFighterChoice={handleSetBotFighterChoice}
+          onEnterArena={handleEnterArena}
+          onToggleMute={handleToggleMute}
+          onToggleFullscreen={orientation.toggleLandscapeFullscreen}
+        />
+      )}
+
+      {/* Active Arena HUD + Multi-Touch Controls + KO Overlay */}
+      {hud.phase !== 'select' && (
+        <>
+          <GameHud
+            hud={hud}
+            muted={muted}
+            isFullscreen={orientation.isFullscreen}
+            adminDrawerOpen={adminDrawerOpen}
+            onToggleAdminDrawer={handleToggleAdminDrawer}
+            onToggleDummyMode={handleToggleDummyMode}
+            onResetRefill={handleResetRefill}
+            onRematch={handleRematch}
+            onSwitchFighter={handleSwitchFighter}
+            onToggleFullscreen={orientation.toggleLandscapeFullscreen}
+            onToggleMute={handleToggleMute}
+            onTogglePause={handleTogglePause}
+          />
+          {hud.phase === 'playing' &&
+            hud.gameMode === 'training' &&
+            adminDrawerOpen &&
+            !hud.awakeningCutsceneActive &&
+            !hud.realManZCutsceneFullscreen && (
+              <TrainingAdminDrawer hud={hud} callbacks={trainingAdminCallbacks} />
+            )}
+          {hud.phase === 'playing' && (
+            <TouchControls hud={hud} callbacks={touchCallbacks} />
+          )}
+        </>
+      )}
+
+      {/* Mobile Portrait Orientation Prompt (Fullscreen & Lock Landscape + Continue in Portrait) */}
+      <OrientationOverlay
+        visible={orientation.isPortraitMobile && !orientation.portraitDismissed}
+        onLockLandscape={orientation.toggleLandscapeFullscreen}
+        onContinuePortrait={orientation.dismissPortrait}
+      />
+    </main>
+  );
+}
