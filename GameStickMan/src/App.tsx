@@ -203,8 +203,17 @@ export default function App() {
     const onVisibility = () => {
       audioRef.current?.handleVisibilityChange(document.hidden);
     };
+    const onFirstGesture = () => {
+      audioRef.current?.unlock();
+    };
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('keydown', onFirstGesture, { passive: true });
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+    };
   }, []);
 
   useEffect(() => {
@@ -679,7 +688,7 @@ export default function App() {
           edgeQueueRef.current.skill1 = true;
         } else if (code === 'KeyU') {
           edgeQueueRef.current.skill2 = true;
-        } else if (code === 'KeyR' && sim.fighterId === 'realman') {
+        } else if (code === 'KeyR' && (sim.gameMode === 'pvp' && sim.pvpRole === 'guest' ? sim.opponentFighterId : sim.fighterId) === 'realman') {
           e.preventDefault();
           edgeQueueRef.current.subSkill = true;
         } else if (code === 'KeyI' || code === 'KeyO') {
@@ -854,7 +863,8 @@ export default function App() {
         if (sim.gameMode === 'pvp' && sim.phase === 'playing') {
           const bits = encodeInputBits(input);
           inputHeartbeatTick += 1;
-          if (bits !== lastSentInputBits || inputHeartbeatTick >= 6) {
+          const hasEdgeAction = (bits & 0x07f4) !== 0;
+          if (hasEdgeAction || bits !== lastSentInputBits || inputHeartbeatTick >= 6) {
             lastSentInputBits = bits;
             inputHeartbeatTick = 0;
             pvpSeqRef.current += 1;

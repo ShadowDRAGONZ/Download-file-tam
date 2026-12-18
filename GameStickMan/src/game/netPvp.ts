@@ -76,6 +76,9 @@ export const INPUT_BIT = {
   SKILL1: 1 << 6,
   SKILL2: 1 << 7,
   ULT: 1 << 8,
+  SUBSKILL: 1 << 9,
+  BLOCK_JUST: 1 << 10,
+  JUMP_HELD: 1 << 11,
 } as const;
 
 export function encodeInputBits(inp: InputState): number {
@@ -89,6 +92,9 @@ export function encodeInputBits(inp: InputState): number {
   if (inp.skill1JustPressed) b |= INPUT_BIT.SKILL1;
   if (inp.skill2JustPressed) b |= INPUT_BIT.SKILL2;
   if (inp.ultimateJustPressed) b |= INPUT_BIT.ULT;
+  if (inp.subSkillJustPressed) b |= INPUT_BIT.SUBSKILL;
+  if (inp.blockJustPressed) b |= INPUT_BIT.BLOCK_JUST;
+  if (inp.jumpHeld) b |= INPUT_BIT.JUMP_HELD;
   return b;
 }
 
@@ -97,15 +103,15 @@ export function decodeInputBits(bits: number): InputState {
   const right = (bits & INPUT_BIT.RIGHT) !== 0;
   return {
     moveX: left && !right ? -1 : right && !left ? 1 : 0,
-    jumpHeld: (bits & INPUT_BIT.JUMP) !== 0,
+    jumpHeld: (bits & (INPUT_BIT.JUMP | INPUT_BIT.JUMP_HELD)) !== 0,
     jumpJustPressed: (bits & INPUT_BIT.JUMP) !== 0,
     blockHeld: (bits & INPUT_BIT.BLOCK) !== 0,
-    blockJustPressed: false,
+    blockJustPressed: (bits & INPUT_BIT.BLOCK_JUST) !== 0,
     attackJustPressed: (bits & INPUT_BIT.ATTACK) !== 0,
     dashJustPressed: (bits & INPUT_BIT.DASH) !== 0,
     skill1JustPressed: (bits & INPUT_BIT.SKILL1) !== 0,
     skill2JustPressed: (bits & INPUT_BIT.SKILL2) !== 0,
-    subSkillJustPressed: false,
+    subSkillJustPressed: (bits & INPUT_BIT.SUBSKILL) !== 0,
     ultimateJustPressed: (bits & INPUT_BIT.ULT) !== 0,
   };
 }

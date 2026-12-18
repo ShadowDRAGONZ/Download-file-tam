@@ -264,7 +264,7 @@ export class MatchRoom {
       case 'guest_input': {
         // Strictly enforce slot authority: ONLY guest can send guest_input
         if (meta.slot !== 'guest') return;
-        const bits = typeof msg.bits === 'number' ? (msg.bits | 0) : 0;
+        const bits = typeof msg.bits === 'number' ? (msg.bits | 0) & 0x3fff : 0;
         const seq = typeof msg.seq === 'number' ? (msg.seq | 0) : 0;
         this.broadcast({ type: 'guest_input', bits, seq }, ws);
         break;
@@ -272,7 +272,7 @@ export class MatchRoom {
       case 'host_input': {
         // Strictly enforce slot authority: ONLY host can send host_input
         if (meta.slot !== 'host') return;
-        const bits = typeof msg.bits === 'number' ? (msg.bits | 0) & 0xfff : 0;
+        const bits = typeof msg.bits === 'number' ? (msg.bits | 0) & 0x3fff : 0;
         const seq = typeof msg.seq === 'number' ? (msg.seq | 0) : 0;
         this.broadcast({ type: 'host_input', bits, seq }, ws);
         break;

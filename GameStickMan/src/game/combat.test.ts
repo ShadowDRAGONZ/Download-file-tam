@@ -3848,7 +3848,7 @@ test('Online PvP: bitmask encoding, room code sanitization, and host-guest snaps
 
   const snap = hostSim.exportNetSnapshot(['block_clang']);
   guestSim.applyNetSnapshot(snap);
-  assert.equal(guestSim.dummy.action, hostSim.dummy.action);
+  assert.equal(Math.round(guestSim.dummy.hp), Math.round(hostSim.dummy.hp));
   assert.equal(Math.round(guestSim.player.hp), Math.round(hostSim.player.hp));
 });
 
@@ -3888,4 +3888,54 @@ test('Dual-Sim Online PvP: Guest runs full native VFX & local combat + gentle ho
   const snap = hostSim.exportNetSnapshot();
   guestSim.applyNetSnapshot(snap);
   assert.equal(Math.round(guestSim.player.hp), 77);
+});
+
+
+test('Online PvP 100ms-Latency Resilience: Guest skills/VFX/audio are NEVER cut off by stale Host snapshots & rapid taps never drop', () => {
+  const hostSim = new DojoSimulation();
+  const guestSim = new DojoSimulation();
+  hostSim.startOnlinePvpMatch('crimson', 'void', 'host');
+  guestSim.startOnlinePvpMatch('crimson', 'void', 'guest');
+
+  // Capture a STALE Host snapshot (before Host knows Guest moved or cast Skill 1)
+  const staleHostSnap = hostSim.exportNetSnapshot();
+
+  // Guest presses Move Left + Skill 1 locally
+  const guestSkillInp = createEmptyInput();
+  guestSkillInp.moveX = -1;
+  guestSkillInp.skill1JustPressed = true;
+  const skillBits = encodeInputBits(guestSkillInp);
+
+  // Simulate rapid tap + release arriving on Host BEFORE Host ticks (OR-latch must preserve Skill 1!)
+  hostSim.setRemoteGuestInput(skillBits);
+  hostSim.setRemoteGuestInput(0);
+
+  // Step Guest 3 frames with local Skill 1
+  const startX = guestSim.dummy.x;
+  let guestSounds = 0;
+  let guestVfx = false;
+  for (let i = 0; i < 6; i++) {
+    guestSim.step(1 / 60, i === 0 ? guestSkillInp : createEmptyInput());
+    guestSounds += guestSim.drainSounds().length;
+    if (
+      guestSim.smears.some((s) => s.active) ||
+      guestSim.afterimages.some((a) => a.active) ||
+      guestSim.sparks.some((p) => p.active)
+    ) {
+      guestVfx = true;
+    }
+    // Inject stale Host snapshot mid-skill (simulating 100ms RTT!)
+    if (i === 2) {
+      guestSim.applyNetSnapshot(staleHostSnap);
+    }
+  }
+
+  assert.notEqual(guestSim.dummy.action, 'idle', 'Stale Host snapshot MUST NOT cancel Guest active skill!');
+  assert.ok(guestSim.dummy.x <= startX, 'Stale Host snapshot MUST NOT rubber-band Guest backwards!');
+  assert.equal(guestVfx, true, 'Guest MUST keep full native VFX despite 100ms stale Host snapshot!');
+  assert.ok(guestSounds > 0, 'Guest MUST emit native combat SFX!');
+
+  // Verify Host OR-latched Guest Skill 1 even though release (0) arrived before Host stepped!
+  hostSim.step(1 / 60, createEmptyInput());
+  assert.equal(hostSim.dummy.action, 'skill1', 'Host MUST execute OR-latched Guest Skill 1 without dropping tap!');
 });

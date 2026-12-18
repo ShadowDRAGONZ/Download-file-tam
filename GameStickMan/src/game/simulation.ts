@@ -149,6 +149,7 @@ export class DojoSimulation {
   private lastGuestBits = 0;
   private remoteHostInput: InputState = createEmptyInput();
   private lastHostBits = 0;
+  private guestLocalActionGraceTimer = 0;
   public botDifficulty: BotDifficulty = 'normal';
   public botFighterChoice: BotFighterChoice = 'random';
 
@@ -1929,47 +1930,56 @@ export class DojoSimulation {
     this.lastGuestBits = 0;
     this.remoteHostInput = createEmptyInput();
     this.lastHostBits = 0;
+    this.guestLocalActionGraceTimer = 0;
     this.resetAndRefill(false);
     this.phase = 'playing';
   }
 
   public setRemoteHostInput(bits: number): void {
-    const safeBits = (bits | 0) & 0xfff;
+    const safeBits = (bits | 0) & 0x3fff;
     const prev = this.lastHostBits;
     const newlyPressed = safeBits & ~prev;
     this.lastHostBits = safeBits;
     const decoded = decodeInputBits(safeBits);
     const edge = decodeInputBits(newlyPressed);
+    const cur = this.remoteHostInput;
     this.remoteHostInput = {
-      ...decoded,
-      jumpJustPressed: edge.jumpJustPressed,
-      blockJustPressed: edge.blockHeld && !(prev & (1 << 3)),
-      attackJustPressed: edge.attackJustPressed,
-      dashJustPressed: edge.dashJustPressed,
-      skill1JustPressed: edge.skill1JustPressed,
-      skill2JustPressed: edge.skill2JustPressed,
-      subSkillJustPressed: edge.subSkillJustPressed,
-      ultimateJustPressed: edge.ultimateJustPressed,
+      moveX: decoded.moveX,
+      jumpHeld: decoded.jumpHeld,
+      blockHeld: decoded.blockHeld,
+      // OR-latch edge presses so rapid tap+release between ticks is NEVER dropped
+      jumpJustPressed: cur.jumpJustPressed || edge.jumpJustPressed || decoded.jumpJustPressed,
+      blockJustPressed: cur.blockJustPressed || decoded.blockJustPressed || (decoded.blockHeld && !(prev & (1 << 3))),
+      attackJustPressed: cur.attackJustPressed || edge.attackJustPressed || decoded.attackJustPressed,
+      dashJustPressed: cur.dashJustPressed || edge.dashJustPressed || decoded.dashJustPressed,
+      skill1JustPressed: cur.skill1JustPressed || edge.skill1JustPressed || decoded.skill1JustPressed,
+      skill2JustPressed: cur.skill2JustPressed || edge.skill2JustPressed || decoded.skill2JustPressed,
+      subSkillJustPressed: cur.subSkillJustPressed || edge.subSkillJustPressed || decoded.subSkillJustPressed,
+      ultimateJustPressed: cur.ultimateJustPressed || edge.ultimateJustPressed || decoded.ultimateJustPressed,
     };
   }
 
   public setRemoteGuestInput(bits: number): void {
-    const safeBits = (bits | 0) & 0xfff;
+    const safeBits = (bits | 0) & 0x3fff;
     const prev = this.lastGuestBits;
     const newlyPressed = safeBits & ~prev;
     this.lastGuestBits = safeBits;
     const decoded = decodeInputBits(safeBits);
     const edge = decodeInputBits(newlyPressed);
+    const cur = this.remoteGuestInput;
     this.remoteGuestInput = {
-      ...decoded,
-      jumpJustPressed: edge.jumpJustPressed,
-      blockJustPressed: edge.blockHeld && !(prev & (1 << 3)),
-      attackJustPressed: edge.attackJustPressed,
-      dashJustPressed: edge.dashJustPressed,
-      skill1JustPressed: edge.skill1JustPressed,
-      skill2JustPressed: edge.skill2JustPressed,
-      subSkillJustPressed: edge.subSkillJustPressed,
-      ultimateJustPressed: edge.ultimateJustPressed,
+      moveX: decoded.moveX,
+      jumpHeld: decoded.jumpHeld,
+      blockHeld: decoded.blockHeld,
+      // OR-latch edge presses so rapid tap+release between ticks is NEVER dropped
+      jumpJustPressed: cur.jumpJustPressed || edge.jumpJustPressed || decoded.jumpJustPressed,
+      blockJustPressed: cur.blockJustPressed || decoded.blockJustPressed || (decoded.blockHeld && !(prev & (1 << 3))),
+      attackJustPressed: cur.attackJustPressed || edge.attackJustPressed || decoded.attackJustPressed,
+      dashJustPressed: cur.dashJustPressed || edge.dashJustPressed || decoded.dashJustPressed,
+      skill1JustPressed: cur.skill1JustPressed || edge.skill1JustPressed || decoded.skill1JustPressed,
+      skill2JustPressed: cur.skill2JustPressed || edge.skill2JustPressed || decoded.skill2JustPressed,
+      subSkillJustPressed: cur.subSkillJustPressed || edge.subSkillJustPressed || decoded.subSkillJustPressed,
+      ultimateJustPressed: cur.ultimateJustPressed || edge.ultimateJustPressed || decoded.ultimateJustPressed,
     };
   }
 
@@ -2007,29 +2017,50 @@ export class DojoSimulation {
     };
   }
 
-  private applyFighterNet(f: FighterState, s: NetFighterSnapshot): void {
-    // Gentle authoritative reconciliation: preserve native 60Hz VFX & smooth local motion
+  private applyFighterNet(f: FighterState, s: NetFighterSnapshot, isLocalControlled: boolean): void {
     const dx = s.x - f.x;
     const dy = s.y - f.y;
     const dist = Math.hypot(dx, dy);
-    if (dist > 140) {
-      f.x = s.x;
-      f.y = s.y;
-      f.vx = s.vx;
-      f.vy = s.vy;
-    } else if (dist > 10) {
-      f.x += dx * 0.35;
-      f.y += dy * 0.35;
+    const inGrace = isLocalControlled && this.guestLocalActionGraceTimer > 0;
+    const isHitOverride = s.act === 'hurt' && f.action !== 'hurt';
+
+    // Anti-rubberbanding: NEVER pull Guest's locally controlled fighter backwards on normal ping drift!
+    if (isLocalControlled) {
+      if (isHitOverride || dist > 190) {
+        f.x = s.x;
+        f.y = s.y;
+        f.vx = s.vx;
+        f.vy = s.vy;
+      } else if (!inGrace && dist > 55) {
+        f.x += dx * 0.14;
+        f.y += dy * 0.14;
+      }
+    } else {
+      if (dist > 165) {
+        f.x = s.x;
+        f.y = s.y;
+        f.vx = s.vx;
+        f.vy = s.vy;
+      } else if (dist > 18) {
+        f.x += dx * 0.25;
+        f.y += dy * 0.25;
+      }
+      f.facing = s.fc === -1 ? -1 : 1;
     }
-    f.facing = s.fc === -1 ? -1 : 1;
+
+    // Authoritative combat vitals (HP, energy, guard, awakening)
     f.hp = s.hp;
     f.maxHp = s.mhp > 0 ? s.mhp : f.maxHp;
     f.energy = s.en;
     f.guardStamina = s.gd;
     f.awakeningTimer = s.awk;
-    f.grounded = Boolean(s.gr);
-    // Only override action if genuinely diverged (avoids cutting off native Guest VFX)
-    if (f.action !== s.act && (s.act === 'hurt' || Math.abs(f.actionTime - s.at) > 0.14)) {
+
+    // Protect Guest's active skill/attack animation & VFX from stale Host snapshots during grace window!
+    if (isHitOverride) {
+      f.action = s.act;
+      f.actionTime = s.at;
+      f.actionDuration = s.ad;
+    } else if (!isLocalControlled && f.action !== s.act && Math.abs(f.actionTime - s.at) > 0.18) {
       f.action = s.act;
       f.actionTime = s.at;
       f.actionDuration = s.ad;
@@ -2039,8 +2070,8 @@ export class DojoSimulation {
 
   public applyNetSnapshot(snap: PvpStateSnapshot): void {
     if (this.gameMode !== 'pvp' || this.pvpRole !== 'guest') return;
-    this.applyFighterNet(this.player, snap.p1);
-    this.applyFighterNet(this.dummy, snap.p2);
+    this.applyFighterNet(this.player, snap.p1, false);
+    this.applyFighterNet(this.dummy, snap.p2, true);
     this.comboCount = snap.c1;
     this.winner = snap.w === 'opponent' ? 'bot' : snap.w;
     this.koSlowMoTimer = snap.ko;
@@ -2510,17 +2541,20 @@ export class DojoSimulation {
       comboPulse: this.comboPulse,
       botComboCount: this.botComboCount,
       botComboDamage: Math.round(this.botComboDamage),
-      dashCooldown: Number(this.player.dashCooldown.toFixed(2)),
+      dashCooldown: Number((this.gameMode === 'pvp' && this.pvpRole === 'guest' ? this.dummy : this.player).dashCooldown.toFixed(2)),
       dashMaxCooldown: COMBAT_TUNING.DASH_COOLDOWN,
-      skill1Cooldown: Number(this.player.skill1Cooldown.toFixed(2)),
+      skill1Cooldown: Number((this.gameMode === 'pvp' && this.pvpRole === 'guest' ? this.dummy : this.player).skill1Cooldown.toFixed(2)),
       skill1MaxCooldown: pSkill1CdMax,
-      skill2Cooldown: Number(this.player.skill2Cooldown.toFixed(2)),
+      skill2Cooldown: Number((this.gameMode === 'pvp' && this.pvpRole === 'guest' ? this.dummy : this.player).skill2Cooldown.toFixed(2)),
       skill2MaxCooldown: pSkill2CdMax,
       ultimateReady:
-        this.player.energy >= this.player.maxEnergy &&
-        this.player.awakeningTimer <= 0 &&
+        (this.gameMode === 'pvp' && this.pvpRole === 'guest' ? this.dummy : this.player).energy >=
+          (this.gameMode === 'pvp' && this.pvpRole === 'guest' ? this.dummy : this.player).maxEnergy &&
+        (this.gameMode === 'pvp' && this.pvpRole === 'guest' ? this.dummy : this.player).awakeningTimer <= 0 &&
         this.awakeningCutsceneTimer <= 0,
-      ultimateActive: this.player.awakeningTimer > 0 || this.player.action === 'awaken',
+      ultimateActive:
+        (this.gameMode === 'pvp' && this.pvpRole === 'guest' ? this.dummy : this.player).awakeningTimer > 0 ||
+        (this.gameMode === 'pvp' && this.pvpRole === 'guest' ? this.dummy : this.player).action === 'awaken',
       playerAwakeningTimer: Number(this.player.awakeningTimer.toFixed(1)),
       opponentAwakeningTimer: Number(this.dummy.awakeningTimer.toFixed(1)),
       awakeningMaxDuration: COMBAT_TUNING.AWAKENING_DURATION,
@@ -2589,6 +2623,18 @@ export class DojoSimulation {
     const isOnlineGuest = this.gameMode === 'pvp' && this.pvpRole === 'guest' && this.phase === 'playing';
     const playerInput: InputState = isOnlineGuest ? { ...this.remoteHostInput } : rawLocalInput;
     if (isOnlineGuest) {
+      this.guestLocalActionGraceTimer = Math.max(0, this.guestLocalActionGraceTimer - dt);
+      if (
+        rawLocalInput.attackJustPressed ||
+        rawLocalInput.dashJustPressed ||
+        rawLocalInput.skill1JustPressed ||
+        rawLocalInput.skill2JustPressed ||
+        rawLocalInput.subSkillJustPressed ||
+        rawLocalInput.ultimateJustPressed ||
+        rawLocalInput.jumpJustPressed
+      ) {
+        this.guestLocalActionGraceTimer = 0.30;
+      }
       this.remoteHostInput.jumpJustPressed = false;
       this.remoteHostInput.blockJustPressed = false;
       this.remoteHostInput.attackJustPressed = false;
