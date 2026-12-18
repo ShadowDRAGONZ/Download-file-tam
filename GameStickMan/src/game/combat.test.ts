@@ -3939,3 +3939,56 @@ test('Online PvP 100ms-Latency Resilience: Guest skills/VFX/audio are NEVER cut 
   hostSim.step(1 / 60, createEmptyInput());
   assert.equal(hostSim.dummy.action, 'skill1', 'Host MUST execute OR-latched Guest Skill 1 without dropping tap!');
 });
+
+test('Online PvP Symmetric Local-Authority: Guest walking never rubberbands, hitstop/skill buffers fire cleanly, and Host syncs guest_state', () => {
+  const hostSim = new DojoSimulation();
+  const guestSim = new DojoSimulation();
+  hostSim.startOnlinePvpMatch('crimson', 'azure', 'host');
+  guestSim.startOnlinePvpMatch('crimson', 'azure', 'guest');
+
+  // 1. Guest walks left continuously for 1.0s while receiving 200ms-stale Host snapshots every 3 ticks -> ZERO backwards pull!
+  const staleSnap = hostSim.exportNetSnapshot();
+  let prevX = guestSim.dummy.x;
+  let backwardsPulls = 0;
+  for (let i = 0; i < 60; i++) {
+    const walkLeft = createEmptyInput();
+    walkLeft.moveX = -1;
+    guestSim.step(ARENA.FIXED_DT, walkLeft);
+    if (i % 3 === 0) {
+      // Simulate stale Host snapshot still at original spawn x=1200 AND even stale hurt action!
+      guestSim.applyNetSnapshot({
+        ...staleSnap,
+        p2: { ...staleSnap.p2, act: 'hurt', at: 0.05, ad: 0.4 },
+      });
+    }
+    if (guestSim.dummy.x > prevX + 0.01) {
+      backwardsPulls++;
+    }
+    prevX = guestSim.dummy.x;
+  }
+  assert.equal(backwardsPulls, 0, 'Guest must NEVER be pulled backwards while walking');
+  assert.notEqual(guestSim.dummy.action, 'hurt', 'Stale Host hurt snapshot must NEVER lock Guest');
+  assert.ok(guestSim.dummy.x < 1020, `Guest should walk smoothly left without teleporting back (got x=${guestSim.dummy.x})`);
+
+  // 2. Host applies Guest's exported guest_state and moves dummy smoothly toward Guest
+  const gs = guestSim.exportGuestState();
+  const hostDummyBefore = hostSim.dummy.x;
+  for (let i = 0; i < 6; i++) {
+    hostSim.applyGuestState(gs);
+  }
+  assert.ok(hostSim.dummy.x < hostDummyBefore - 80, 'Host must track Guest position via applyGuestState');
+
+  // 3. Guest Skill 1 pressed DURING hitstopTimer is buffered and fires as soon as hitstop ends (no frozen skills!)
+  const guestSim2 = new DojoSimulation();
+  guestSim2.startOnlinePvpMatch('crimson', 'crimson', 'guest');
+  (guestSim2 as unknown as { hitstopTimer: number }).hitstopTimer = 0.06;
+  const s1Tap = createEmptyInput();
+  s1Tap.skill1JustPressed = true;
+  guestSim2.step(ARENA.FIXED_DT, s1Tap); // pressed during hitstop
+  let firedSkill1 = false;
+  for (let i = 0; i < 12; i++) {
+    guestSim2.step(ARENA.FIXED_DT, createEmptyInput());
+    if (guestSim2.dummy.action === 'skill1') firedSkill1 = true;
+  }
+  assert.equal(firedSkill1, true, 'Guest Skill 1 pressed during hitstop must buffer and fire cleanly');
+});

@@ -277,6 +277,19 @@ export class MatchRoom {
         this.broadcast({ type: 'host_input', bits, seq }, ws);
         break;
       }
+      case 'guest_state': {
+        // Strictly enforce slot authority: ONLY guest can send guest_state (symmetric local-authority movement)
+        if (meta.slot !== 'guest') return;
+        const clampNum = (v, min, max, fallback) =>
+          typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+        const x = clampNum(msg.x, -100, 2600, 1200);
+        const y = clampNum(msg.y, -400, 1200, 620);
+        const vx = clampNum(msg.vx, -3000, 3000, 0);
+        const vy = clampNum(msg.vy, -3000, 3000, 0);
+        const fc = msg.fc === 1 ? 1 : -1;
+        this.broadcast({ type: 'guest_state', x, y, vx, vy, fc }, ws);
+        break;
+      }
       case 'state_snapshot': {
         // Strictly enforce slot authority: ONLY host can send state_snapshot
         if (meta.slot !== 'host') return;

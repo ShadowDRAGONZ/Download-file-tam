@@ -55,6 +55,14 @@ export interface NetFighterSnapshot {
   gr: boolean;
 }
 
+export interface GuestStateSync {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  fc: 1 | -1;
+}
+
 export interface PvpStateSnapshot {
   t: number;
   p1: NetFighterSnapshot;
@@ -138,6 +146,7 @@ export interface PvpClientCallbacks {
   onMatchStart: (hostFighter: FighterId, guestFighter: FighterId, mySlot: PvpSlot) => void;
   onGuestInput: (bits: number, seq: number) => void;
   onHostInput?: (bits: number, seq: number) => void;
+  onGuestState?: (state: GuestStateSync) => void;
   onStateSnapshot: (snap: PvpStateSnapshot) => void;
 }
 
@@ -287,6 +296,22 @@ export class PvpClient {
               this.callbacks.onHostInput?.(msg.bits | 0, Number(msg.seq) || 0);
             }
             break;
+          case 'guest_state':
+            if (
+              typeof msg.x === 'number' &&
+              Number.isFinite(msg.x) &&
+              typeof msg.y === 'number' &&
+              Number.isFinite(msg.y)
+            ) {
+              this.callbacks.onGuestState?.({
+                x: msg.x,
+                y: msg.y,
+                vx: typeof msg.vx === 'number' && Number.isFinite(msg.vx) ? msg.vx : 0,
+                vy: typeof msg.vy === 'number' && Number.isFinite(msg.vy) ? msg.vy : 0,
+                fc: msg.fc === 1 ? 1 : -1,
+              });
+            }
+            break;
           case 'state_snapshot':
             if (msg.s && typeof msg.s === 'object') {
               this.callbacks.onStateSnapshot(msg.s as PvpStateSnapshot);
@@ -348,6 +373,10 @@ export class PvpClient {
 
   public sendHostInput(bits: number, seq: number): void {
     this.send({ type: 'host_input', bits, seq });
+  }
+
+  public sendGuestState(state: GuestStateSync): void {
+    this.send({ type: 'guest_state', ...state });
   }
 
   public sendSnapshot(snap: PvpStateSnapshot): void {

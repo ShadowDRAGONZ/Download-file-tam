@@ -1,5 +1,5 @@
 import { SmartBotBrain } from './botAi';
-import { decodeInputBits, type NetFighterSnapshot, type PvpSlot, type PvpStateSnapshot } from './netPvp';
+import { decodeInputBits, type GuestStateSync, type NetFighterSnapshot, type PvpSlot, type PvpStateSnapshot } from './netPvp';
 import {
   blendSkeletonPoses,
   computeSkeletonPose,
@@ -207,6 +207,8 @@ export class DojoSimulation {
   public hitstopTimer = 0;
   private playerSkill1BufferTimer = 0;
   private playerSkill2BufferTimer = 0;
+  private dummySkill1BufferTimer = 0;
+  private dummySkill2BufferTimer = 0;
   public slowMoTimer = 0;
   public slowMoDuration = 0;
   public timeScale = 1;
@@ -2017,55 +2019,74 @@ export class DojoSimulation {
     };
   }
 
-  private applyFighterNet(f: FighterState, s: NetFighterSnapshot, isLocalControlled: boolean): void {
-    const dx = s.x - f.x;
-    const dy = s.y - f.y;
-    const dist = Math.hypot(dx, dy);
-    const inGrace = isLocalControlled && this.guestLocalActionGraceTimer > 0;
-    const isHitOverride = s.act === 'hurt' && f.action !== 'hurt';
+  public exportGuestState(): GuestStateSync {
+    return {
+      x: Math.round(this.dummy.x * 10) / 10,
+      y: Math.round(this.dummy.y * 10) / 10,
+      vx: Math.round(this.dummy.vx * 10) / 10,
+      vy: Math.round(this.dummy.vy * 10) / 10,
+      fc: this.dummy.facing === 1 ? 1 : -1,
+    };
+  }
 
-    // Anti-rubberbanding: NEVER pull Guest's locally controlled fighter backwards on normal ping drift!
-    if (isLocalControlled) {
-      if (isHitOverride || dist > 190) {
-        f.x = s.x;
-        f.y = s.y;
-        f.vx = s.vx;
-        f.vy = s.vy;
-      } else if (!inGrace && dist > 55) {
-        f.x += dx * 0.14;
-        f.y += dy * 0.14;
-      }
-    } else {
-      if (dist > 165) {
+  public applyGuestState(s: GuestStateSync): void {
+    if (this.gameMode !== 'pvp' || this.pvpRole !== 'host') return;
+    const f = this.dummy;
+    // While Host is actively knocking Guest back / suspending Guest, Host knockback stays authoritative
+    if (f.action === 'hurt' || f.hitstunTimer > 0 || f.suspendedTimer > 0 || f.adminFloatTimer > 0) {
+      return;
+    }
+    const clampedX = clamp(s.x, ARENA.LEFT_WALL + 8, ARENA.RIGHT_WALL - 8);
+    const clampedY = clamp(s.y, 120, ARENA.FLOOR_Y);
+    const dx = clampedX - f.x;
+    const dy = clampedY - f.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 220) {
+      f.x = clampedX;
+      f.y = clampedY;
+      f.vx = s.vx;
+      f.vy = s.vy;
+    } else if (dist > 16) {
+      f.x += dx * 0.3;
+      f.y += dy * 0.3;
+    }
+    f.facing = s.fc === 1 ? 1 : -1;
+    f.grounded = f.y >= ARENA.FLOOR_Y - 1;
+  }
+
+  private applyFighterNet(f: FighterState, s: NetFighterSnapshot, isLocalControlled: boolean): void {
+    // Symmetric Local-Authority:
+    // - Guest's locally controlled fighter (isLocalControlled === true) is 100% locally authoritative for
+    //   movement (x, y, vx, vy) and combat actions/VFX -> ZERO backwards rubberbanding, ZERO stale 'hurt' locks!
+    // - Remote fighter (Host on Guest's screen) smoothly blends toward Host's authoritative position & action.
+    if (!isLocalControlled) {
+      const dx = s.x - f.x;
+      const dy = s.y - f.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 180) {
         f.x = s.x;
         f.y = s.y;
         f.vx = s.vx;
         f.vy = s.vy;
       } else if (dist > 18) {
-        f.x += dx * 0.25;
-        f.y += dy * 0.25;
+        f.x += dx * 0.28;
+        f.y += dy * 0.28;
       }
       f.facing = s.fc === -1 ? -1 : 1;
+      if (f.action !== s.act && Math.abs(f.actionTime - s.at) > 0.18) {
+        f.action = s.act;
+        f.actionTime = s.at;
+        f.actionDuration = s.ad;
+        f.comboStep = (s.cs === 1 || s.cs === 2 || s.cs === 3 || s.cs === 4 ? s.cs : 0);
+      }
     }
 
-    // Authoritative combat vitals (HP, energy, guard, awakening)
+    // Authoritative match vitals (HP, energy, guard, awakening) stay synced so both screens agree on KO
     f.hp = s.hp;
     f.maxHp = s.mhp > 0 ? s.mhp : f.maxHp;
     f.energy = s.en;
     f.guardStamina = s.gd;
     f.awakeningTimer = s.awk;
-
-    // Protect Guest's active skill/attack animation & VFX from stale Host snapshots during grace window!
-    if (isHitOverride) {
-      f.action = s.act;
-      f.actionTime = s.at;
-      f.actionDuration = s.ad;
-    } else if (!isLocalControlled && f.action !== s.act && Math.abs(f.actionTime - s.at) > 0.18) {
-      f.action = s.act;
-      f.actionTime = s.at;
-      f.actionDuration = s.ad;
-      f.comboStep = (s.cs === 1 || s.cs === 2 || s.cs === 3 || s.cs === 4 ? s.cs : 0);
-    }
   }
 
   public applyNetSnapshot(snap: PvpStateSnapshot): void {
@@ -2136,6 +2157,8 @@ export class DojoSimulation {
     this.hitstopTimer = 0;
     this.playerSkill1BufferTimer = 0;
     this.playerSkill2BufferTimer = 0;
+    this.dummySkill1BufferTimer = 0;
+    this.dummySkill2BufferTimer = 0;
     this.slowMoTimer = 0;
     this.slowMoDuration = 0;
     this.timeScale = 1;
@@ -2505,6 +2528,7 @@ export class DojoSimulation {
     return {
       phase: this.phase,
       gameMode: this.gameMode,
+      pvpRole: this.pvpRole,
       botDifficulty: this.botDifficulty,
       botFighterChoice: this.botFighterChoice,
       fighterId: this.fighterId,
@@ -4933,13 +4957,26 @@ export class DojoSimulation {
       }
     }
 
-    // Queue player inputs even during hitstop (only when NOT in hitstun!)
+    // Queue BOTH P1 and Online Guest (P2) inputs even during hitstop (only when NOT in hitstun!)
     if (this.koSlowMoTimer <= 0 && this.player.hitstunTimer <= 0 && this.player.guardBrokenTimer <= 0) {
       if (playerInput.jumpJustPressed) this.player.jumpBufferTimer = 0.14;
       if (playerInput.attackJustPressed) this.player.attackBufferTimer = 0.22;
       if (playerInput.dashJustPressed) this.player.dashBufferTimer = 0.14;
       if (playerInput.skill1JustPressed) this.playerSkill1BufferTimer = 0.16;
       if (playerInput.skill2JustPressed) this.playerSkill2BufferTimer = 0.16;
+    }
+    if (
+      isOnlineGuest &&
+      this.koSlowMoTimer <= 0 &&
+      this.dummy.hitstunTimer <= 0 &&
+      this.dummy.guardBrokenTimer <= 0 &&
+      this.dummy.action !== 'hurt'
+    ) {
+      if (rawLocalInput.jumpJustPressed) this.dummy.jumpBufferTimer = 0.14;
+      if (rawLocalInput.attackJustPressed) this.dummy.attackBufferTimer = 0.22;
+      if (rawLocalInput.dashJustPressed) this.dummy.dashBufferTimer = 0.14;
+      if (rawLocalInput.skill1JustPressed) this.dummySkill1BufferTimer = 0.16;
+      if (rawLocalInput.skill2JustPressed) this.dummySkill2BufferTimer = 0.16;
     }
 
     // 1. Hitstop freeze frames (real-time shake decay & camera follow continue cleanly)
@@ -5058,6 +5095,8 @@ export class DojoSimulation {
     // Update Player first; if Player hits Bot on this frame, Bot immediately enters hitstun BEFORE AI decides!
     this.playerSkill1BufferTimer = Math.max(0, this.playerSkill1BufferTimer - simDt);
     this.playerSkill2BufferTimer = Math.max(0, this.playerSkill2BufferTimer - simDt);
+    this.dummySkill1BufferTimer = Math.max(0, this.dummySkill1BufferTimer - simDt);
+    this.dummySkill2BufferTimer = Math.max(0, this.dummySkill2BufferTimer - simDt);
     const effectivePlayerInput =
       this.koSlowMoTimer > 0
         ? createEmptyInput()
@@ -5188,8 +5227,18 @@ export class DojoSimulation {
           if (oppInput.jumpJustPressed) this.dummy.jumpBufferTimer = 0.14;
           if (oppInput.attackJustPressed) this.dummy.attackBufferTimer = 0.22;
           if (oppInput.dashJustPressed) this.dummy.dashBufferTimer = 0.14;
+          if (oppInput.skill1JustPressed) this.dummySkill1BufferTimer = 0.16;
+          if (oppInput.skill2JustPressed) this.dummySkill2BufferTimer = 0.16;
         }
-        this.updateCombatant(this.dummy, this.player, simDt, oppInput);
+        const effectiveOppInput =
+          canAct && this.gameMode === 'pvp'
+            ? {
+                ...oppInput,
+                skill1JustPressed: oppInput.skill1JustPressed || this.dummySkill1BufferTimer > 0,
+                skill2JustPressed: oppInput.skill2JustPressed || this.dummySkill2BufferTimer > 0,
+              }
+            : oppInput;
+        this.updateCombatant(this.dummy, this.player, simDt, effectiveOppInput);
 
         // Preserve Training Dummy self-healing after idle delay even during active Dummy behaviors
         if (this.dummy.isDummy) {
@@ -7002,6 +7051,7 @@ export class DojoSimulation {
 
   private startSkill1(f: FighterState, opp: FighterState, moveX: number): void {
     if (f === this.player) this.playerSkill1BufferTimer = 0;
+    if (f === this.dummy) this.dummySkill1BufferTimer = 0;
     if (Math.abs(moveX) > 0.15) {
       f.facing = moveX > 0 ? 1 : -1;
     } else if (Math.abs(opp.x - f.x) > 10) {
@@ -7494,6 +7544,7 @@ export class DojoSimulation {
 
   private startSkill2(f: FighterState, opp: FighterState, moveX: number): void {
     if (f === this.player) this.playerSkill2BufferTimer = 0;
+    if (f === this.dummy) this.dummySkill2BufferTimer = 0;
     if (Math.abs(moveX) > 0.15) {
       f.facing = moveX > 0 ? 1 : -1;
     } else if (Math.abs(opp.x - f.x) > 10) {

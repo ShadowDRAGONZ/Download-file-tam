@@ -28,7 +28,9 @@ interface TouchControlsProps {
 }
 
 export const TouchControls: React.FC<TouchControlsProps> = ({ hud, callbacks }) => {
-  const profile = getFighterProfile(hud.fighterId);
+  const isOnlineGuest = hud.gameMode === 'pvp' && hud.pvpRole === 'guest';
+  const activeFighterId = isOnlineGuest ? hud.opponentFighterId : hud.fighterId;
+  const profile = getFighterProfile(activeFighterId);
   const joyBaseRef = useRef<HTMLDivElement | null>(null);
   const joyPointerId = useRef<number | null>(null);
   const joyJumpLatched = useRef(false);
@@ -101,14 +103,14 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ hud, callbacks }) 
     hud.skill1Cooldown > 0 ? Math.min(1, hud.skill1Cooldown / hud.skill1MaxCooldown) : 0;
   const s2Pct =
     hud.skill2Cooldown > 0 ? Math.min(1, hud.skill2Cooldown / hud.skill2MaxCooldown) : 0;
-  const isAwakened = hud.playerAwakeningTimer > 0;
-  const isLockedOut = hud.playerSkillLockoutTimer > 0;
-  const isDevolvedHorse = hud.playerHorseDevolutionTimer > 0;
+  const isAwakened = (isOnlineGuest ? hud.opponentAwakeningTimer : hud.playerAwakeningTimer) > 0;
+  const isLockedOut = (isOnlineGuest ? hud.opponentSkillLockoutTimer : hud.playerSkillLockoutTimer) > 0;
+  const isDevolvedHorse = (isOnlineGuest ? hud.opponentHorseDevolutionTimer : hud.playerHorseDevolutionTimer) > 0;
   const isSkillOrUltLocked = isLockedOut || isDevolvedHorse;
-  const isAdmin = hud.fighterId === 'admin';
-  const isRealMan = hud.fighterId === 'realman';
-  const isHorse = hud.fighterId === 'horse';
-  const realManFresh = isRealMan && hud.playerFreshHair;
+  const isAdmin = activeFighterId === 'admin';
+  const isRealMan = activeFighterId === 'realman';
+  const isHorse = activeFighterId === 'horse';
+  const realManFresh = isRealMan && (isOnlineGuest ? hud.opponentFreshHair : hud.playerFreshHair);
   const realManMeta = isRealMan
     ? getRealManSkillMeta(
         isAwakened,
@@ -137,7 +139,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ hud, callbacks }) 
     !isSkillOrUltLocked;
   const adminSaveActive = isAdmin && hud.playerAdminSaveStateTimer > 0;
   const adminMeta = isAdmin
-    ? getAdminSkillMeta(isAwakened, hud.playerAdminBlocks, adminSaveActive)
+    ? getAdminSkillMeta(
+        isAwakened,
+        isOnlineGuest ? hud.opponentAdminBlocks : hud.playerAdminBlocks,
+        adminSaveActive
+      )
     : null;
   const adminTier = adminMeta ? adminMeta.tier : 0;
   const isLockoutReady = hud.playerLockoutReady && !isSkillOrUltLocked;

@@ -2581,6 +2581,7 @@ export interface SoundEvent {
 export interface HudSnapshot {
   phase: GamePhase;
   gameMode: GameMode;
+  pvpRole: 'host' | 'guest' | null;
   botDifficulty: BotDifficulty;
   botFighterChoice: BotFighterChoice;
   fighterId: FighterId;

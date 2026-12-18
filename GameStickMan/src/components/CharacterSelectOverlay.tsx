@@ -1087,14 +1087,30 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
               type="button"
               data-start="true"
               data-testid="enter-arena-btn"
-              onClick={onEnterArena}
+              onClick={
+                gameMode === 'pvp'
+                  ? pvpLobby.connected
+                    ? onPvpToggleReady
+                    : onPvpQuickMatch
+                  : onEnterArena
+              }
               className="group relative inline-flex items-center justify-center gap-2 px-5 sm:px-8 [@media(max-height:520px)]:px-5 py-2 sm:py-3 [@media(max-height:520px)]:py-1.5 text-white font-display italic font-extrabold text-lg sm:text-2xl [@media(max-height:520px)]:text-lg tracking-[0.14em] uppercase blade-clip-left transition-transform duration-150 active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
               style={{
                 backgroundColor: active.theme.primary,
                 boxShadow: `0 0 28px ${active.theme.primary}66`,
               }}
             >
-              <span>{gameMode === 'bot' ? 'Fight Bot' : 'Enter Arena'}</span>
+              <span>
+                {gameMode === 'pvp'
+                  ? pvpLobby.connected
+                    ? (pvpLobby.slot === 'host' ? pvpLobby.players.host?.ready : pvpLobby.players.guest?.ready)
+                      ? 'Waiting...'
+                      : 'Ready Up'
+                    : 'Quick Match'
+                  : gameMode === 'bot'
+                    ? 'Fight Bot'
+                    : 'Enter Arena'}
+              </span>
               <svg
                 viewBox="0 0 24 24"
                 className="h-5 w-5 transition-transform duration-150 group-hover:translate-x-1"

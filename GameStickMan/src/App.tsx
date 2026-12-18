@@ -234,6 +234,9 @@ export default function App() {
       onHostInput: (bits) => {
         simRef.current?.setRemoteHostInput(bits);
       },
+      onGuestState: (gs) => {
+        simRef.current?.applyGuestState(gs);
+      },
       onStateSnapshot: (snap) => {
         const sim = simRef.current;
         if (sim && sim.gameMode === 'pvp' && sim.pvpRole === 'guest') {
@@ -880,10 +883,14 @@ export default function App() {
         for (let i = 0; i < sounds.length; i++) {
           audio.play(sounds[i]);
         }
-        if (sim.gameMode === 'pvp' && sim.pvpRole === 'host' && sim.phase === 'playing') {
+        if (sim.gameMode === 'pvp' && sim.phase === 'playing') {
           pvpTickRef.current += 1;
           if (pvpTickRef.current % 3 === 0) {
-            pvpRef.current?.sendSnapshot(sim.exportNetSnapshot());
+            if (sim.pvpRole === 'host') {
+              pvpRef.current?.sendSnapshot(sim.exportNetSnapshot());
+            } else if (sim.pvpRole === 'guest') {
+              pvpRef.current?.sendGuestState(sim.exportGuestState());
+            }
           }
         }
 
