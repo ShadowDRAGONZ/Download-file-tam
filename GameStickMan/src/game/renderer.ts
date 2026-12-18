@@ -736,19 +736,38 @@ export class DojoRenderer {
       for (const w of sim.shockwaves) {
         if (!w.active) continue;
         const t = w.life / w.maxLife;
-        ctx.globalAlpha = t * 0.85;
+        const ry = w.radius * w.ovalY;
+        // Layer 1: Wide additive outer halo
+        ctx.globalAlpha = t * 0.28;
         ctx.strokeStyle = w.color;
-        ctx.lineWidth = w.lineWidth * t + 1.1;
+        ctx.lineWidth = w.lineWidth * t * 2.4 + 2.4;
         ctx.beginPath();
-        ctx.ellipse(w.x, w.y, w.radius, w.radius * w.ovalY, 0, 0, Math.PI * 2);
+        ctx.ellipse(w.x, w.y, w.radius * 1.03, ry * 1.03, 0, 0, Math.PI * 2);
         ctx.stroke();
 
+        // Layer 2: Primary crisp shockwave ring
+        ctx.globalAlpha = t * 0.88;
+        ctx.strokeStyle = w.color;
+        ctx.lineWidth = w.lineWidth * t + 1.2;
+        ctx.beginPath();
+        ctx.ellipse(w.x, w.y, w.radius, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Layer 3: Inner white-hot leading edge
+        ctx.globalAlpha = t * 0.72;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(0.9, w.lineWidth * 0.34 * t);
+        ctx.beginPath();
+        ctx.ellipse(w.x, w.y, w.radius * 0.94, ry * 0.94, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Layer 4: Staggered refraction echo ring
         if (w.distortion) {
-          ctx.globalAlpha = t * 0.4;
+          ctx.globalAlpha = t * 0.44;
           ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = Math.max(1, w.lineWidth * 0.42 * t);
+          ctx.lineWidth = Math.max(1, w.lineWidth * 0.44 * t);
           ctx.beginPath();
-          ctx.ellipse(w.x, w.y, w.radius * 1.15, w.radius * 1.15 * w.ovalY, 0, 0, Math.PI * 2);
+          ctx.ellipse(w.x, w.y, w.radius * 1.16, ry * 1.16, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
       }
@@ -766,13 +785,24 @@ export class DojoRenderer {
       ctx.lineCap = 'round';
       for (const s of sim.sparks) {
         if (!s.active) continue;
-        ctx.globalAlpha = Math.min(1, (s.life / s.maxLife) * 1.5);
+        const st = s.life / s.maxLife;
+        const tailX = s.x - s.vx * 0.026 * s.streak;
+        const tailY = s.y - s.vy * 0.026 * s.streak;
+        ctx.globalAlpha = Math.min(1, st * 1.5);
         ctx.strokeStyle = s.color;
         ctx.lineWidth = s.size;
         ctx.beginPath();
         ctx.moveTo(s.x, s.y);
-        ctx.lineTo(s.x - s.vx * 0.024 * s.streak, s.y - s.vy * 0.024 * s.streak);
+        ctx.lineTo(tailX, tailY);
         ctx.stroke();
+
+        if (st > 0.45) {
+          ctx.globalAlpha = Math.min(0.95, (st - 0.45) * 1.9);
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, Math.max(1.1, s.size * 0.55), 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       ctx.restore();
@@ -1657,32 +1687,82 @@ export class DojoRenderer {
     color: string,
     worldTime: number
   ): void {
-    const pulse = 0.88 + Math.sin(worldTime * 15) * 0.12;
+    const pulse = 0.9 + Math.sin(worldTime * 15) * 0.1;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.translate(x, y - 50);
 
-    // Lightweight rising aura silhouette (zero per-frame gradient or blur)
-    ctx.globalAlpha = 0.22;
+    // 1. Grounded dual-layer floor caustic/energy ring
+    ctx.globalAlpha = 0.58;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 47, 38 * pulse, 9.5 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.34;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.ellipse(0, 47, 25 * pulse, 6 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 2. Soft core body glow
+    ctx.globalAlpha = 0.18;
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.ellipse(0, 4, 34 * pulse, 64 * pulse, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 6, 32 * pulse, 60 * pulse, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.globalAlpha = 0.56;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.6;
+    // 3. 5 buoyancy-driven rising tapered energy/flame ribbons
+    for (let i = 0; i < 5; i++) {
+      const phase = (worldTime * 2.1 + i * 0.2) % 1;
+      const rise = -Math.log(1 + phase * 3.8) * 62;
+      const baseX = (i - 2) * 12 + Math.sin(worldTime * 11 + i * 1.9) * 5;
+      const tipX = baseX * 0.55 + Math.sin(worldTime * 14 + i * 2.4) * 7;
+      const w = (1 - phase) * 8.5 + 1.5;
+      const h = 24 + (1 - phase) * 26;
+      const alpha = Math.sin(phase * Math.PI);
+
+      ctx.globalAlpha = alpha * 0.42;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(baseX - w, 46 + rise * 0.45);
+      ctx.quadraticCurveTo(baseX, 46 + rise - h * 0.5, tipX, 46 + rise - h);
+      ctx.quadraticCurveTo(baseX + w * 0.6, 46 + rise - h * 0.45, baseX + w, 46 + rise * 0.45);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.globalAlpha = alpha * 0.32;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(baseX - w * 0.38, 46 + rise * 0.45);
+      ctx.quadraticCurveTo(baseX, 46 + rise - h * 0.45, tipX, 46 + rise - h * 0.78);
+      ctx.quadraticCurveTo(baseX + w * 0.25, 46 + rise - h * 0.45, baseX + w * 0.38, 46 + rise * 0.45);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 4. Rising pressure ring + 4 spiraling ember motes
+    ctx.globalAlpha = 0.36;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    const hShift = (worldTime * 95) % 48;
     ctx.beginPath();
-    ctx.ellipse(0, 46, 36 * pulse, 9 * pulse, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 36 - hShift, 29 * (1 - hShift / 74), 6, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.globalAlpha = 0.35;
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.6;
-    const hShift = ((worldTime * 95) % 44);
-    ctx.beginPath();
-    ctx.ellipse(0, 34 - hShift, 28 * (1 - hShift / 70), 6, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    for (let m = 0; m < 4; m++) {
+      const mp = (worldTime * 1.6 + m * 0.25) % 1;
+      const ang = worldTime * 5.2 + m * 1.57;
+      const mx = Math.cos(ang) * (26 * (1 - mp * 0.45));
+      const my = 44 - mp * 96;
+      ctx.globalAlpha = Math.sin(mp * Math.PI) * 0.85;
+      ctx.fillStyle = m % 2 === 0 ? '#ffffff' : color;
+      ctx.beginPath();
+      ctx.arc(mx, my, 1.9 * (1 - mp * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -5420,11 +5500,9 @@ export class DojoRenderer {
 
   private drawCrackleBolt(ctx: CanvasRenderingContext2D, cb: CrackleBoltVfx): void {
     const t = cb.life / cb.maxLife;
-    const segments = 5;
+    const segments = 6;
+    const stepSeed = cb.seed + Math.floor(t * 12);
     ctx.save();
-    ctx.globalAlpha = Math.min(1, t * 1.4);
-    ctx.strokeStyle = cb.color;
-    ctx.lineWidth = 2.6 * t + 0.8;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'miter';
 
@@ -5434,19 +5512,62 @@ export class DojoRenderer {
     const nx = -dy / len;
     const ny = dx / len;
 
-    ctx.beginPath();
-    ctx.moveTo(cb.x1, cb.y1);
+    const pts: Array<{ x: number; y: number }> = [{ x: cb.x1, y: cb.y1 }];
     for (let i = 1; i < segments; i++) {
       const f = i / segments;
-      const jitter = (seededNoise(cb.seed + Math.floor(t * 10), i) - 0.5) * 26;
-      ctx.lineTo(cb.x1 + dx * f + nx * jitter, cb.y1 + dy * f + ny * jitter);
+      const jitter = (seededNoise(stepSeed, i) - 0.5) * 28;
+      pts.push({
+        x: cb.x1 + dx * f + nx * jitter,
+        y: cb.y1 + dy * f + ny * jitter,
+      });
     }
-    ctx.lineTo(cb.x2, cb.y2);
+    pts.push({ x: cb.x2, y: cb.y2 });
+
+    const traceMain = () => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    };
+
+    // Outer additive corona
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.min(0.48, t * 0.65);
+    ctx.strokeStyle = cb.color;
+    ctx.lineWidth = 6.2 * t + 1.8;
+    traceMain();
     ctx.stroke();
 
-    // Hot white filament center
+    // Saturated main trunk
+    ctx.globalAlpha = Math.min(1, t * 1.45);
+    ctx.strokeStyle = cb.color;
+    ctx.lineWidth = 2.7 * t + 0.85;
+    traceMain();
+    ctx.stroke();
+
+    // 2 tapered mid-trunk side forks/branchlets
+    for (let b = 0; b < 2; b++) {
+      const anchor = pts[2 + b * 2];
+      const side = b === 0 ? 1 : -1;
+      const branchLen = len * (0.22 + seededNoise(stepSeed, 20 + b) * 0.16);
+      const bx = anchor.x + (dx / len) * branchLen * 0.65 + nx * side * branchLen * 0.72;
+      const by = anchor.y + (dy / len) * branchLen * 0.65 + ny * side * branchLen * 0.72;
+      const mx = (anchor.x + bx) * 0.5 + nx * side * 6;
+      const my = (anchor.y + by) * 0.5 + ny * side * 6;
+      ctx.globalAlpha = Math.min(0.85, t * 1.15);
+      ctx.strokeStyle = cb.color;
+      ctx.lineWidth = Math.max(0.8, 1.5 * t);
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, anchor.y);
+      ctx.lineTo(mx, my);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+    }
+
+    // White-hot filament core
+    ctx.globalAlpha = Math.min(1, t * 1.5);
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = Math.max(0.8, 1.1 * t);
+    ctx.lineWidth = Math.max(0.85, 1.15 * t);
+    traceMain();
     ctx.stroke();
     ctx.restore();
   }
@@ -6389,10 +6510,13 @@ export class DojoRenderer {
       ctx.beginPath();
       ctx.moveTo(ax + px * rStart, ay + py * rStart);
       ctx.quadraticCurveTo(mx + px * rMid, my + py * rMid, bx + px * rEnd, by + py * rEnd);
-      ctx.arc(bx, by, rEnd, Math.atan2(py, px), Math.atan2(-py, -px), false);
+      ctx.lineTo(bx - px * rEnd, by - py * rEnd);
       ctx.quadraticCurveTo(mx - px * rMid, my - py * rMid, ax - px * rStart, ay - py * rStart);
-      ctx.arc(ax, ay, rStart, Math.atan2(-py, -px), Math.atan2(py, px), false);
       ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(ax, ay, rStart, 0, Math.PI * 2);
+      ctx.arc(bx, by, rEnd, 0, Math.PI * 2);
       ctx.fill();
     };
 
@@ -13133,6 +13257,33 @@ export class DojoRenderer {
       rightGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
       ctx.fillStyle = rightGrad;
       ctx.fillRect(viewW - edgeW, 0, edgeW, viewH);
+    }
+
+    // 3. Event-driven outer-edge anime radial speed lines (strictly off center playfield, isolated from HUD)
+    const speedIntensity = Math.max(
+      0,
+      (sim.shakeTrauma - 0.48) * 1.9,
+      sim.koSlowMoTimer > 0 ? 0.85 : 0
+    );
+    if (speedIntensity > 0.05) {
+      const clamped = Math.min(1, speedIntensity);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#ffffff';
+      const lineCount = 16;
+      for (let i = 0; i < lineCount; i++) {
+        const ang = (i / lineCount) * Math.PI * 2 + Math.floor(sim.worldTime * 24) * 0.13;
+        const innerR = outerR * (0.78 - clamped * 0.08 + (i % 3) * 0.025);
+        const x1 = cx + Math.cos(ang) * innerR;
+        const y1 = cy + Math.sin(ang) * innerR;
+        const x2 = cx + Math.cos(ang) * (outerR * 1.04);
+        const y2 = cy + Math.sin(ang) * (outerR * 1.04);
+        ctx.globalAlpha = clamped * (i % 2 === 0 ? 0.22 : 0.12);
+        ctx.lineWidth = i % 2 === 0 ? 2.2 : 1.1;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }

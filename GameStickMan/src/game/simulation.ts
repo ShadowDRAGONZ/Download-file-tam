@@ -5189,15 +5189,8 @@ export class DojoSimulation {
     f.horseGlintTimer = Math.max(0, f.horseGlintTimer - realDt);
     f.gaggingStunTimer = Math.max(0, f.gaggingStunTimer - simDt);
     f.mudSlowTimer = Math.max(0, f.mudSlowTimer - simDt);
-    const oppForDevolve = f.slot === 'player' ? this.dummy : this.player;
-    const pauseDevolutionTick =
-      oppForDevolve.fighterId === 'horse' &&
-      (oppForDevolve.horsePhase === 'devolve_neigh' ||
-        oppForDevolve.horsePhase === 'devolve_aura' ||
-        oppForDevolve.horsePhase === 'kamikaze_slowmo' ||
-        oppForDevolve.horsePhase === 'kamikaze_crash' ||
-        oppForDevolve.horsePhase === 'kamikaze_pose');
-    if (f.horseDevolutionTimer > 0 && !pauseDevolutionTick) {
+    // Horse Devolution timer ALWAYS ticks down smoothly in real combat time (never frozen waiting for damage)
+    if (f.horseDevolutionTimer > 0) {
       f.horseDevolutionTimer = Math.max(0, f.horseDevolutionTimer - simDt);
     }
     f.horseRamCooldown = Math.max(0, f.horseRamCooldown - simDt);
@@ -5744,13 +5737,19 @@ export class DojoSimulation {
     }
     if (f.gaggingStunTimer > 0) {
       f.action = 'hurt';
-      f.actionTime += dt;
+      f.actionTime = 0;
+      f.actionDuration = Math.min(f.gaggingStunTimer, 0.2);
       f.attackBufferTimer = 0;
       f.dashBufferTimer = 0;
       f.jumpBufferTimer = 0;
       f.parryWindowTimer = 0;
       f.vx = approach(f.vx, 0, 1650 * dt);
       this.integrateFighterPhysics(f, dt, false);
+      if (f.gaggingStunTimer <= 0.02 && f.hitstunTimer <= 0 && f.guardBrokenTimer <= 0 && f.staggerTimer <= 0) {
+        f.action = 'idle';
+        f.actionTime = 0;
+        f.actionDuration = 0;
+      }
       return;
     }
 
@@ -5759,6 +5758,10 @@ export class DojoSimulation {
     if (f.action === 'hurt' || f.hitstunTimer > 0 || f.guardBrokenTimer > 0) {
       f.action = 'hurt';
       f.actionTime += dt;
+      // Anti-infinite-stun safety guard: never let a stale multi-second skill actionDuration trap 'hurt'
+      if (f.hitstunTimer <= 0 && f.guardBrokenTimer <= 0 && f.staggerTimer <= 0 && f.actionDuration > 1.8) {
+        f.actionDuration = 0.2;
+      }
       f.attackBufferTimer = 0;
       f.dashBufferTimer = 0;
       f.jumpBufferTimer = 0;
@@ -6359,14 +6362,23 @@ export class DojoSimulation {
     }
     if (d.gaggingStunTimer > 0) {
       d.action = 'hurt';
-      d.actionTime += dt;
+      d.actionTime = 0;
+      d.actionDuration = Math.min(d.gaggingStunTimer, 0.2);
       d.vx = approach(d.vx, 0, 1650 * dt);
       this.integrateFighterPhysics(d, dt, false);
+      if (d.gaggingStunTimer <= 0.02 && d.hitstunTimer <= 0 && d.guardBrokenTimer <= 0 && d.staggerTimer <= 0) {
+        d.action = this.dummyMode === 'auto-block' ? 'block' : 'idle';
+        d.actionTime = 0;
+        d.actionDuration = 0;
+      }
       return;
     }
 
     if (d.action === 'hurt') {
       d.actionTime += dt;
+      if (d.hitstunTimer <= 0 && d.guardBrokenTimer <= 0 && d.staggerTimer <= 0 && d.actionDuration > 1.8) {
+        d.actionDuration = 0.2;
+      }
       if (d.grounded) {
         d.vx = approach(d.vx, 0, 1300 * dt);
         d.tumbleAngle = approach(d.tumbleAngle, 0, 14 * dt);
@@ -13798,6 +13810,22 @@ export class DojoSimulation {
     return dx >= -32 && dx <= reachX && dy <= reachY;
   }
 
+  private cancelActiveSkillState(victim: FighterState, other: FighterState): void {
+    victim.horsePhase = 'none';
+    victim.horseTimer = 0;
+    victim.horseChainWindow = 'none';
+    victim.horseChainTimer = 0;
+    victim.realManPhase = 'none';
+    victim.realManTimer = 0;
+    victim.strengthPhase = 'none';
+    victim.americanSuplexPhase = 'none';
+    victim.suspendedTimer = 0;
+    victim.rodeoMountedBy = null;
+    if (other.rodeoMountedBy === victim.slot) {
+      other.rodeoMountedBy = null;
+    }
+  }
+
   private applyHit(attacker: FighterState, defender: FighterState, opts: HitPayload): void {
     // Respect invulnerability frames (Dash, Blink vanish, Ultimate) unless piercing
     if (defender.invulnTimer > 0 && !opts.piercesBlock) return;
@@ -13829,8 +13857,8 @@ export class DojoSimulation {
       this.applyLethalSafeDamage(attacker, COMBAT_TUNING.REALMAN_DOGPILE_SHOVE_DAMAGE);
       attacker.healDelayTimer = COMBAT_TUNING.DUMMY_HEAL_DELAY;
       attacker.action = 'hurt';
-      attacker.hitstunTimer = 4.2;
-      attacker.actionDuration = 4.2;
+      attacker.hitstunTimer = 1.6;
+      attacker.actionDuration = 1.6;
       attacker.staggerTimer = 1.2;
       attacker.vx = counterDir * 240;
       attacker.vy = 0;
@@ -14195,10 +14223,11 @@ export class DojoSimulation {
       }
     }
 
-    // Immediately cancel victim's active attack animation, hitbox, queued buffers & Bot AI loop!
+    // Immediately cancel victim's active skill phase, animation, hitbox, queued buffers & Bot AI loop!
+    this.cancelActiveSkillState(defender, attacker);
     defender.action = 'hurt';
     defender.actionTime = 0;
-    defender.actionDuration = Math.max(hitstunDur, opts.isHeavy ? 0.38 : 0.34);
+    defender.actionDuration = Math.min(1.6, Math.max(hitstunDur, opts.isHeavy ? 0.38 : 0.34));
     defender.hitstunTimer = hitstunDur;
     defender.hitApplied = true;
     defender.strikeLungeApplied = true;
@@ -15591,9 +15620,11 @@ export class DojoSimulation {
             accentColor: '#84cc16',
             hitSound: 'fart_blast',
           });
-          if (!wasBlocked && target.hp < prevHp) {
-            target.gaggingStunTimer = Math.max(target.gaggingStunTimer, COMBAT_TUNING.HORSE_GAGGING_STUN_DURATION);
-            this.spawnFloatingNumber(target.x, target.y - 112, 'GAGGING! 2.0s', '#84cc16', 1.15, true);
+          if (!wasBlocked && target.hp < prevHp && target.gaggingStunTimer <= 0) {
+            const gagDur = Math.min(1.1, COMBAT_TUNING.HORSE_GAGGING_STUN_DURATION);
+            target.gaggingStunTimer = gagDur;
+            target.actionDuration = Math.min(target.actionDuration || gagDur, gagDur);
+            this.spawnFloatingNumber(target.x, target.y - 112, 'GAGGING! 1.1s', '#84cc16', 1.15, true);
           }
         }
       } else if (g.kind === 'laxative' && g.tickTimer <= 0 && g.hitCount < 4) {
@@ -15992,7 +16023,10 @@ export class DojoSimulation {
   }
 
   private updateHorseSkill1(f: FighterState, opp: FighterState, dt: number): void {
-    f.horseTimer += dt;
+    // Phase 5: 1.85x snappy combat pacing so Horse's 10s-15s skills execute briskly without skipping beats
+    const pace = 1.85;
+    f.horseTimer += dt * pace;
+    f.actionTime += dt * (pace - 1);
 
     // 1. Base S1: > SUPER BOMB (10.0s exact: trot 0-1.5s -> rear turn 1.5-2.5s -> strain 2.5-5.5s -> sustained blast 5.5-8.5s -> smug recovery 8.5-10.0s)
     if (
@@ -16402,7 +16436,10 @@ export class DojoSimulation {
   }
 
   private updateHorseSkill2(f: FighterState, opp: FighterState, dt: number): void {
-    f.horseTimer += dt;
+    // Phase 5: 1.85x snappy combat pacing for Horse S2 & Chain skills
+    const pace = 1.85;
+    f.horseTimer += dt * pace;
+    f.actionTime += dt * (pace - 1);
 
     // 1. Base S2: > CRATER POUNCE & FLIP (10.5s exact: crouch 0-1.5s -> crater pounce + 1.45s mid-air suspension -> rear -> 360° spike -> crater land!)
     if (

@@ -185,8 +185,19 @@ export default function App() {
   if (!rendererRef.current) {
     rendererRef.current = new DojoRenderer();
   }
+  useEffect(() => {
+    const onVisibility = () => {
+      audioRef.current?.handleVisibilityChange(document.hidden);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
   if (!audioRef.current) {
     audioRef.current = new ProceduralAudio();
+    if (typeof window !== 'undefined') {
+      (window as unknown as { __crimsonAudio?: ProceduralAudio }).__crimsonAudio = audioRef.current;
+    }
   }
 
   const [hud, setHud] = useState<HudSnapshot>(() => simRef.current!.getHudSnapshot());

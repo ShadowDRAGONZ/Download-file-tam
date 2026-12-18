@@ -28,6 +28,17 @@ const HIGH_IMPACT_CUES = new Set<string>([
   'guard_break',
 ]);
 
+const CRITICAL_CUES = new Set<string>([
+  'parry_clang',
+  'guard_break',
+  'ko_boom',
+  'ult_activate',
+  'ult_finish',
+  'eclipse_boom',
+  'nuke_boom',
+  'nuke_fart',
+]);
+
 export class ProceduralAudio {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
@@ -35,12 +46,18 @@ export class ProceduralAudio {
   private masterVolume = 0.85;
   private masterGain: GainNode | null = null;
   private masterCompressor: DynamicsCompressorNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private analyserData: Float32Array<ArrayBuffer> | null = null;
   private sfxBus: GainNode | null = null;
   private impactBus: GainNode | null = null;
   private uiBus: GainNode | null = null;
+  private ambienceBus: GainNode | null = null;
+  private ambienceStarted = false;
   private currentBus: AudioNode | null = null;
   private activeVoices = 0;
-  private readonly maxVoices = 26;
+  private readonly maxVoices = 28;
+  private cueLastPlayedMs = new Map<string, number>();
+  private totalCuesPlayed = 0;
 
   private createSoftClipCurve(amount = 2.4): Float32Array<ArrayBuffer> {
     const samples = 256;
@@ -93,15 +110,25 @@ export class ProceduralAudio {
         impactShaper.curve = this.createSoftClipCurve(2.1);
         impactShaper.oversample = '2x';
 
+        this.ambienceBus = this.ctx.createGain();
+        this.ambienceBus.gain.value = 0.045;
+
+        this.analyser = this.ctx.createAnalyser();
+        this.analyser.fftSize = 256;
+        this.analyserData = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4));
+
         this.sfxBus.connect(this.masterCompressor);
         this.uiBus.connect(this.masterCompressor);
+        this.ambienceBus.connect(this.masterCompressor);
         this.impactBus.connect(impactShaper);
         impactShaper.connect(this.masterCompressor);
         this.masterCompressor.connect(this.masterGain);
-        this.masterGain.connect(this.ctx.destination);
+        this.masterGain.connect(this.analyser);
+        this.analyser.connect(this.ctx.destination);
 
         this.currentBus = this.sfxBus;
         this.noiseBuffer = this.createNoiseBuffer(this.ctx);
+        this.startDojoAmbience();
       } catch {
         this.ctx = null;
       }
@@ -127,6 +154,69 @@ export class ProceduralAudio {
 
   public isMuted(): boolean {
     return this.muted;
+  }
+
+  public handleVisibilityChange(hidden: boolean): void {
+    if (!this.ctx) return;
+    if (hidden) {
+      if (this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+    } else if (!this.muted && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  public getSignalPeak(): number {
+    if (!this.analyser || !this.analyserData || this.muted) return 0;
+    this.analyser.getFloatTimeDomainData(this.analyserData);
+    let peak = 0;
+    for (let i = 0; i < this.analyserData.length; i++) {
+      const v = Math.abs(this.analyserData[i]);
+      if (v > peak) peak = v;
+    }
+    return peak;
+  }
+
+  public getTelemetry() {
+    return {
+      state: this.ctx?.state ?? 'uninitialized',
+      muted: this.muted,
+      masterVolume: this.masterVolume,
+      activeVoices: this.activeVoices,
+      totalCuesPlayed: this.totalCuesPlayed,
+      signalPeak: this.getSignalPeak(),
+    };
+  }
+
+  private startDojoAmbience(): void {
+    if (this.ambienceStarted || !this.ctx || !this.noiseBuffer || !this.ambienceBus) return;
+    this.ambienceStarted = true;
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      src.loop = true;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 340;
+      filter.Q.value = 1.6;
+
+      const lfo = this.ctx.createOscillator();
+      const lfoGain = this.ctx.createGain();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.16;
+      lfoGain.gain.value = 110;
+      lfo.connect(lfoGain);
+      lfoGain.connect(filter.frequency);
+
+      src.connect(filter);
+      filter.connect(this.ambienceBus);
+      src.start();
+      lfo.start();
+    } catch {
+      // Ambience is optional; never block combat SFX
+    }
   }
 
   private getOutputBus(): AudioNode | null {
@@ -155,26 +245,45 @@ export class ProceduralAudio {
   public play(event: SoundEvent): void {
     if (this.muted) return;
     if (!this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
+
+    const isCritical = CRITICAL_CUES.has(event.type);
+    const nowMs = performance.now();
+    const minGapMs = isCritical ? 18 : 28;
+    const lastMs = this.cueLastPlayedMs.get(event.type) ?? -999;
+    if (nowMs - lastMs < minGapMs) return;
+    this.cueLastPlayedMs.set(event.type, nowMs);
+
     if (LOW_PRIORITY_CUES.has(event.type) && this.activeVoices >= 16) return;
+    if (!isCritical && this.activeVoices >= this.maxVoices - 3) return;
     if (this.activeVoices >= this.maxVoices) return;
 
-    // Route to appropriate bus + subtle ducking on massive impacts
+    this.totalCuesPlayed++;
+
+    // Route to named bus + smooth sidechain-style ducking on high impacts & critical stingers
     if (event.type === 'ui_select' || event.type === 'phone_ping') {
       this.currentBus = this.uiBus;
-    } else if (HIGH_IMPACT_CUES.has(event.type)) {
+    } else if (HIGH_IMPACT_CUES.has(event.type) || isCritical) {
       this.currentBus = this.impactBus;
+      const t = this.ctx.currentTime;
+      const duckTarget = isCritical ? 0.56 : 0.7;
+      const holdSec = isCritical ? 0.2 : 0.13;
       if (this.sfxBus) {
-        const t = this.ctx.currentTime;
         this.sfxBus.gain.cancelScheduledValues(t);
-        this.sfxBus.gain.setTargetAtTime(0.68, t, 0.01);
-        this.sfxBus.gain.setTargetAtTime(0.92, t + 0.14, 0.08);
+        this.sfxBus.gain.setTargetAtTime(duckTarget, t, 0.008);
+        this.sfxBus.gain.setTargetAtTime(0.92, t + holdSec, 0.085);
+      }
+      if (this.ambienceBus) {
+        this.ambienceBus.gain.cancelScheduledValues(t);
+        this.ambienceBus.gain.setTargetAtTime(0.012, t, 0.01);
+        this.ambienceBus.gain.setTargetAtTime(0.045, t + holdSec + 0.12, 0.18);
       }
     } else {
       this.currentBus = this.sfxBus;
     }
 
     const now = this.ctx.currentTime;
-    const pitchJitter = 0.93 + Math.random() * 0.14;
+    const pitchJitter = 0.94 + Math.random() * 0.12;
+    const gainJitter = 0.93 + Math.random() * 0.14;
 
     switch (event.type) {
       case 'ui_select':
@@ -189,24 +298,28 @@ export class ProceduralAudio {
         this.playTone(now, 'triangle', 185 * pitchJitter, 60, 0.16, 0.22);
         break;
       case 'hit_slash':
-        this.playWhoosh(now, 0.1, 3100 * pitchJitter, 780, 0.42);
-        this.playMetallicRing(now, 1520 * pitchJitter, 0.15, 0.26);
-        this.playTone(now, 'sine', 180 * pitchJitter, 48, 0.12, 0.4);
+        this.playHighPassSnap(now, 0.032, 4600 * pitchJitter, 0.32 * gainJitter);
+        this.playWhoosh(now, 0.1, 3100 * pitchJitter, 780, 0.42 * gainJitter);
+        this.playMetallicRing(now, 1520 * pitchJitter, 0.15, 0.26 * gainJitter);
+        this.playTone(now, 'sine', 182 * pitchJitter, 44, 0.12, 0.42 * gainJitter);
         break;
       case 'hit_heavy':
-        this.playWhoosh(now, 0.18, 3600 * pitchJitter, 380, 0.52);
-        this.playMetallicRing(now, 1240 * pitchJitter, 0.26, 0.36);
-        this.playTone(now, 'sine', 145, 30, 0.26, 0.58);
-        this.playTone(now, 'sawtooth', 105, 36, 0.19, 0.22);
+        this.playHighPassSnap(now, 0.045, 4200 * pitchJitter, 0.42 * gainJitter);
+        this.playWhoosh(now, 0.18, 3600 * pitchJitter, 380, 0.52 * gainJitter);
+        this.playMetallicRing(now, 1240 * pitchJitter, 0.26, 0.36 * gainJitter);
+        this.playTone(now, 'sine', 148 * pitchJitter, 28, 0.27, 0.62 * gainJitter);
+        this.playTone(now, 'sawtooth', 105, 36, 0.19, 0.22 * gainJitter);
         break;
       case 'punch_light':
-        this.playTone(now, 'sine', 240 * pitchJitter, 58, 0.09, 0.44);
-        this.playWhoosh(now, 0.08, 1950 * pitchJitter, 480, 0.34);
+        this.playHighPassSnap(now, 0.026, 3600 * pitchJitter, 0.26 * gainJitter);
+        this.playTone(now, 'sine', 240 * pitchJitter, 54, 0.095, 0.46 * gainJitter);
+        this.playWhoosh(now, 0.08, 1950 * pitchJitter, 480, 0.34 * gainJitter);
         break;
       case 'punch_heavy':
-        this.playTone(now, 'sine', 190 * pitchJitter, 34, 0.22, 0.62);
-        this.playTone(now, 'triangle', 320 * pitchJitter, 72, 0.14, 0.32);
-        this.playWhoosh(now, 0.16, 2600 * pitchJitter, 280, 0.48);
+        this.playHighPassSnap(now, 0.04, 3400 * pitchJitter, 0.38 * gainJitter);
+        this.playTone(now, 'sine', 192 * pitchJitter, 32, 0.23, 0.64 * gainJitter);
+        this.playTone(now, 'triangle', 320 * pitchJitter, 68, 0.14, 0.34 * gainJitter);
+        this.playWhoosh(now, 0.16, 2600 * pitchJitter, 280, 0.48 * gainJitter);
         break;
       case 'wind_blast':
         this.playWhoosh(now, 0.28, 3200 * pitchJitter, 420, 0.46);
@@ -271,7 +384,8 @@ export class ProceduralAudio {
         this.playWhoosh(now, 0.08, 900, 360, 0.11);
         break;
       case 'land':
-        this.playTone(now, 'sine', 110, 40, 0.09, 0.24);
+        this.playTone(now, 'sine', 114 * pitchJitter, 38, 0.095, 0.26 * gainJitter);
+        this.playHighPassSnap(now, 0.025, 3200 * pitchJitter, 0.12 * gainJitter);
         break;
       case 'stone_slam':
         this.playTone(now, 'sine', 115, 26, 0.28, 0.56);
