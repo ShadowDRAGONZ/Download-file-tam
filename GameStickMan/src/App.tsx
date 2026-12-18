@@ -13,6 +13,7 @@ import {
   type TrainingAdminCallbacks,
 } from './components/TrainingAdminDrawer';
 import { ProceduralAudio } from './game/audio';
+import { encodeInputBits, generateLocalRoomCode, PvpClient, sanitizeRoomCode, type PvpLobbyState } from './game/netPvp';
 import { DojoRenderer } from './game/renderer';
 import { createEmptyInput, DojoSimulation } from './game/simulation';
 import {
@@ -129,6 +130,19 @@ export default function App() {
   const simRef = useRef<DojoSimulation | null>(null);
   const rendererRef = useRef<DojoRenderer | null>(null);
   const audioRef = useRef<ProceduralAudio | null>(null);
+  const pvpRef = useRef<PvpClient | null>(null);
+  const pvpSeqRef = useRef<number>(0);
+  const pvpTickRef = useRef<number>(0);
+  const [pvpLobby, setPvpLobby] = useState<PvpLobbyState>({
+    connected: false,
+    connecting: false,
+    roomCode: '',
+    slot: null,
+    pingMs: null,
+    error: null,
+    opponentLeft: false,
+    players: { host: null, guest: null },
+  });
 
   // Unified keyboard + touch input hub (never triggers React renders)
   const keysHeldRef = useRef<Set<string>>(new Set());
@@ -193,6 +207,49 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
+  useEffect(() => {
+    const client = new PvpClient({
+      onLobbyChange: (next) => setPvpLobby(next),
+      onMatchStart: (hostFighter, guestFighter, mySlot) => {
+        const sim = simRef.current;
+        if (!sim) return;
+        sim.startOnlinePvpMatch(hostFighter, guestFighter, mySlot);
+        const snap = sim.getHudSnapshot();
+        hudRef.current = snap;
+        document.body.dataset.state = snap.phase;
+        setHud(snap);
+      },
+      onGuestInput: (bits) => {
+        simRef.current?.setRemoteGuestInput(bits);
+      },
+      onStateSnapshot: (snap) => {
+        const sim = simRef.current;
+        if (sim && sim.gameMode === 'pvp' && sim.pvpRole === 'guest') {
+          sim.applyNetSnapshot(snap);
+        }
+      },
+    });
+    pvpRef.current = client;
+
+    // Auto-join invite link ?room=XXXX (strictly sanitized)
+    const params = new URLSearchParams(window.location.search);
+    const inviteCode = sanitizeRoomCode(params.get('room') ?? '');
+    if (inviteCode.length === 4) {
+      simRef.current?.setGameMode('pvp');
+      const snap = simRef.current?.getHudSnapshot();
+      if (snap) {
+        hudRef.current = snap;
+        setHud(snap);
+      }
+      client.connectRoom(inviteCode, simRef.current?.fighterId ?? 'crimson');
+    }
+
+    return () => {
+      client.disconnect();
+      pvpRef.current = null;
+    };
+  }, []);
+
   if (!audioRef.current) {
     audioRef.current = new ProceduralAudio();
     if (typeof window !== 'undefined') {
@@ -239,6 +296,9 @@ export default function App() {
       if (!sim) return;
       audioRef.current?.unlock();
       sim.selectFighter(id, false);
+      if (pvpRef.current?.state.connected) {
+        pvpRef.current.selectFighter(id);
+      }
       audioRef.current?.play({ type: 'ui_select' });
       syncHudImmediate();
     },
@@ -284,7 +344,35 @@ export default function App() {
     [syncHudImmediate]
   );
 
-  const handleEnterArena = useCallback(() => {
+  const handlePvpCreateRoom = useCallback(() => {
+    audioRef.current?.unlock();
+    const code = generateLocalRoomCode();
+    pvpRef.current?.connectRoom(code, simRef.current?.fighterId ?? 'crimson');
+  }, []);
+
+  const handlePvpJoinRoom = useCallback((code: string) => {
+    audioRef.current?.unlock();
+    pvpRef.current?.connectRoom(code, simRef.current?.fighterId ?? 'crimson');
+  }, []);
+
+  const handlePvpQuickMatch = useCallback(() => {
+    audioRef.current?.unlock();
+    void pvpRef.current?.quickMatch(simRef.current?.fighterId ?? 'crimson');
+  }, []);
+
+  const handlePvpToggleReady = useCallback(() => {
+    audioRef.current?.unlock();
+    const st = pvpRef.current?.state;
+    if (!st || !st.connected || !st.slot) return;
+    const myReady = st.slot === 'host' ? Boolean(st.players.host?.ready) : Boolean(st.players.guest?.ready);
+    pvpRef.current?.setReady(!myReady);
+  }, []);
+
+  const handlePvpLeaveRoom = useCallback(() => {
+    pvpRef.current?.disconnect();
+  }, []);
+
+    const handleEnterArena = useCallback(() => {
     const sim = simRef.current;
     if (!sim) return;
     audioRef.current?.unlock();
@@ -714,12 +802,27 @@ export default function App() {
         edgeQueueRef.current.subSkill = false;
         edgeQueueRef.current.ultimate = false;
 
-        sim.step(ARENA.FIXED_DT, input);
-
-        // Drain synthesized sound events
-        const sounds = sim.drainSounds();
-        for (let i = 0; i < sounds.length; i++) {
-          audio.play(sounds[i]);
+        if (sim.gameMode === 'pvp' && sim.pvpRole === 'guest' && sim.phase === 'playing') {
+          pvpSeqRef.current += 1;
+          pvpRef.current?.sendGuestInput(encodeInputBits(input), pvpSeqRef.current);
+          const sounds = sim.drainSounds();
+          for (let i = 0; i < sounds.length; i++) {
+            audio.play(sounds[i]);
+          }
+        } else {
+          sim.step(ARENA.FIXED_DT, input);
+          const sounds = sim.drainSounds();
+          for (let i = 0; i < sounds.length; i++) {
+            audio.play(sounds[i]);
+          }
+          if (sim.gameMode === 'pvp' && sim.pvpRole === 'host' && sim.phase === 'playing') {
+            pvpTickRef.current += 1;
+            if (pvpTickRef.current % 2 === 0 || sounds.length > 0) {
+              pvpRef.current?.sendSnapshot(
+                sim.exportNetSnapshot(sounds.map((s) => s.type))
+              );
+            }
+          }
         }
 
         accumulator -= ARENA.FIXED_DT;
@@ -780,12 +883,30 @@ export default function App() {
           onEnterArena={handleEnterArena}
           onToggleMute={handleToggleMute}
           onToggleFullscreen={orientation.toggleLandscapeFullscreen}
+          pvpLobby={pvpLobby}
+          onPvpCreateRoom={handlePvpCreateRoom}
+          onPvpJoinRoom={handlePvpJoinRoom}
+          onPvpQuickMatch={handlePvpQuickMatch}
+          onPvpToggleReady={handlePvpToggleReady}
+          onPvpLeaveRoom={handlePvpLeaveRoom}
         />
       )}
 
       {/* Active Arena HUD + Multi-Touch Controls + KO Overlay */}
       {hud.phase !== 'select' && (
         <>
+          {hud.gameMode === 'pvp' && (
+            <div className="fixed top-2 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 border border-[#2B3040] bg-[#0D0F18]/90 px-3 py-1 text-[11px] font-mono uppercase tracking-wider text-[#E2E8F0]">
+              <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
+              <span>ONLINE · {pvpLobby.roomCode || 'PVP'}</span>
+              {pvpLobby.pingMs !== null && (
+                <span className="text-[#94A3B8]">{pvpLobby.pingMs}ms</span>
+              )}
+              {pvpLobby.opponentLeft && (
+                <span className="text-[#F87171] font-bold">· OPPONENT LEFT</span>
+              )}
+            </div>
+          )}
           <GameHud
             hud={hud}
             muted={muted}

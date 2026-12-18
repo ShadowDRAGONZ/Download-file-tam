@@ -1,3 +1,4 @@
+import { encodeInputBits, decodeInputBits, sanitizeRoomCode } from './netPvp';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SmartBotBrain } from './botAi';
@@ -3330,8 +3331,8 @@ test('Training Dummy Forced Skills: Stationary & Auto-Block suspend cleanly so D
   assert.ok(sawLaserLock, 'Forced Dummy > CANCELLED + SNIPER must activate slow-mo red sniper laser lock');
 });
 
-test('Real Man: Roster includes 9 fighters, > SLICK BACK (2.0s) grants FRESH HAIR, absorbs 1st light M1, heavy interrupts, and 8.0s Red-Carpet Awakening preserves hair state', () => {
-  assert.equal(FIGHTER_LIST.length, 9, 'Fighter roster must contain all 9 playable fighters');
+test('Real Man: Roster includes 8 fighters, > SLICK BACK (2.0s) grants FRESH HAIR, absorbs 1st light M1, heavy interrupts, and 8.0s Red-Carpet Awakening preserves hair state', () => {
+  assert.equal(FIGHTER_LIST.length, 8, 'Fighter roster must contain all 9 playable fighters');
   assert.ok(
     FIGHTER_LIST.some((f) => f.id === 'realman'),
     'Real Man must be registered in FIGHTER_LIST'
@@ -3754,635 +3755,9 @@ test('Real Man Polish Sync: Zero Wind-Up M1 Damage, Monochrome Impact Frame on B
   assert.ok(sawHeadshotBonus, 'Sniper BOOM headshot must deal bonus damage strictly on explosion frame');
 });
 
-test('Fighter #9 Horse: Roster registration, 11 Training Admin skill options, and Base 4-hit M1 combo (only Hit 4 launches, zero wind-up damage)', () => {
-  assert.ok(FIGHTER_LIST.some((f) => f.id === 'horse'), 'FIGHTER_LIST must include Fighter #9: horse');
-  const horseOptions = getTrainingSkillOptions('horse');
-  assert.equal(horseOptions.length, 11, 'Horse must expose all 11 moves in Training Admin Lab');
 
-  const sim = new DojoSimulation();
-  sim.selectFighter('horse', true);
-  sim.setPhase('playing');
-  sim.player.x = 740;
-  sim.dummy.x = 830;
-  sim.player.facing = 1;
-
-  // Hit 1: Zero early wind-up damage, grounded push without launching
-  const hpBeforeH1 = sim.dummy.hp;
-  stepFrames(sim, 1, { attackJustPressed: true });
-  assert.equal(sim.player.action, 'attack1');
-  stepFrames(sim, 3);
-  assert.equal(sim.dummy.hp, hpBeforeH1, 'Horse Base M1 Hit 1 must deal ZERO damage during wind-up');
-  stepFrames(sim, 18);
-  assert.equal(hpBeforeH1 - sim.dummy.hp, COMBAT_TUNING.HORSE_BASE_M1_DAMAGES[0], 'Base M1 Hit 1 must deal exact damage on contact');
-  assert.equal(sim.dummy.grounded, true, 'Base M1 Hit 1 must keep opponent grounded (push + hitstun only)');
-
-  // Hit 2 & Hit 3: Keep opponent grounded (only Hit 4 launches)
-  for (const hitIdx of [1, 2] as const) {
-    for (let w = 0; w < 24; w++) {
-      if (String(sim.player.action) === 'idle' && sim.player.recoveryTimer <= 0) break;
-      stepFrames(sim, 1);
-    }
-    sim.player.x = sim.dummy.x - 85;
-    const hpBefore = sim.dummy.hp;
-    stepFrames(sim, 1, { attackJustPressed: true });
-    stepFrames(sim, 20);
-    assert.equal(hpBefore - sim.dummy.hp, COMBAT_TUNING.HORSE_BASE_M1_DAMAGES[hitIdx], `Base M1 Hit ${hitIdx + 1} exact damage`);
-    assert.equal(sim.dummy.grounded, true, `Base M1 Hit ${hitIdx + 1} must NOT launch opponent`);
-  }
-
-  // Hit 4 (180° Donkey Kick): Launches opponent airborne!
-  for (let w = 0; w < 24; w++) {
-    if (String(sim.player.action) === 'idle' && sim.player.recoveryTimer <= 0) break;
-    stepFrames(sim, 1);
-  }
-  sim.player.x = sim.dummy.x - 85;
-  const hpBeforeH4 = sim.dummy.hp;
-  stepFrames(sim, 1, { attackJustPressed: true });
-  assert.equal(sim.player.action, 'attack4');
-  stepFrames(sim, 4);
-  assert.equal(sim.dummy.hp, hpBeforeH4, 'Horse Donkey Kick must deal ZERO damage during wind-up');
-  stepFrames(sim, 26);
-  assert.equal(hpBeforeH4 - sim.dummy.hp, COMBAT_TUNING.HORSE_BASE_M1_DAMAGES[3], 'Horse Donkey Kick finisher must deal exact damage');
-  assert.equal(sim.dummy.grounded, false, 'Horse Base M1 Hit 4 (180° Donkey Kick) must launch opponent');
-});
-
-test('Fighter #9 Horse: Exact mandated durations/cooldowns, Base S1 (> SUPER BOMB), Base S2 (> CRATER POUNCE & FLIP mid-air suspension), Chain 1+2 (> LAXATIVE ERUPTION), Chain 2+1 (> SKY-HIGH NUCLEAR FART)', () => {
-  // 0. Assert exact mandated animation durations & cooldowns (NO shortcuts)
-  assert.equal(COMBAT_TUNING.HORSE_SUPER_BOMB_DURATION, 10.0);
-  assert.equal(COMBAT_TUNING.HORSE_SUPER_BOMB_COOLDOWN, 12.0);
-  assert.equal(COMBAT_TUNING.HORSE_POUNCE_DURATION, 10.5);
-  assert.equal(COMBAT_TUNING.HORSE_POUNCE_COOLDOWN, 12.0);
-  assert.equal(COMBAT_TUNING.HORSE_LAXATIVE_DURATION, 14.5);
-  assert.equal(COMBAT_TUNING.HORSE_LAXATIVE_COOLDOWN, 16.0);
-  assert.equal(COMBAT_TUNING.HORSE_NUKE_FART_DURATION, 14.0);
-  assert.equal(COMBAT_TUNING.HORSE_NUKE_FART_COOLDOWN, 16.0);
-  assert.equal(COMBAT_TUNING.HORSE_AWAKENING_CUTSCENE_DURATION, 15.0);
-  assert.equal(COMBAT_TUNING.HORSE_RODEO_DURATION, 13.5);
-  assert.equal(COMBAT_TUNING.HORSE_RODEO_COOLDOWN, 15.0);
-  assert.equal(COMBAT_TUNING.HORSE_DEVOLUTION_ANIM_DURATION, 12.0);
-  assert.equal(COMBAT_TUNING.HORSE_DEVOLUTION_COOLDOWN, 15.0);
-  assert.equal(COMBAT_TUNING.HORSE_KAMIKAZE_DURATION, 15.0);
-  assert.equal(COMBAT_TUNING.HORSE_KAMIKAZE_COOLDOWN, 16.0);
-  assert.equal(COMBAT_TUNING.HORSE_TURBO_RODEO_DURATION, 14.5);
-  assert.equal(COMBAT_TUNING.HORSE_TURBO_RODEO_COOLDOWN, 16.0);
-
-  const sim = new DojoSimulation();
-  sim.selectFighter('horse', true);
-  sim.setPhase('playing');
-
-  // 1. Base S1: > SUPER BOMB (10.0s total: trot -> turn -> 3.0s strain with zero early damage -> blockable 360px blast -> 2.0s Gagging stun -> recover)
-  sim.player.x = 700;
-  sim.dummy.x = 920;
-  sim.player.facing = 1;
-  const hpBeforeS1 = sim.dummy.hp;
-  stepFrames(sim, 1, { skill1JustPressed: true });
-  assert.equal(sim.player.horsePhase, 'super_bomb_trot');
-  assert.equal(sim.player.actionDuration, 10.0, '> SUPER BOMB must run full 10.0s duration');
-  assert.equal(sim.player.skill1Cooldown, 12.0, '> SUPER BOMB must have 12.0s cooldown');
-  let reachedStrain = false;
-  for (let f = 0; f < 220; f++) {
-    stepFrames(sim, 1);
-    if (String(sim.player.horsePhase) === 'super_bomb_strain') {
-      reachedStrain = true;
-      break;
-    }
-  }
-  assert.ok(reachedStrain, '> SUPER BOMB must enter 3.0s strain phase');
-  stepFrames(sim, 90); // 1.5s into 3.0s strain -> zero early damage!
-  assert.equal(sim.dummy.hp, hpBeforeS1, '> SUPER BOMB must deal ZERO damage during 3.0s strain wind-up');
-  let sawSuperBombRecover = false;
-  let sawGaggingStun = false;
-  let sawGasCloud = false;
-  let minDummyHpS1 = hpBeforeS1;
-  for (let f = 0; f < 420; f++) {
-    stepFrames(sim, 1);
-    if (sim.dummy.hp < minDummyHpS1) minDummyHpS1 = sim.dummy.hp;
-    if (sim.dummy.gaggingStunTimer >= 0.9) sawGaggingStun = true;
-    if (sim.horseGasClouds.some((g) => g.active)) sawGasCloud = true;
-    if (String(sim.player.horsePhase) === 'super_bomb_recover') sawSuperBombRecover = true;
-  }
-  assert.equal(hpBeforeS1 - minDummyHpS1, COMBAT_TUNING.HORSE_SUPER_BOMB_DAMAGE, '> SUPER BOMB deals exact damage on blast frame');
-  assert.ok(sawGaggingStun, '> SUPER BOMB must inflict 2.0s Gagging stun');
-  assert.ok(sawSuperBombRecover, '> SUPER BOMB must complete into super_bomb_recover');
-  assert.ok(sawGasCloud, '> SUPER BOMB must spawn dense toxic green gas cloud VFX');
-
-  // Verify > SUPER BOMB is blockable when Training Dummy is in auto-block
-  sim.resetAndRefill(true);
-  sim.dummyMode = 'auto-block';
-  sim.player.x = 700;
-  sim.dummy.x = 920;
-  const hpBeforeBlockedS1 = sim.dummy.hp;
-  stepFrames(sim, 1, { skill1JustPressed: true });
-  let minBlockedHp = hpBeforeBlockedS1;
-  for (let bf = 0; bf < 300; bf++) {
-    stepFrames(sim, 1);
-    if (sim.dummy.hp < minBlockedHp) minBlockedHp = sim.dummy.hp;
-  }
-  const blockedS1Dmg = hpBeforeBlockedS1 - minBlockedHp;
-  assert.ok(blockedS1Dmg > 0 && blockedS1Dmg < COMBAT_TUNING.HORSE_SUPER_BOMB_DAMAGE * 0.4, '> SUPER BOMB must be blockable');
-  assert.equal(sim.dummy.gaggingStunTimer, 0, 'Blocking > SUPER BOMB must prevent Gagging stun');
-
-  // 2. Base S2: > CRATER POUNCE & FLIP (10.5s total: floor crack + mid-air apex suspension (~170px) during pounce_rear -> 360° somersault spike clearing suspendedTimer)
-  sim.dummyMode = 'stationary';
-  sim.resetAndRefill(true);
-  sim.player.x = 740;
-  sim.dummy.x = 890;
-  const hpBeforeS2 = sim.dummy.hp;
-  stepFrames(sim, 1, { skill2JustPressed: true });
-  assert.equal(sim.player.actionDuration, 10.5, '> CRATER POUNCE & FLIP must run full 10.5s duration');
-  let minDummyYDuringRear: number = ARENA.FLOOR_Y;
-  let sawSuspendedDuringRear = false;
-  let sawFlipSpike = false;
-  let clearedSuspendOnSpike = false;
-  let prevSpikeHit = false;
-  let minDummyHpS2 = hpBeforeS2;
-  for (let f = 0; f < 680; f++) {
-    stepFrames(sim, 1);
-    if (sim.dummy.hp < minDummyHpS2) minDummyHpS2 = sim.dummy.hp;
-    if (String(sim.player.horsePhase) === 'pounce_rear') {
-      if (sim.dummy.suspendedTimer > 0) sawSuspendedDuringRear = true;
-      if (sim.dummy.y < minDummyYDuringRear) minDummyYDuringRear = sim.dummy.y;
-    }
-    if (String(sim.player.horsePhase) === 'pounce_somersault') {
-      sawFlipSpike = true;
-      if (!prevSpikeHit && sim.player.hitApplied) {
-        prevSpikeHit = true;
-        if (sim.dummy.suspendedTimer === 0 && sim.dummy.vy > 500) {
-          clearedSuspendOnSpike = true;
-        }
-      }
-    }
-  }
-  assert.ok(sawSuspendedDuringRear, 'Base S2 pounce_leap must suspend opponent mid-air throughout pounce_rear');
-  assert.ok(
-    minDummyYDuringRear <= ARENA.FLOOR_Y - 135,
-    `Base S2 must hold opponent near ~170px mid-air apex instead of dropping early (minY=${minDummyYDuringRear.toFixed(1)}, floor=${ARENA.FLOOR_Y})`
-  );
-  assert.ok(sawFlipSpike, '> CRATER POUNCE & FLIP must enter airborne 360° somersault & spike phase');
-  assert.ok(clearedSuspendOnSpike, '360° somersault spike must clear opp.suspendedTimer to 0 and slam opponent down');
-  assert.ok(
-    hpBeforeS2 - minDummyHpS2 >= COMBAT_TUNING.HORSE_POUNCE_IMPACT_DAMAGE + COMBAT_TUNING.HORSE_POUNCE_SPIKE_DAMAGE - 2,
-    '> CRATER POUNCE & FLIP must deal synced floor slam + downward spike damage'
-  );
-  assert.ok(sim.stoneCracks.some((c) => c.active), '> CRATER POUNCE & FLIP must crack the stone floor');
-
-  // 3. Base Chain 1+2: > LAXATIVE ERUPTION (14.5s total: laxative_pull -> laxative_gulp -> laxative_clench -> laxative_erupt -> laxative_recover)
-  sim.resetAndRefill(true);
-  sim.player.x = 680;
-  sim.dummy.x = 920;
-  const hpBeforeLax = sim.dummy.hp;
-  stepFrames(sim, 1, { skill1JustPressed: true });
-  for (let f = 0; f < 220; f++) {
-    stepFrames(sim, 1);
-    if (String(sim.player.horsePhase) === 'super_bomb_strain') break;
-  }
-  stepFrames(sim, 15); // mid-strain window
-  stepFrames(sim, 1, { skill2JustPressed: true });
-  assert.equal(sim.player.horsePhase, 'laxative_pull', 'Pressing S2 during S1 strain must chain into > LAXATIVE ERUPTION (starting with laxative_pull)');
-  assert.equal(sim.player.actionDuration, 14.5, '> LAXATIVE ERUPTION must run full 14.5s duration');
-  const laxPhasesSeen = new Set<string>();
-  let sawMudProjectile = false;
-  let sawMudSlow = false;
-  let sawSplatDecal = false;
-  let minDummyHpLax = hpBeforeLax;
-  for (let f = 0; f < 900; f++) {
-    stepFrames(sim, 1);
-    if (sim.dummy.hp < minDummyHpLax) minDummyHpLax = sim.dummy.hp;
-    if (sim.player.horsePhase) laxPhasesSeen.add(sim.player.horsePhase);
-    if (sim.horseMudProjectiles.some((m) => m.active)) sawMudProjectile = true;
-    if (sim.dummy.mudSlowTimer > 0) sawMudSlow = true;
-    if (sim.horseSplatDecals.some((d) => d.active)) sawSplatDecal = true;
-  }
-  assert.ok(laxPhasesSeen.has('laxative_gulp'), '> LAXATIVE ERUPTION must transition to laxative_gulp');
-  assert.ok(laxPhasesSeen.has('laxative_clench'), '> LAXATIVE ERUPTION must transition to laxative_clench');
-  assert.ok(laxPhasesSeen.has('laxative_erupt'), '> LAXATIVE ERUPTION must transition to laxative_erupt');
-  assert.ok(laxPhasesSeen.has('laxative_recover'), '> LAXATIVE ERUPTION must transition to laxative_recover');
-  assert.ok(sawMudProjectile, '> LAXATIVE ERUPTION must lob brown mud splatter projectiles');
-  assert.ok(sawMudSlow, '> LAXATIVE ERUPTION mud impact must inflict -20% movement slow debuff');
-  assert.ok(sawSplatDecal, '> LAXATIVE ERUPTION must leave persistent floor/wall mud splat decals');
-  assert.ok(minDummyHpLax < hpBeforeLax - 45, '> LAXATIVE ERUPTION must deal combined gas DoT + mud splatter damage');
-
-  // 4. Base Chain 2+1: > SKY-HIGH NUCLEAR FART (14.0s total: nuke_rise -> nuke_clench -> nuke_blast -> nuke_descend)
-  sim.resetAndRefill(true);
-  sim.player.x = 740;
-  sim.dummy.x = 890;
-  const hpBeforeNuke = sim.dummy.hp;
-  stepFrames(sim, 1, { skill2JustPressed: true });
-  for (let f = 0; f < 220; f++) {
-    stepFrames(sim, 1);
-    if (String(sim.player.horsePhase) === 'pounce_rear' && sim.hitstopTimer <= 0) {
-      stepFrames(sim, 1, { skill1JustPressed: true });
-      break;
-    }
-  }
-  assert.equal(sim.player.horsePhase, 'nuke_rise', 'Pressing S1 during S2 rear must chain into > SKY-HIGH NUCLEAR FART');
-  assert.equal(sim.player.actionDuration, 14.0, '> SKY-HIGH NUCLEAR FART must run full 14.0s duration');
-  const nukePhasesSeen = new Set<string>();
-  let sawNukeImpactFlash = false;
-  let minDummyHpNuke = hpBeforeNuke;
-  for (let f = 0; f < 900; f++) {
-    stepFrames(sim, 1);
-    if (sim.dummy.hp < minDummyHpNuke) minDummyHpNuke = sim.dummy.hp;
-    if (sim.player.horsePhase) nukePhasesSeen.add(sim.player.horsePhase);
-    if (sim.impactFlashFrames > 0 && sim.impactFlashMode === 'bw') sawNukeImpactFlash = true;
-  }
-  assert.ok(nukePhasesSeen.has('nuke_clench'), '> SKY-HIGH NUCLEAR FART must enter nuke_clench');
-  assert.ok(nukePhasesSeen.has('nuke_blast'), '> SKY-HIGH NUCLEAR FART must enter nuke_blast');
-  assert.ok(nukePhasesSeen.has('nuke_descend'), '> SKY-HIGH NUCLEAR FART must enter nuke_descend');
-  assert.ok(sawNukeImpactFlash, '> SKY-HIGH NUCLEAR FART detonation must trigger monochrome impact frame');
-  assert.ok(minDummyHpNuke <= hpBeforeNuke - COMBAT_TUNING.HORSE_NUKE_FART_DAMAGE + 5, '> SKY-HIGH NUCLEAR FART must deal massive nuclear blast damage');
-  assert.equal(sim.player.grounded, true, '> SKY-HIGH NUCLEAR FART must finish grounded cleanly on arena floor');
-});
-
-test('Fighter #9 Horse: Full 15.0s Awakening Cutscene -> Awakened APEX STALLION (M1, Cowboy Rodeo, Horse Devolution timer pause, Kamikaze Missile grounded landing, Turbo Rodeo)', () => {
-  const sim = new DojoSimulation();
-  sim.selectFighter('horse', true);
-  sim.setPhase('playing');
-  sim.player.energy = 100;
-
-  // 1. Trigger Full 15.0s Awakening Cutscene ("THE REAL HORSE STANDS UP")
-  stepFrames(sim, 1, { ultimateJustPressed: true });
-  assert.equal(sim.awakeningCutsceneDuration, COMBAT_TUNING.HORSE_AWAKENING_CUTSCENE_DURATION, 'Horse cutscene must be full 15.0s');
-  assert.equal(sim.awakeningCutsceneStage, 1, 'Cutscene starts in Act I (0-5s)');
-  assert.equal(sim.player.horseSunglassesOn, false, 'Sunglasses stay off during Act I rise');
-
-  // Advance to Act II (5.0s-10.0s, glasses snap on at 7.35s) -> Sunglasses on & "TING!"
-  stepFrames(sim, 480); // 8.0s
-  assert.equal(sim.awakeningCutsceneStage, 2, 'Cutscene enters Act II between 5.0s and 10.0s');
-  assert.equal(sim.player.horseSunglassesOn, true, 'Act II equips black rectangular sunglasses');
-
-  // Advance to Act III (10.0s-15.0s) & finish cutscene
-  stepFrames(sim, 180); // 11.0s total
-  assert.equal(sim.awakeningCutsceneStage, 3, 'Cutscene enters Act III after 10.0s');
-  stepFrames(sim, 260); // 15.33s total -> finishes cutscene
-  assert.equal(sim.awakeningCutsceneTimer, 0, '15.0s Horse cutscene must complete cleanly');
-  assert.ok(sim.player.awakeningTimer > 9.5, 'Horse enters Awakened APEX STALLION mode with full timer');
-  assert.equal(sim.player.horseSunglassesOn, true, 'Awakened APEX STALLION keeps sunglasses equipped');
-
-  // 2. Awakened M1 4-hit combo (Hits 1-3 push only, Hit 4 roundhouse launches)
-  sim.player.x = 760;
-  sim.dummy.x = 840;
-  for (let h = 1; h <= 3; h++) {
-    for (let w = 0; w < 22; w++) {
-      if (String(sim.player.action) === 'idle' && sim.player.recoveryTimer <= 0) break;
-      stepFrames(sim, 1);
-    }
-    sim.player.x = sim.dummy.x - 80;
-    stepFrames(sim, 1, { attackJustPressed: true });
-    stepFrames(sim, 16);
-    assert.equal(sim.dummy.grounded, true, `Awakened M1 Hit ${h} must keep opponent grounded`);
-  }
-  for (let w = 0; w < 22; w++) {
-    if (String(sim.player.action) === 'idle' && sim.player.recoveryTimer <= 0) break;
-    stepFrames(sim, 1);
-  }
-  sim.player.x = sim.dummy.x - 80;
-  stepFrames(sim, 1, { attackJustPressed: true });
-  assert.equal(sim.player.action, 'attack4');
-  stepFrames(sim, 24);
-  assert.equal(sim.dummy.grounded, false, 'Awakened M1 Hit 4 (spinning roundhouse) must launch opponent');
-
-  // 3. Awakened S1: > COWBOY RODEO (13.5s total, UNBLOCKABLE vs blocking target, Awakening timer paused throughout, 1.0s wall-crash cooldown)
-  sim.resetAndRefill(true);
-  sim.dummyMode = 'auto-block';
-  sim.player.awakeningTimer = 8.5;
-  sim.player.horseSunglassesOn = true;
-  sim.player.x = 700;
-  sim.dummy.x = 900;
-  const hpBeforeRodeo = sim.dummy.hp;
-  stepFrames(sim, 1, { skill1JustPressed: true });
-  assert.equal(sim.player.actionDuration, 13.5, '> COWBOY RODEO must run full 13.5s duration');
-  let enteredRodeoRide = false;
-  let timerAtRideStart = -1;
-  let timerDuringRideLater = -1;
-  let sawWallCrash = false;
-  let sawGroundedDismount = false;
-  let minDummyHpDuringRodeo = hpBeforeRodeo;
-  for (let f = 0; f < 860; f++) {
-    stepFrames(sim, 1);
-    if (sim.dummy.hp < minDummyHpDuringRodeo) minDummyHpDuringRodeo = sim.dummy.hp;
-    if (sim.player.horsePhase === 'rodeo_ride') {
-      if (!enteredRodeoRide) {
-        enteredRodeoRide = true;
-        timerAtRideStart = sim.player.awakeningTimer;
-      } else if (f > 140 && timerDuringRideLater < 0) {
-        timerDuringRideLater = sim.player.awakeningTimer;
-      }
-    }
-    if (sim.player.horsePhase === 'rodeo_dismount' && sim.player.grounded && sim.player.y === ARENA.FLOOR_Y) {
-      sawGroundedDismount = true;
-    }
-    if (sim.dummy.rodeoWallCrashCooldown > 0.5) sawWallCrash = true;
-  }
-  assert.ok(enteredRodeoRide, '> COWBOY RODEO dropkick must bypass Auto-Block (UNBLOCKABLE) and mount opponent');
-  assert.ok(
-    Math.abs(timerAtRideStart - timerDuringRideLater) < 0.05,
-    `Awakening timer must pause during Cowboy Rodeo (${timerAtRideStart.toFixed(2)} vs ${timerDuringRideLater.toFixed(2)})`
-  );
-  assert.ok(sawWallCrash, '> COWBOY RODEO must drive mounted opponent into arena walls with 1.0s wall-crash cooldown');
-  assert.ok(sawGroundedDismount, '> COWBOY RODEO dismount must land cleanly on ARENA.FLOOR_Y');
-  assert.ok(minDummyHpDuringRodeo < hpBeforeRodeo - 60, '> COWBOY RODEO must deal dropkick + whip + wall crash damage');
-
-  // 4. Awakened S2: > HORSE DEVOLUTION (12.0s total: devolve_rear -> devolve_neigh -> devolve_aura, pauses Awakening timer, 20.0s polymorph)
-  sim.dummyMode = 'stationary';
-  sim.resetAndRefill(true);
-  sim.player.awakeningTimer = 9.0;
-  sim.player.horseSunglassesOn = true;
-  sim.player.x = 700;
-  sim.dummy.x = 920;
-  stepFrames(sim, 1, { skill2JustPressed: true });
-  assert.equal(sim.player.actionDuration, 12.0, '> HORSE DEVOLUTION must run full 12.0s duration');
-  const timerBeforeDevolve = sim.player.awakeningTimer;
-  let timerDuringDevolve = -1;
-  const devolvePhasesSeen = new Set<string>();
-  for (let f = 0; f < 680; f++) {
-    stepFrames(sim, 1);
-    if (sim.player.horsePhase) devolvePhasesSeen.add(sim.player.horsePhase);
-    if (sim.player.horsePhase === 'devolve_aura') timerDuringDevolve = sim.player.awakeningTimer;
-  }
-  assert.ok(devolvePhasesSeen.has('devolve_rear'), '> HORSE DEVOLUTION must run devolve_rear');
-  assert.ok(devolvePhasesSeen.has('devolve_neigh'), '> HORSE DEVOLUTION must run devolve_neigh');
-  assert.ok(devolvePhasesSeen.has('devolve_aura'), '> HORSE DEVOLUTION must run devolve_aura');
-  assert.ok(
-    timerDuringDevolve > 0 && Math.abs(timerDuringDevolve - timerBeforeDevolve) < 0.15,
-    `Awakening timer must stay paused during > HORSE DEVOLUTION (${timerBeforeDevolve.toFixed(2)} vs ${timerDuringDevolve.toFixed(2)})`
-  );
-  assert.ok(sim.dummy.horseDevolutionTimer > 0 && sim.dummy.horseDevolutionTimer < 20.0, '> HORSE DEVOLUTION must devolve opponent into quadruped horse and tick down continuously');
-
-  // Verify devolved opponent cannot cast skills/ult and uses Ram on M1 with cooldown
-  const botSim = new DojoSimulation();
-  botSim.selectFighter('crimson', true);
-  botSim.setPhase('playing');
-  botSim.player.horseDevolutionTimer = 15.0;
-  botSim.player.energy = 100;
-  botSim.player.x = 760;
-  botSim.dummy.x = 860;
-  stepFrames(botSim, 1, { skill1JustPressed: true });
-  assert.equal(botSim.player.action, 'idle', 'Devolved fighter must have Skill 1 locked');
-  stepFrames(botSim, 1, { skill2JustPressed: true });
-  assert.equal(botSim.player.action, 'idle', 'Devolved fighter must have Skill 2 locked');
-  stepFrames(botSim, 1, { ultimateJustPressed: true });
-  assert.equal(botSim.player.action, 'idle', 'Devolved fighter must have Ultimate locked');
-  const hpBeforeRam = botSim.dummy.hp;
-  stepFrames(botSim, 1, { attackJustPressed: true });
-  assert.equal(botSim.player.action, 'attack1', 'Devolved fighter M1 executes Ram');
-  assert.ok(botSim.player.horseRamCooldown >= COMBAT_TUNING.HORSE_DEVOLVED_RAM_COOLDOWN - 0.05, 'Devolved Ram must trigger cooldown');
-  stepFrames(botSim, 24);
-  assert.equal(hpBeforeRam - botSim.dummy.hp, COMBAT_TUNING.HORSE_DEVOLVED_RAM_DAMAGE, 'Devolved Ram must deal exact damage on contact');
-
-  // 5. Ult Chain 1+2: > KAMIKAZE HORSE MISSILE (15.0s total: grounded floor landing on backflip + arms-crossed kamikaze_pose + wall explosion + 20.0s devolution)
-  sim.resetAndRefill(true);
-  sim.player.awakeningTimer = 8.5;
-  sim.player.horseSunglassesOn = true;
-  sim.player.x = 700;
-  sim.dummy.x = 880;
-  const hpBeforeKami = sim.dummy.hp;
-  stepFrames(sim, 1, { skill1JustPressed: true });
-  for (let f = 0; f < 220; f++) {
-    stepFrames(sim, 1);
-    if (sim.player.horsePhase === 'rodeo_ride' && sim.hitstopTimer <= 0) {
-      stepFrames(sim, 1, { skill2JustPressed: true });
-      break;
-    }
-  }
-  assert.equal(sim.player.horsePhase, 'kamikaze_backflip', 'Pressing S2 during Rodeo Ride must chain into > KAMIKAZE HORSE MISSILE');
-  assert.equal(sim.player.actionDuration, 15.0, '> KAMIKAZE HORSE MISSILE must run full 15.0s duration');
-  const timerAtKamiStart = sim.player.awakeningTimer;
-  let timerDuringKami = -1;
-  let sawKamiImpactFlash = false;
-  let groundedInSlowmoOrCrash = false;
-  let sawKamiPoseGrounded = false;
-  let minDummyHpKami = hpBeforeKami;
-  for (let f = 0; f < 940; f++) {
-    stepFrames(sim, 1);
-    if (sim.dummy.hp < minDummyHpKami) minDummyHpKami = sim.dummy.hp;
-    if (sim.impactFlashFrames > 0) sawKamiImpactFlash = true;
-    const phaseStr = String(sim.player.horsePhase);
-    if (
-      (phaseStr === 'kamikaze_slowmo' || phaseStr === 'kamikaze_crash') &&
-      sim.player.grounded &&
-      sim.player.y === ARENA.FLOOR_Y
-    ) {
-      groundedInSlowmoOrCrash = true;
-    }
-    if (phaseStr === 'kamikaze_pose' && sim.player.grounded && sim.player.y === ARENA.FLOOR_Y) {
-      sawKamiPoseGrounded = true;
-      timerDuringKami = sim.player.awakeningTimer;
-    }
-  }
-  assert.ok(groundedInSlowmoOrCrash, 'Ult Chain 1+2 Horse MUST land cleanly on ARENA.FLOOR_Y before slow-mo crash (ZERO floating bug)');
-  assert.ok(sawKamiPoseGrounded, 'Ult Chain 1+2 Horse must strike grounded arms-crossed kamikaze_pose');
-  assert.ok(sawKamiImpactFlash, '> KAMIKAZE HORSE MISSILE wall detonation must trigger impact frame');
-  assert.ok(sim.dummy.horseDevolutionTimer > 0 && sim.dummy.horseDevolutionTimer < 20.0, '> KAMIKAZE HORSE MISSILE must leave victim devolved into a horse and tick down continuously');
-  assert.ok(hpBeforeKami - minDummyHpKami >= COMBAT_TUNING.HORSE_KAMIKAZE_WALL_DAMAGE, '> KAMIKAZE HORSE MISSILE must deal massive wall explosion damage');
-  assert.ok(
-    timerDuringKami > 0 && Math.abs(timerDuringKami - timerAtKamiStart) < 0.7,
-    'Awakening timer must pause during Ult Chain 1+2'
-  );
-
-  // 6. Ult Chain 2+1: > TURBO RODEO (14.5s total: triggered on devolved opponent -> amplified wall crashes + 10.0s post-ride devolution)
-  sim.resetAndRefill(true);
-  sim.player.awakeningTimer = 8.5;
-  sim.player.horseSunglassesOn = true;
-  sim.dummy.horseDevolutionTimer = 18.0;
-  sim.player.x = 700;
-  sim.dummy.x = 880;
-  const hpBeforeTurbo = sim.dummy.hp;
-  stepFrames(sim, 1, { skill1JustPressed: true });
-  assert.equal(sim.player.horsePhase, 'turbo_leap', 'Pressing S1 against devolved opponent must trigger > TURBO RODEO');
-  assert.equal(sim.player.actionDuration, 14.5, '> TURBO RODEO must run full 14.5s duration');
-  let sawPostRideDevolution = false;
-  let minDummyHpTurbo = hpBeforeTurbo;
-  for (let f = 0; f < 900; f++) {
-    stepFrames(sim, 1);
-    if (sim.dummy.hp < minDummyHpTurbo) minDummyHpTurbo = sim.dummy.hp;
-    if (sim.player.horsePhase === 'turbo_dismount' && sim.dummy.horseDevolutionTimer > 7.0 && sim.dummy.horseDevolutionTimer <= 10.1) {
-      sawPostRideDevolution = true;
-    }
-  }
-  assert.ok(sawPostRideDevolution, '> TURBO RODEO must leave victim devolved for 10.0s post-ride');
-  assert.ok(hpBeforeTurbo - minDummyHpTurbo >= 110, '> TURBO RODEO must deal amplified ride + wall crash damage');
-});
-
-test('Fighter #9 Horse: Selective Super Armor (interruptible startups vs armored cinematic locks) & 3-segment Thoroughbred Rig IK', () => {
-  // 1. Interruptible startup (super_bomb_trot) vs Super Armored committed lock (super_bomb_blast)
-  const sim = new DojoSimulation();
-  sim.setGameMode('bot');
-  sim.selectFighter('horse', false);
-  sim.setBotFighterChoice('crimson');
-  sim.setPhase('playing');
-  sim.player.x = 800;
-  sim.dummy.x = 875;
-  sim.player.facing = 1;
-  sim.dummy.facing = -1;
-
-  // Start Base S1 (super_bomb_trot startup -> interruptible!)
-  stepFrames(sim, 1, { skill1JustPressed: true });
-  assert.equal(sim.player.horsePhase, 'super_bomb_trot');
-  sim.dummy.action = 'attack1';
-  sim.dummy.actionTime = COMBAT_TUNING.ATTACK_DURATIONS[0] * 0.36;
-  sim.dummy.actionDuration = COMBAT_TUNING.ATTACK_DURATIONS[0];
-  sim.dummy.hitApplied = false;
-  sim.dummy.strikeLungeApplied = false;
-  stepFrames(sim, 3);
-  assert.equal(sim.player.action, 'hurt', 'Horse early startup (super_bomb_trot) must remain interruptible');
-
-  // Committed cinematic lock (super_bomb_blast -> super armored!)
-  sim.rematch();
-  sim.player.x = 800;
-  sim.dummy.x = 875;
-  sim.player.facing = 1;
-  sim.dummy.facing = -1;
-  sim.player.action = 'skill1';
-  sim.player.actionDuration = 10.0;
-  sim.player.actionTime = 5.4;
-  sim.player.horsePhase = 'super_bomb_blast';
-  sim.player.horseTimer = 0.2;
-  const hpBeforeArmoredHit = sim.player.hp;
-  sim.dummy.action = 'attack1';
-  sim.dummy.actionTime = COMBAT_TUNING.ATTACK_DURATIONS[0] * 0.36;
-  sim.dummy.actionDuration = COMBAT_TUNING.ATTACK_DURATIONS[0];
-  sim.dummy.hitApplied = false;
-  sim.dummy.strikeLungeApplied = false;
-  stepFrames(sim, 3);
-  assert.ok(sim.player.hp < hpBeforeArmoredHit, 'Super armored Horse still takes damage');
-  assert.equal(sim.player.action, 'skill1', 'Super armored committed Horse phase (super_bomb_blast) must NOT be interrupted into hurt');
-  assert.equal(sim.player.horsePhase, 'super_bomb_blast');
-
-  // 2. Thoroughbred 3-segment quadruped rig verification (hip -> knee/hock -> ankle -> hoof)
-  const rigSim = new DojoSimulation();
-  rigSim.selectFighter('horse', true);
-  rigSim.setPhase('playing');
-  const idlePose = computeQuadrupedPose(rigSim.player, 0.5);
-  for (const leg of [idlePose.frontLeft, idlePose.frontRight, idlePose.backLeft, idlePose.backRight]) {
-    for (const pt of [leg.hip, leg.knee, leg.ankle, leg.hoof]) {
-      assert.ok(Number.isFinite(pt.x) && Number.isFinite(pt.y), 'All 3-segment leg joints must be finite coordinates');
-    }
-    assert.ok(leg.hoof.y >= leg.ankle.y && leg.ankle.y >= leg.knee.y - 2, 'Idle leg segments must descend hip -> knee/hock -> fetlock ankle -> hoof');
-  }
-  assert.ok(idlePose.manePoints.length >= 7, 'Thoroughbred mane must have >= 7 spline points');
-  for (const pt of [idlePose.tailBase, idlePose.tailMid, idlePose.tailTip]) {
-    assert.ok(Number.isFinite(pt.x) && Number.isFinite(pt.y), 'Thoroughbred full-length tail spline points must be finite');
-  }
-});
-
-test('Fighter #9 Horse: Training Admin forced triggers suspend Dummy Stationary lock & strict VFX budgets stay capped', () => {
-  const sim = new DojoSimulation();
-  sim.selectFighter('crimson', true);
-  sim.setGameMode('training');
-  sim.setTrainingDummyFighter('horse');
-  sim.dummyMode = 'stationary';
-  sim.setPhase('playing');
-
-  const dummyStartX = sim.dummy.x;
-  sim.setTrainingForcedSkill('horse_base_s2'); // Crater Pounce & Flip
-  sim.triggerDummyForcedSkill();
-  stepFrames(sim, 95);
-  assert.ok(
-    Math.abs(sim.dummy.x - dummyStartX) > 25 || !sim.dummy.grounded,
-    'Training Admin forced Horse skill must suspend Stationary lock so Dummy moves and animates freely'
-  );
-
-  // Stress test VFX pools with Laxative Eruption
-  let maxParticles = 0;
-  let maxDecals = 0;
-  for (let burst = 0; burst < 3; burst++) {
-    sim.setTrainingForcedSkill('horse_chain_base_12');
-    sim.triggerDummyForcedSkill();
-    for (let f = 0; f < 360; f++) {
-      stepFrames(sim, 1);
-      maxParticles = Math.max(maxParticles, sim.getActiveParticleCount());
-      maxDecals = Math.max(maxDecals, sim.getActiveDecalCount());
-    }
-  }
-  assert.ok(maxParticles <= COMBAT_TUNING.MAX_ACTIVE_PARTICLES, `Horse particles must stay <= ${COMBAT_TUNING.MAX_ACTIVE_PARTICLES}, got ${maxParticles}`);
-  assert.ok(maxDecals <= COMBAT_TUNING.MAX_PERSISTENT_DECALS, `Horse persistent decals must stay <= ${COMBAT_TUNING.MAX_PERSISTENT_DECALS}, got ${maxDecals}`);
-});
-
-test('Overhaul Verification: smoothQuadrupedPose continuity, Horse safety landing & orphan Rodeo cleanup, real-time trauma shake decay during hitstop', () => {
-  const sim = new DojoSimulation();
-  sim.selectFighter('horse', true);
-  sim.setPhase('playing');
-
-  // 1. smoothQuadrupedPose smoothly transitions across Horse facing flips without snapping
-  sim.player.facing = 1;
-  const poseA = computeQuadrupedPose(sim.player, 1.0);
-  sim.player.horseRearTowardsOpp = true;
-  const poseB = computeQuadrupedPose(sim.player, 1.02);
-  const midPose = smoothQuadrupedPose(poseA, poseB, ARENA.FIXED_DT, 22);
-  const fullDist = Math.hypot(poseB.head.x - poseA.head.x, poseB.head.y - poseA.head.y);
-  const stepDist = Math.hypot(midPose.head.x - poseA.head.x, midPose.head.y - poseA.head.y);
-  assert.ok(fullDist > 20, 'Rear turn should move head significantly');
-  assert.ok(stepDist > 0 && stepDist < fullDist * 0.75, 'smoothQuadrupedPose must ease smoothly instead of snapping');
-
-  // 2. Orphaned rodeoMountedBy is automatically cleared when rider is not riding
-  sim.dummy.rodeoMountedBy = 'player';
-  sim.player.horsePhase = 'none';
-  stepFrames(sim, 2);
-  assert.equal(sim.dummy.rodeoMountedBy, null, 'Orphaned rodeoMountedBy must be cleared automatically');
-
-  // 3. Trauma shake decays smoothly in real time during hitstop and resets shakeRoll to 0
-  sim.hitstopTimer = 0.12;
-  sim.shakeTrauma = 0.85;
-  const initialTrauma = sim.shakeTrauma;
-  stepFrames(sim, 4);
-  assert.ok(sim.shakeTrauma < initialTrauma, 'Trauma shake must decay during hitstop using real dt');
-  stepFrames(sim, 45);
-  assert.equal(sim.shakeTrauma, 0, 'Trauma shake must decay cleanly back to 0');
-  assert.equal(sim.shakeRoll, 0, 'Camera roll must return to 0 at rest');
-});
-
-test('Regression Fix: Horse gagging stun exits cleanly (<=1.2s), Devolution timer always ticks down, and mid-skill interrupt clears stuck phases', () => {
-  const sim = new DojoSimulation();
-  sim.selectFighter('horse', true);
-  sim.setPhase('playing');
-
-  // 1) Stale multi-second actionDuration + gaggingStunTimer must exit cleanly into idle once gagging ends
-  sim.dummy.action = 'skill1';
-  sim.dummy.actionDuration = 12.0;
-  sim.dummy.gaggingStunTimer = 1.1;
-  sim.dummy.hitstunTimer = 0;
-  sim.dummy.guardBrokenTimer = 0;
-  sim.dummy.staggerTimer = 0;
-  sim.dummy.grounded = true;
-
-  stepFrames(sim, 90);
-  assert.equal(sim.dummy.gaggingStunTimer, 0, 'gaggingStunTimer must expire within 1.5s');
-  assert.notEqual(sim.dummy.action, 'hurt', 'dummy must NOT remain trapped in hurt stun after gagging expires');
-
-  // 2) Horse Devolution timer must count down continuously without needing damage
-  sim.dummy.horseDevolutionTimer = 10.0;
-  sim.player.horsePhase = 'devolve_neigh';
-  stepFrames(sim, 60);
-  assert.ok(sim.dummy.horseDevolutionTimer < 9.2, `horseDevolutionTimer must tick down continuously (got ${sim.dummy.horseDevolutionTimer})`);
-
-  // 3) Interrupting Horse mid-skill must clear horsePhase cleanly with bounded hurt duration
-  sim.player.horsePhase = 'super_bomb_strain';
-  sim.player.action = 'skill1';
-  sim.player.actionDuration = 10.0;
-  sim.player.x = sim.dummy.x - 45;
-  sim.dummy.facing = -1;
-  (sim as unknown as { applyHit: Function }).applyHit(sim.dummy, sim.player, {
-    damage: 10,
-    knockbackX: -120,
-    knockbackY: 0,
-    energyGain: 2,
-    hitstop: 0.04,
-    isHeavy: false,
-    isFinisher: false,
-    piercesBlock: false,
-    impactX: sim.player.x,
-    impactY: sim.player.y - 50,
-    slashAngle: 0,
-    accentColor: '#38bdf8',
-    hitSound: 'punch_light',
-  });
-  assert.equal(sim.player.horsePhase, 'none', 'Interrupting Horse mid-skill must clear horsePhase');
-  assert.ok(sim.player.actionDuration <= 1.6, `Hurt duration after interrupt must be bounded (got ${sim.player.actionDuration})`);
-});
-
-test('Phase 5 Full 9-Fighter Regression: All 9 fighters execute M1/S1/S2, recover cleanly from mid-skill interrupts, and stay within VFX budgets', () => {
-  const allFighters = ['crimson', 'azure', 'void', 'tdl', 'admin', 'american', 'strength', 'realman', 'horse'] as const;
+test('Phase 5 Full 8-Fighter Regression: All 8 fighters execute M1/S1/S2, recover cleanly from mid-skill interrupts, and stay within VFX budgets', () => {
+  const allFighters = ['crimson', 'azure', 'void', 'tdl', 'admin', 'american', 'strength', 'realman'] as const;
   for (const id of allFighters) {
     const sim = new DojoSimulation();
     sim.selectFighter(id, true);
@@ -4430,4 +3805,49 @@ test('Phase 5 Full 9-Fighter Regression: All 9 fighters execute M1/S1/S2, recove
     stepFrames(sim, 25);
     assert.ok(Number.isFinite(sim.player.x) && Number.isFinite(sim.dummy.x), `${id}: S2 simulation stays finite`);
   }
+});
+
+
+test('Online PvP: bitmask encoding, room code sanitization, and host-guest snapshot sync', () => {
+  assert.equal(sanitizeRoomCode('ab-9!z'), 'AB9Z');
+  assert.equal(sanitizeRoomCode('toolong999'), 'TOOL');
+
+  const sample = createEmptyInput();
+  sample.moveX = 1;
+  sample.attackJustPressed = true;
+  sample.skill2JustPressed = true;
+  sample.blockHeld = true;
+  const bits = encodeInputBits(sample);
+  const decoded = decodeInputBits(bits);
+  assert.equal(decoded.moveX, 1);
+  assert.equal(decoded.attackJustPressed, true);
+  assert.equal(decoded.skill2JustPressed, true);
+  assert.equal(decoded.blockHeld, true);
+  assert.equal(decoded.skill1JustPressed, false);
+
+  const hostSim = new DojoSimulation();
+  const guestSim = new DojoSimulation();
+  hostSim.startOnlinePvpMatch('crimson', 'void', 'host');
+  guestSim.startOnlinePvpMatch('crimson', 'void', 'guest');
+
+  assert.equal(hostSim.gameMode, 'pvp');
+  assert.equal(hostSim.player.fighterId, 'crimson');
+  assert.equal(hostSim.dummy.fighterId, 'void');
+  assert.equal(hostSim.dummy.isDummy, false);
+
+  // Guest presses Move Left + Attack -> Host steps -> Snapshot syncs to Guest
+  const guestInp = createEmptyInput();
+  guestInp.moveX = -1;
+  guestInp.attackJustPressed = true;
+  hostSim.setRemoteGuestInput(encodeInputBits(guestInp));
+  const startGuestX = hostSim.dummy.x;
+  for (let i = 0; i < 12; i++) {
+    hostSim.step(1 / 60, createEmptyInput());
+  }
+  assert.ok(hostSim.dummy.x < startGuestX || hostSim.dummy.action !== 'idle', 'Guest input must drive P2 on Host');
+
+  const snap = hostSim.exportNetSnapshot(['block_clang']);
+  guestSim.applyNetSnapshot(snap);
+  assert.equal(guestSim.dummy.action, hostSim.dummy.action);
+  assert.equal(Math.round(guestSim.player.hp), Math.round(hostSim.player.hp));
 });

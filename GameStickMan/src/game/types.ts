@@ -1,6 +1,6 @@
 export type GamePhase = 'select' | 'playing' | 'paused' | 'ko';
 
-export type GameMode = 'training' | 'bot';
+export type GameMode = 'training' | 'bot' | 'pvp';
 
 export type BotDifficulty = 'normal' | 'aggressive';
 
@@ -894,7 +894,6 @@ export const FIGHTER_LIST: FighterProfile[] = [
   FIGHTER_ROSTER.american,
   FIGHTER_ROSTER.strength,
   FIGHTER_ROSTER.realman,
-  FIGHTER_ROSTER.horse,
 ];
 
 export function getFighterProfile(id: FighterId): FighterProfile {

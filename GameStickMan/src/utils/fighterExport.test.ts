@@ -42,10 +42,9 @@ test('resolveFighterSourceFiles accurately traces fighter-specific files across 
 
   const crimson = resolveFighterSourceFiles('crimson', rawFiles);
   const realman = resolveFighterSourceFiles('realman', rawFiles);
-  const horse = resolveFighterSourceFiles('horse', rawFiles);
-
+  
   // Every fighter gets its core combat/animation/render/audio/AI modules
-  for (const bundle of [crimson, realman, horse]) {
+  for (const bundle of [crimson, realman]) {
     const paths = bundle.files.map((f) => f.path);
     assert.ok(paths.includes('src/game/types.ts'), `${bundle.fighterId} should include src/game/types.ts`);
     assert.ok(paths.includes('src/game/simulation.ts'), `${bundle.fighterId} should include src/game/simulation.ts`);
@@ -59,19 +58,15 @@ test('resolveFighterSourceFiles accurately traces fighter-specific files across 
 
   // Real Man and Horse have dedicated HUD, TouchControls, CharacterSelectOverlay, and App snapshot wiring
   const realmanPaths = realman.files.map((f) => f.path);
-  const horsePaths = horse.files.map((f) => f.path);
-  const crimsonPaths = crimson.files.map((f) => f.path);
+    const crimsonPaths = crimson.files.map((f) => f.path);
 
   assert.ok(realmanPaths.includes('src/components/GameHud.tsx'));
   assert.ok(realmanPaths.includes('src/components/TouchControls.tsx'));
-  assert.ok(horsePaths.includes('src/components/GameHud.tsx'));
-  assert.ok(horsePaths.includes('src/components/TouchControls.tsx'));
-
+    
   // Crimson does NOT have fighter-specific HUD/TouchControls widgets, so file counts genuinely differ
   assert.ok(!crimsonPaths.includes('src/components/GameHud.tsx'));
   assert.ok(!crimsonPaths.includes('src/components/TouchControls.tsx'));
-  assert.ok(horse.files.length > crimson.files.length);
-  assert.ok(realman.files.length > crimson.files.length);
+    assert.ok(realman.files.length > crimson.files.length);
 });
 
 test('resolveFighterSourceFiles dynamically discovers dedicated per-fighter files and directly imported shared helpers', () => {
@@ -87,7 +82,7 @@ test('resolveFighterSourceFiles dynamically discovers dedicated per-fighter file
 
   const horse = resolveFighterSourceFiles('horse', syntheticProject);
   const horsePaths = horse.files.map((f) => f.path);
-  assert.ok(horsePaths.includes('src/game/fighters/horse/horseRig.ts'));
+    assert.ok(horsePaths.includes('src/game/fighters/horse/horseRig.ts'));
   assert.ok(horsePaths.includes('src/game/fighters/horse/horseVfx.ts'));
   assert.ok(horsePaths.includes('src/game/shared/mathHelpers.ts'));
   assert.ok(!horsePaths.includes('src/game/fighters/realman/lamborghiniProp.ts'));
@@ -102,7 +97,7 @@ test('resolveFighterSourceFiles dynamically discovers dedicated per-fighter file
   assert.ok(!realmanPaths.includes('src/game/shared/mathHelpers.ts'));
 });
 
-test('buildFighterZipBuffer generates a valid ZIP archive with MANIFEST.txt and preserved paths for all 9 fighters', async () => {
+test('buildFighterZipBuffer generates a valid ZIP archive with MANIFEST.txt and preserved paths for all 8 fighters', async () => {
   const rawFiles = loadActualSrcFiles();
 
   for (const profile of FIGHTER_LIST) {

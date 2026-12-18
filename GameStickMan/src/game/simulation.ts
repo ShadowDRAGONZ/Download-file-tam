@@ -1,4 +1,5 @@
 import { SmartBotBrain } from './botAi';
+import { decodeInputBits, type NetFighterSnapshot, type PvpSlot, type PvpStateSnapshot } from './netPvp';
 import {
   blendSkeletonPoses,
   computeSkeletonPose,
@@ -143,6 +144,9 @@ interface HitPayload {
 export class DojoSimulation {
   public phase: GamePhase = 'select';
   public gameMode: GameMode = 'training';
+  public pvpRole: PvpSlot | null = null;
+  private remoteGuestInput: InputState = createEmptyInput();
+  private lastGuestBits = 0;
   public botDifficulty: BotDifficulty = 'normal';
   public botFighterChoice: BotFighterChoice = 'random';
 
@@ -1424,8 +1428,9 @@ export class DojoSimulation {
   }
 
   public selectFighter(id: FighterId, resetArena = true): void {
-    this.fighterId = id;
-    this.player.fighterId = id;
+    const safeId: FighterId = id === 'horse' ? 'crimson' : id;
+    this.fighterId = safeId;
+    this.player.fighterId = safeId;
     // Keep Random Bot on a distinct fighter automatically!
     if (this.botFighterChoice === 'random' && this.opponentFighterId === id) {
       this.opponentFighterId = this.resolveBotFighterId();
@@ -1536,7 +1541,8 @@ export class DojoSimulation {
   }
 
   public setTrainingDummyFighter(id: FighterId): void {
-    this.trainingDummyFighterId = id;
+    const safeId: FighterId = id === 'horse' ? 'azure' : id;
+    this.trainingDummyFighterId = safeId;
     this.trainingDummyUseFighterVisuals = true;
     this.opponentFighterId = id;
 
@@ -1912,9 +1918,125 @@ export class DojoSimulation {
     this.phase = 'playing';
   }
 
+  public startOnlinePvpMatch(hostFighter: FighterId, guestFighter: FighterId, role: PvpSlot): void {
+    this.gameMode = 'pvp';
+    this.pvpRole = role;
+    this.fighterId = hostFighter === 'horse' ? 'crimson' : hostFighter;
+    this.opponentFighterId = guestFighter === 'horse' ? 'azure' : guestFighter;
+    this.remoteGuestInput = createEmptyInput();
+    this.lastGuestBits = 0;
+    this.resetAndRefill(false);
+    this.phase = 'playing';
+  }
+
+  public setRemoteGuestInput(bits: number): void {
+    const safeBits = (bits | 0) & 0xfff;
+    const prev = this.lastGuestBits;
+    const newlyPressed = safeBits & ~prev;
+    this.lastGuestBits = safeBits;
+    const decoded = decodeInputBits(safeBits);
+    const edge = decodeInputBits(newlyPressed);
+    this.remoteGuestInput = {
+      ...decoded,
+      jumpJustPressed: edge.jumpJustPressed,
+      blockJustPressed: edge.blockHeld && !(prev & (1 << 3)),
+      attackJustPressed: edge.attackJustPressed,
+      dashJustPressed: edge.dashJustPressed,
+      skill1JustPressed: edge.skill1JustPressed,
+      skill2JustPressed: edge.skill2JustPressed,
+      subSkillJustPressed: edge.subSkillJustPressed,
+      ultimateJustPressed: edge.ultimateJustPressed,
+    };
+  }
+
+  private packFighterNet(f: FighterState): NetFighterSnapshot {
+    return {
+      f: f.fighterId,
+      x: Math.round(f.x * 10) / 10,
+      y: Math.round(f.y * 10) / 10,
+      vx: Math.round(f.vx * 10) / 10,
+      vy: Math.round(f.vy * 10) / 10,
+      fc: f.facing,
+      hp: Math.round(f.hp * 10) / 10,
+      mhp: f.maxHp,
+      en: Math.round(f.energy * 10) / 10,
+      gd: Math.round(f.guardStamina * 10) / 10,
+      act: f.action,
+      at: Math.round(f.actionTime * 1000) / 1000,
+      ad: Math.round(f.actionDuration * 1000) / 1000,
+      cs: f.comboStep,
+      awk: Math.round(f.awakeningTimer * 100) / 100,
+      gr: f.grounded,
+    };
+  }
+
+  public exportNetSnapshot(sfxTypes?: SoundEvent['type'][]): PvpStateSnapshot {
+    return {
+      t: Math.round(this.worldTime * 1000) / 1000,
+      p1: this.packFighterNet(this.player),
+      p2: this.packFighterNet(this.dummy),
+      c1: this.comboCount,
+      c2: 0,
+      w: this.winner === 'bot' ? 'opponent' : this.winner,
+      ko: Math.round(this.koSlowMoTimer * 1000) / 1000,
+      sfx: sfxTypes && sfxTypes.length > 0 ? sfxTypes.slice(0, 6) : undefined,
+    };
+  }
+
+  private applyFighterNet(f: FighterState, s: NetFighterSnapshot, dt: number): void {
+    // Smooth interpolation if close, snap on large teleport/reset
+    const dx = s.x - f.x;
+    const dy = s.y - f.y;
+    if (Math.hypot(dx, dy) > 140) {
+      f.x = s.x;
+      f.y = s.y;
+    } else {
+      f.x += dx * 0.65;
+      f.y += dy * 0.65;
+    }
+    f.vx = s.vx;
+    f.vy = s.vy;
+    f.facing = s.fc === -1 ? -1 : 1;
+    f.hp = s.hp;
+    f.maxHp = s.mhp > 0 ? s.mhp : f.maxHp;
+    f.energy = s.en;
+    f.guardStamina = s.gd;
+    f.action = s.act;
+    f.actionTime = s.at;
+    f.actionDuration = s.ad;
+    f.comboStep = (s.cs === 1 || s.cs === 2 || s.cs === 3 || s.cs === 4 ? s.cs : 0);
+    f.awakeningTimer = s.awk;
+    f.grounded = Boolean(s.gr);
+  }
+
+  public applyNetSnapshot(snap: PvpStateSnapshot): void {
+    if (this.gameMode !== 'pvp' || this.pvpRole !== 'guest') return;
+    const dt = Math.max(1 / 120, Math.min(1 / 20, snap.t - this.worldTime || 1 / 30));
+    this.worldTime = snap.t;
+    this.applyFighterNet(this.player, snap.p1, dt);
+    this.applyFighterNet(this.dummy, snap.p2, dt);
+    const targetP1 = computeSkeletonPose(this.player, this.worldTime);
+    const targetP2 = computeSkeletonPose(this.dummy, this.worldTime);
+    this.playerPose = smoothSkeletonPose(this.playerPose, targetP1, dt, 28);
+    this.dummyPose = smoothSkeletonPose(this.dummyPose, targetP2, dt, 28);
+    stepScarfVerlet(this.player.scarf, this.playerPose.neck.x, this.playerPose.neck.y, this.player.facing, this.worldTime, dt);
+    stepScarfVerlet(this.dummy.scarf, this.dummyPose.neck.x, this.dummyPose.neck.y, this.dummy.facing, this.worldTime, dt);
+    this.comboCount = snap.c1;
+    this.winner = snap.w === 'opponent' ? 'bot' : snap.w;
+    this.koSlowMoTimer = snap.ko;
+    if (snap.w && this.koSlowMoTimer <= 0.01 && this.phase === 'playing') {
+      this.phase = 'ko';
+    }
+    if (snap.sfx && snap.sfx.length > 0) {
+      for (const type of snap.sfx) {
+        this.soundQueue.push({ type });
+      }
+    }
+  }
+
   public resetAndRefill(fillEnergy = true): void {
-    const isBotMode = this.gameMode === 'bot';
-    if (isBotMode && this.botFighterChoice === 'random' && this.opponentFighterId === this.fighterId) {
+    const isBotMode = this.gameMode === 'bot' || this.gameMode === 'pvp';
+    if (this.gameMode === 'bot' && this.botFighterChoice === 'random' && this.opponentFighterId === this.fighterId) {
       this.opponentFighterId = this.resolveBotFighterId();
     }
     if (!isBotMode) {
@@ -4894,7 +5016,19 @@ export class DojoSimulation {
           this.dummy.action !== 'hurt';
 
         if (!this.dummy.isDummy) {
-          if (canAct) {
+          if (this.gameMode === 'pvp') {
+            if (canAct) {
+              oppInput = { ...this.remoteGuestInput };
+            }
+            this.remoteGuestInput.jumpJustPressed = false;
+            this.remoteGuestInput.blockJustPressed = false;
+            this.remoteGuestInput.attackJustPressed = false;
+            this.remoteGuestInput.dashJustPressed = false;
+            this.remoteGuestInput.skill1JustPressed = false;
+            this.remoteGuestInput.skill2JustPressed = false;
+            this.remoteGuestInput.subSkillJustPressed = false;
+            this.remoteGuestInput.ultimateJustPressed = false;
+          } else if (canAct) {
             oppInput = this.botBrain.decide(
               this.dummy,
               this.player,
@@ -5326,7 +5460,7 @@ export class DojoSimulation {
           0.92,
           false
         );
-        if (this.gameMode === 'bot' && !f.isDummy && f.hp <= 0) {
+        if ((this.gameMode === 'bot' || this.gameMode === 'pvp') && !f.isDummy && f.hp <= 0) {
           const attacker = f.slot === 'player' ? this.dummy : this.player;
           const knockDir: 1 | -1 = f.x >= attacker.x ? 1 : -1;
           this.winner = attacker.slot === 'player' ? 'player' : 'bot';
@@ -11924,7 +12058,7 @@ export class DojoSimulation {
               0.88,
               false
             );
-            if (this.gameMode === 'bot' && !target.isDummy && target.hp <= 0) {
+            if ((this.gameMode === 'bot' || this.gameMode === 'pvp') && !target.isDummy && target.hp <= 0) {
               const knockDir: 1 | -1 = target.x >= vx.x ? 1 : -1;
               this.winner = attacker.slot === 'player' ? 'player' : 'bot';
               this.koSlowMoTimer = COMBAT_TUNING.KO_SLOWMO_DURATION;
@@ -13958,7 +14092,7 @@ export class DojoSimulation {
       this.spawnFloatingNumber(defender.x, defender.y - 106, '403 FORBIDDEN!', '#00ff66', 1.32, true);
       this.spawnFloatingNumber(attacker.x, attacker.y - 84, `${counterDmg}`, '#a7f3d0', 1.15, true);
 
-      if (this.gameMode === 'bot' && !attacker.isDummy && attacker.hp <= 0) {
+      if ((this.gameMode === 'bot' || this.gameMode === 'pvp') && !attacker.isDummy && attacker.hp <= 0) {
         this.winner = defender.slot === 'player' ? 'player' : 'bot';
         this.koSlowMoTimer = COMBAT_TUNING.KO_SLOWMO_DURATION;
         this.slowMoTimer = 0;

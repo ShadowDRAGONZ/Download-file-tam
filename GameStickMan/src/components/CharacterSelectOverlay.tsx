@@ -14,6 +14,7 @@ import {
 } from '../game/types';
 import { exportSelectedFighterZip } from '../utils/fighterExport';
 import { exportFullGameZip } from '../utils/fullGameExport';
+import { sanitizeRoomCode, type PvpLobbyState } from '../game/netPvp';
 
 interface FighterPreviewCanvasProps {
   fighterId: FighterId;
@@ -313,6 +314,12 @@ interface CharacterSelectOverlayProps {
   onEnterArena: () => void;
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
+  pvpLobby: PvpLobbyState;
+  onPvpCreateRoom: () => void;
+  onPvpJoinRoom: (code: string) => void;
+  onPvpQuickMatch: () => void;
+  onPvpToggleReady: () => void;
+  onPvpLeaveRoom: () => void;
 }
 
 const STAT_ROWS: Array<{ key: keyof FighterProfile['stats']; label: string }> = [
@@ -349,7 +356,15 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
   onEnterArena,
   onToggleMute,
   onToggleFullscreen,
+  pvpLobby,
+  onPvpCreateRoom,
+  onPvpJoinRoom,
+  onPvpQuickMatch,
+  onPvpToggleReady,
+  onPvpLeaveRoom,
 }) => {
+  const [roomInput, setRoomInput] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
   const active = getFighterProfile(selectedFighterId);
   const cardRefs = useRef<Partial<Record<FighterId, HTMLButtonElement | null>>>({});
   const [exporting, setExporting] = useState(false);
@@ -499,6 +514,22 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
               >
                 1v1 Bot
               </button>
+              <button
+                type="button"
+                data-testid="mode-pvp"
+                aria-pressed={gameMode === 'pvp'}
+                onClick={() => onSetGameMode('pvp')}
+                className={`h-8 sm:h-9 [@media(max-height:520px)]:h-7 px-2.5 sm:px-3.5 text-[11px] sm:text-xs font-bold uppercase tracking-wider border-l border-[#2B3040] transition-colors whitespace-nowrap cursor-pointer ${
+                  gameMode === 'pvp' ? 'text-white' : 'text-[#94A3B8] hover:text-[#E2E8F0]'
+                }`}
+                style={
+                  gameMode === 'pvp'
+                    ? { backgroundColor: active.theme.primary }
+                    : undefined
+                }
+              >
+                Online PvP
+              </button>
             </div>
 
             <button
@@ -637,6 +668,133 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Online 1v1 PvP Lobby Bar */}
+        {gameMode === 'pvp' && (
+          <div
+            data-testid="pvp-lobby-bar"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border border-[#252A38] bg-[#0D0F18]/94 px-3 py-2 sm:px-4"
+          >
+            {!pvpLobby.connected ? (
+              <div className="flex flex-wrap items-center gap-2 w-full justify-between">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="pvp-create-room"
+                    disabled={pvpLobby.connecting}
+                    onClick={onPvpCreateRoom}
+                    className="h-8 px-3 text-[11px] sm:text-xs font-bold uppercase tracking-wider text-white border border-[#3B4254] transition-colors cursor-pointer disabled:opacity-50"
+                    style={{ backgroundColor: active.theme.primary }}
+                  >
+                    Create Room
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="pvp-quick-match"
+                    disabled={pvpLobby.connecting}
+                    onClick={onPvpQuickMatch}
+                    className="h-8 px-3 text-[11px] sm:text-xs font-bold uppercase tracking-wider border border-[#2B3040] bg-[#141724] text-[#E2E8F0] hover:border-[#64748B] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {pvpLobby.connecting ? 'Connecting...' : 'Quick Match'}
+                  </button>
+                  <div className="flex items-center border border-[#2B3040] bg-[#11131B]">
+                    <input
+                      type="text"
+                      data-testid="pvp-room-input"
+                      value={roomInput}
+                      onChange={(e) => setRoomInput(sanitizeRoomCode(e.target.value))}
+                      placeholder="CODE"
+                      maxLength={4}
+                      className="w-18 h-8 bg-transparent px-2 text-xs font-mono font-bold uppercase tracking-widest text-white placeholder-[#64748B] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      data-testid="pvp-join-room"
+                      disabled={pvpLobby.connecting || roomInput.length !== 4}
+                      onClick={() => onPvpJoinRoom(roomInput)}
+                      className="h-8 px-3 border-l border-[#2B3040] text-[11px] font-bold uppercase tracking-wider text-[#E2E8F0] hover:bg-[#1E2436] disabled:opacity-40 cursor-pointer"
+                    >
+                      Join
+                    </button>
+                  </div>
+                </div>
+                {pvpLobby.error && (
+                  <span className="text-xs font-semibold text-[#F87171]">{pvpLobby.error}</span>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 w-full">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="px-2.5 py-1 border border-[#2B3040] bg-[#141724] text-xs font-mono font-bold tracking-widest text-white">
+                    ROOM {pvpLobby.roomCode}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const shareUrl = `${window.location.origin}${window.location.pathname}?room=${pvpLobby.roomCode}`;
+                      navigator.clipboard?.writeText(shareUrl).catch(() => {});
+                      setCopiedLink(true);
+                      setTimeout(() => setCopiedLink(false), 1800);
+                    }}
+                    className="h-7 px-2.5 border border-[#2B3040] bg-[#11131B] text-[11px] font-semibold uppercase tracking-wider text-[#CBD5E1] hover:text-white cursor-pointer"
+                  >
+                    {copiedLink ? 'Copied' : 'Copy Link'}
+                  </button>
+                  {pvpLobby.pingMs !== null && (
+                    <span className="text-[11px] font-mono text-[#94A3B8]">
+                      {pvpLobby.pingMs}ms
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <span className="text-[#E2E8F0]">
+                    P1: <strong>{pvpLobby.players.host ? pvpLobby.players.host.fighterId.toUpperCase() : 'OPEN'}</strong>{' '}
+                    <span className={pvpLobby.players.host?.ready ? 'text-[#4ADE80]' : 'text-[#94A3B8]'}>
+                      {pvpLobby.players.host?.ready ? '[READY]' : '[PICKING]'}
+                    </span>
+                  </span>
+                  <span className="text-[#475569]">VS</span>
+                  <span className="text-[#E2E8F0]">
+                    P2: <strong>{pvpLobby.players.guest ? pvpLobby.players.guest.fighterId.toUpperCase() : 'WAITING...'}</strong>{' '}
+                    {pvpLobby.players.guest && (
+                      <span className={pvpLobby.players.guest.ready ? 'text-[#4ADE80]' : 'text-[#94A3B8]'}>
+                        {pvpLobby.players.guest.ready ? '[READY]' : '[PICKING]'}
+                      </span>
+                    )}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="pvp-ready-btn"
+                    disabled={!pvpLobby.players.host || !pvpLobby.players.guest}
+                    onClick={onPvpToggleReady}
+                    className="h-8 px-3.5 text-xs font-bold uppercase tracking-wider text-white disabled:opacity-40 cursor-pointer"
+                    style={{
+                      backgroundColor:
+                        (pvpLobby.slot === 'host' ? pvpLobby.players.host?.ready : pvpLobby.players.guest?.ready)
+                          ? '#16A34A'
+                          : active.theme.primary,
+                    }}
+                  >
+                    {(pvpLobby.slot === 'host' ? pvpLobby.players.host?.ready : pvpLobby.players.guest?.ready)
+                      ? 'Ready ✓'
+                      : 'Ready Up'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onPvpLeaveRoom}
+                    className="h-8 px-2.5 border border-[#2B3040] bg-[#11131B] text-[11px] font-bold uppercase tracking-wider text-[#94A3B8] hover:text-white cursor-pointer"
+                  >
+                    Leave
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* 1v1 Bot Options Bar (Difficulty + Opponent Fighter) */}
         {gameMode === 'bot' && (
