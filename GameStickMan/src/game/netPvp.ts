@@ -131,6 +131,7 @@ export interface PvpClientCallbacks {
   onLobbyChange: (state: PvpLobbyState) => void;
   onMatchStart: (hostFighter: FighterId, guestFighter: FighterId, mySlot: PvpSlot) => void;
   onGuestInput: (bits: number, seq: number) => void;
+  onHostInput?: (bits: number, seq: number) => void;
   onStateSnapshot: (snap: PvpStateSnapshot) => void;
 }
 
@@ -275,6 +276,11 @@ export class PvpClient {
               this.callbacks.onGuestInput(msg.bits, msg.seq);
             }
             break;
+          case 'host_input':
+            if (typeof msg.bits === 'number') {
+              this.callbacks.onHostInput?.(msg.bits | 0, Number(msg.seq) || 0);
+            }
+            break;
           case 'state_snapshot':
             if (msg.s && typeof msg.s === 'object') {
               this.callbacks.onStateSnapshot(msg.s as PvpStateSnapshot);
@@ -332,6 +338,10 @@ export class PvpClient {
 
   public sendGuestInput(bits: number, seq: number): void {
     this.send({ type: 'guest_input', bits, seq });
+  }
+
+  public sendHostInput(bits: number, seq: number): void {
+    this.send({ type: 'host_input', bits, seq });
   }
 
   public sendSnapshot(snap: PvpStateSnapshot): void {

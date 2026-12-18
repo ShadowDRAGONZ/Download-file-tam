@@ -222,6 +222,9 @@ export default function App() {
       onGuestInput: (bits) => {
         simRef.current?.setRemoteGuestInput(bits);
       },
+      onHostInput: (bits) => {
+        simRef.current?.setRemoteHostInput(bits);
+      },
       onStateSnapshot: (snap) => {
         const sim = simRef.current;
         if (sim && sim.gameMode === 'pvp' && sim.pvpRole === 'guest') {
@@ -736,10 +739,19 @@ export default function App() {
     let viewW = container.clientWidth || window.innerWidth;
     let viewH = container.clientHeight || window.innerHeight;
 
+    let qualityTier: 'HIGH' | 'MEDIUM' | 'LOW' = 'HIGH';
+    let emaFrameMs = 16.67;
+    let slowAccumSec = 0;
+    let fastAccumSec = 0;
+    let lastSentInputBits = -1;
+    let inputHeartbeatTick = 0;
+
+    const getDprCap = () => (qualityTier === 'LOW' ? 1.0 : qualityTier === 'MEDIUM' ? 1.2 : 1.5);
+
     const resizeCanvas = () => {
       viewW = Math.max(1, container.clientWidth || window.innerWidth);
       viewH = Math.max(1, container.clientHeight || window.innerHeight);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, getDprCap());
       canvas.width = Math.round(viewW * dpr);
       canvas.height = Math.round(viewH * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -754,8 +766,44 @@ export default function App() {
     let accumulator = 0;
 
     const frame = (now: number) => {
-      const rawDt = Math.min((now - lastTime) / 1000, 0.05);
+      const frameDeltaMs = Math.max(1, Math.min(now - lastTime, 100));
+      const rawDt = Math.min(frameDeltaMs / 1000, 0.05);
       lastTime = now;
+
+      // Phase C Adaptive Quality Governor (HIGH / MEDIUM / LOW with smooth hysteresis)
+      emaFrameMs = emaFrameMs * 0.9 + frameDeltaMs * 0.1;
+      if (emaFrameMs > 21.5) {
+        slowAccumSec += rawDt;
+        fastAccumSec = 0;
+        if (qualityTier === 'HIGH' && slowAccumSec > 1.2) {
+          qualityTier = 'MEDIUM';
+          slowAccumSec = 0;
+          renderer.setQualityTier(qualityTier);
+          resizeCanvas();
+        } else if (qualityTier === 'MEDIUM' && emaFrameMs > 27 && slowAccumSec > 1.0) {
+          qualityTier = 'LOW';
+          slowAccumSec = 0;
+          renderer.setQualityTier(qualityTier);
+          resizeCanvas();
+        }
+      } else if (emaFrameMs < 15.5) {
+        fastAccumSec += rawDt;
+        slowAccumSec = 0;
+        if (qualityTier === 'LOW' && fastAccumSec > 3.0) {
+          qualityTier = 'MEDIUM';
+          fastAccumSec = 0;
+          renderer.setQualityTier(qualityTier);
+          resizeCanvas();
+        } else if (qualityTier === 'MEDIUM' && fastAccumSec > 3.5) {
+          qualityTier = 'HIGH';
+          fastAccumSec = 0;
+          renderer.setQualityTier(qualityTier);
+          resizeCanvas();
+        }
+      } else {
+        slowAccumSec = Math.max(0, slowAccumSec - rawDt * 0.5);
+        fastAccumSec = Math.max(0, fastAccumSec - rawDt * 0.5);
+      }
       const timeSpeed = sim.getEffectiveTimeSpeed();
       const maxSteps = Math.max(4, Math.ceil(4 * timeSpeed));
       accumulator = Math.min(accumulator + rawDt * timeSpeed, ARENA.FIXED_DT * maxSteps);
@@ -802,26 +850,30 @@ export default function App() {
         edgeQueueRef.current.subSkill = false;
         edgeQueueRef.current.ultimate = false;
 
-        if (sim.gameMode === 'pvp' && sim.pvpRole === 'guest' && sim.phase === 'playing') {
-          pvpSeqRef.current += 1;
-          pvpRef.current?.sendGuestInput(encodeInputBits(input), pvpSeqRef.current);
-          const sounds = sim.drainSounds();
-          for (let i = 0; i < sounds.length; i++) {
-            audio.play(sounds[i]);
-          }
-        } else {
-          sim.step(ARENA.FIXED_DT, input);
-          const sounds = sim.drainSounds();
-          for (let i = 0; i < sounds.length; i++) {
-            audio.play(sounds[i]);
-          }
-          if (sim.gameMode === 'pvp' && sim.pvpRole === 'host' && sim.phase === 'playing') {
-            pvpTickRef.current += 1;
-            if (pvpTickRef.current % 2 === 0 || sounds.length > 0) {
-              pvpRef.current?.sendSnapshot(
-                sim.exportNetSnapshot(sounds.map((s) => s.type))
-              );
+        // Dual-Sim Online PvP: BOTH Host & Guest run full 60Hz combat sim for 100% native VFX & 0ms local feel!
+        if (sim.gameMode === 'pvp' && sim.phase === 'playing') {
+          const bits = encodeInputBits(input);
+          inputHeartbeatTick += 1;
+          if (bits !== lastSentInputBits || inputHeartbeatTick >= 6) {
+            lastSentInputBits = bits;
+            inputHeartbeatTick = 0;
+            pvpSeqRef.current += 1;
+            if (sim.pvpRole === 'guest') {
+              pvpRef.current?.sendGuestInput(bits, pvpSeqRef.current);
+            } else if (sim.pvpRole === 'host') {
+              pvpRef.current?.sendHostInput(bits, pvpSeqRef.current);
             }
+          }
+        }
+        sim.step(ARENA.FIXED_DT, input);
+        const sounds = sim.drainSounds();
+        for (let i = 0; i < sounds.length; i++) {
+          audio.play(sounds[i]);
+        }
+        if (sim.gameMode === 'pvp' && sim.pvpRole === 'host' && sim.phase === 'playing') {
+          pvpTickRef.current += 1;
+          if (pvpTickRef.current % 3 === 0) {
+            pvpRef.current?.sendSnapshot(sim.exportNetSnapshot());
           }
         }
 

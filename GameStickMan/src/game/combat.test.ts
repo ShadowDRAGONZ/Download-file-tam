@@ -3851,3 +3851,41 @@ test('Online PvP: bitmask encoding, room code sanitization, and host-guest snaps
   assert.equal(guestSim.dummy.action, hostSim.dummy.action);
   assert.equal(Math.round(guestSim.player.hp), Math.round(hostSim.player.hp));
 });
+
+
+test('Dual-Sim Online PvP: Guest runs full native VFX & local combat + gentle host reconciliation', () => {
+  const hostSim = new DojoSimulation();
+  const guestSim = new DojoSimulation();
+  hostSim.startOnlinePvpMatch('crimson', 'void', 'host');
+  guestSim.startOnlinePvpMatch('crimson', 'void', 'guest');
+
+  // Host triggers Skill 1 (Iaido Blink Slash) -> relayed via host_input -> Guest executes FULL sim & spawns VFX!
+  const hostInp = createEmptyInput();
+  hostInp.skill1JustPressed = true;
+  guestSim.setRemoteHostInput(encodeInputBits(hostInp));
+
+  // Guest simultaneously presses Attack locally -> instant 0ms local action on P2!
+  const guestLocalInp = createEmptyInput();
+  guestLocalInp.attackJustPressed = true;
+  hostSim.setRemoteGuestInput(encodeInputBits(guestLocalInp));
+
+  let guestSawVfx = false;
+  for (let i = 0; i < 16; i++) {
+    hostSim.step(1 / 60, i === 0 ? hostInp : createEmptyInput());
+    guestSim.step(1 / 60, i === 0 ? guestLocalInp : createEmptyInput());
+    if (
+      guestSim.smears.some((s) => s.active) ||
+      guestSim.afterimages.some((a) => a.active) ||
+      guestSim.sparks.some((p) => p.active)
+    ) {
+      guestSawVfx = true;
+    }
+  }
+  assert.equal(guestSawVfx, true, 'Guest MUST spawn full native combat VFX during Online PvP');
+
+  // Authoritative host reconciliation syncs HP cleanly without breaking Guest sim
+  hostSim.player.hp = 77;
+  const snap = hostSim.exportNetSnapshot();
+  guestSim.applyNetSnapshot(snap);
+  assert.equal(Math.round(guestSim.player.hp), 77);
+});

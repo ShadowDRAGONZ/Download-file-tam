@@ -147,6 +147,8 @@ export class DojoSimulation {
   public pvpRole: PvpSlot | null = null;
   private remoteGuestInput: InputState = createEmptyInput();
   private lastGuestBits = 0;
+  private remoteHostInput: InputState = createEmptyInput();
+  private lastHostBits = 0;
   public botDifficulty: BotDifficulty = 'normal';
   public botFighterChoice: BotFighterChoice = 'random';
 
@@ -1925,8 +1927,30 @@ export class DojoSimulation {
     this.opponentFighterId = guestFighter === 'horse' ? 'azure' : guestFighter;
     this.remoteGuestInput = createEmptyInput();
     this.lastGuestBits = 0;
+    this.remoteHostInput = createEmptyInput();
+    this.lastHostBits = 0;
     this.resetAndRefill(false);
     this.phase = 'playing';
+  }
+
+  public setRemoteHostInput(bits: number): void {
+    const safeBits = (bits | 0) & 0xfff;
+    const prev = this.lastHostBits;
+    const newlyPressed = safeBits & ~prev;
+    this.lastHostBits = safeBits;
+    const decoded = decodeInputBits(safeBits);
+    const edge = decodeInputBits(newlyPressed);
+    this.remoteHostInput = {
+      ...decoded,
+      jumpJustPressed: edge.jumpJustPressed,
+      blockJustPressed: edge.blockHeld && !(prev & (1 << 3)),
+      attackJustPressed: edge.attackJustPressed,
+      dashJustPressed: edge.dashJustPressed,
+      skill1JustPressed: edge.skill1JustPressed,
+      skill2JustPressed: edge.skill2JustPressed,
+      subSkillJustPressed: edge.subSkillJustPressed,
+      ultimateJustPressed: edge.ultimateJustPressed,
+    };
   }
 
   public setRemoteGuestInput(bits: number): void {
@@ -1983,54 +2007,45 @@ export class DojoSimulation {
     };
   }
 
-  private applyFighterNet(f: FighterState, s: NetFighterSnapshot, dt: number): void {
-    // Smooth interpolation if close, snap on large teleport/reset
+  private applyFighterNet(f: FighterState, s: NetFighterSnapshot): void {
+    // Gentle authoritative reconciliation: preserve native 60Hz VFX & smooth local motion
     const dx = s.x - f.x;
     const dy = s.y - f.y;
-    if (Math.hypot(dx, dy) > 140) {
+    const dist = Math.hypot(dx, dy);
+    if (dist > 140) {
       f.x = s.x;
       f.y = s.y;
-    } else {
-      f.x += dx * 0.65;
-      f.y += dy * 0.65;
+      f.vx = s.vx;
+      f.vy = s.vy;
+    } else if (dist > 10) {
+      f.x += dx * 0.35;
+      f.y += dy * 0.35;
     }
-    f.vx = s.vx;
-    f.vy = s.vy;
     f.facing = s.fc === -1 ? -1 : 1;
     f.hp = s.hp;
     f.maxHp = s.mhp > 0 ? s.mhp : f.maxHp;
     f.energy = s.en;
     f.guardStamina = s.gd;
-    f.action = s.act;
-    f.actionTime = s.at;
-    f.actionDuration = s.ad;
-    f.comboStep = (s.cs === 1 || s.cs === 2 || s.cs === 3 || s.cs === 4 ? s.cs : 0);
     f.awakeningTimer = s.awk;
     f.grounded = Boolean(s.gr);
+    // Only override action if genuinely diverged (avoids cutting off native Guest VFX)
+    if (f.action !== s.act && (s.act === 'hurt' || Math.abs(f.actionTime - s.at) > 0.14)) {
+      f.action = s.act;
+      f.actionTime = s.at;
+      f.actionDuration = s.ad;
+      f.comboStep = (s.cs === 1 || s.cs === 2 || s.cs === 3 || s.cs === 4 ? s.cs : 0);
+    }
   }
 
   public applyNetSnapshot(snap: PvpStateSnapshot): void {
     if (this.gameMode !== 'pvp' || this.pvpRole !== 'guest') return;
-    const dt = Math.max(1 / 120, Math.min(1 / 20, snap.t - this.worldTime || 1 / 30));
-    this.worldTime = snap.t;
-    this.applyFighterNet(this.player, snap.p1, dt);
-    this.applyFighterNet(this.dummy, snap.p2, dt);
-    const targetP1 = computeSkeletonPose(this.player, this.worldTime);
-    const targetP2 = computeSkeletonPose(this.dummy, this.worldTime);
-    this.playerPose = smoothSkeletonPose(this.playerPose, targetP1, dt, 28);
-    this.dummyPose = smoothSkeletonPose(this.dummyPose, targetP2, dt, 28);
-    stepScarfVerlet(this.player.scarf, this.playerPose.neck.x, this.playerPose.neck.y, this.player.facing, this.worldTime, dt);
-    stepScarfVerlet(this.dummy.scarf, this.dummyPose.neck.x, this.dummyPose.neck.y, this.dummy.facing, this.worldTime, dt);
+    this.applyFighterNet(this.player, snap.p1);
+    this.applyFighterNet(this.dummy, snap.p2);
     this.comboCount = snap.c1;
     this.winner = snap.w === 'opponent' ? 'bot' : snap.w;
     this.koSlowMoTimer = snap.ko;
     if (snap.w && this.koSlowMoTimer <= 0.01 && this.phase === 'playing') {
       this.phase = 'ko';
-    }
-    if (snap.sfx && snap.sfx.length > 0) {
-      for (const type of snap.sfx) {
-        this.soundQueue.push({ type });
-      }
     }
   }
 
@@ -2568,9 +2583,21 @@ export class DojoSimulation {
     };
   }
 
-  public step(rawDt: number, playerInput: InputState): void {
+  public step(rawDt: number, rawLocalInput: InputState): void {
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
     if (this.phase === 'paused') return;
+    const isOnlineGuest = this.gameMode === 'pvp' && this.pvpRole === 'guest' && this.phase === 'playing';
+    const playerInput: InputState = isOnlineGuest ? { ...this.remoteHostInput } : rawLocalInput;
+    if (isOnlineGuest) {
+      this.remoteHostInput.jumpJustPressed = false;
+      this.remoteHostInput.blockJustPressed = false;
+      this.remoteHostInput.attackJustPressed = false;
+      this.remoteHostInput.dashJustPressed = false;
+      this.remoteHostInput.skill1JustPressed = false;
+      this.remoteHostInput.skill2JustPressed = false;
+      this.remoteHostInput.subSkillJustPressed = false;
+      this.remoteHostInput.ultimateJustPressed = false;
+    }
 
     this.updateCameraShake(dt);
     this.updateImpactFlash();
@@ -5017,17 +5044,23 @@ export class DojoSimulation {
 
         if (!this.dummy.isDummy) {
           if (this.gameMode === 'pvp') {
-            if (canAct) {
-              oppInput = { ...this.remoteGuestInput };
+            if (this.pvpRole === 'guest') {
+              if (canAct) {
+                oppInput = rawLocalInput;
+              }
+            } else {
+              if (canAct) {
+                oppInput = { ...this.remoteGuestInput };
+              }
+              this.remoteGuestInput.jumpJustPressed = false;
+              this.remoteGuestInput.blockJustPressed = false;
+              this.remoteGuestInput.attackJustPressed = false;
+              this.remoteGuestInput.dashJustPressed = false;
+              this.remoteGuestInput.skill1JustPressed = false;
+              this.remoteGuestInput.skill2JustPressed = false;
+              this.remoteGuestInput.subSkillJustPressed = false;
+              this.remoteGuestInput.ultimateJustPressed = false;
             }
-            this.remoteGuestInput.jumpJustPressed = false;
-            this.remoteGuestInput.blockJustPressed = false;
-            this.remoteGuestInput.attackJustPressed = false;
-            this.remoteGuestInput.dashJustPressed = false;
-            this.remoteGuestInput.skill1JustPressed = false;
-            this.remoteGuestInput.skill2JustPressed = false;
-            this.remoteGuestInput.subSkillJustPressed = false;
-            this.remoteGuestInput.ultimateJustPressed = false;
           } else if (canAct) {
             oppInput = this.botBrain.decide(
               this.dummy,

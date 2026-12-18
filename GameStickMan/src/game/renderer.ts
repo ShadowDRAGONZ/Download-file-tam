@@ -112,7 +112,44 @@ function seededNoise(seed: number, idx: number): number {
   return n - Math.floor(n);
 }
 
+export type QualityTier = 'HIGH' | 'MEDIUM' | 'LOW';
+
 export class DojoRenderer {
+  public qualityTier: QualityTier = 'HIGH';
+  private vignetteCanvas: HTMLCanvasElement | null = null;
+  private vignetteW = 0;
+  private vignetteH = 0;
+
+  public setQualityTier(tier: QualityTier): void {
+    this.qualityTier = tier;
+  }
+
+  private ensureVignetteCache(viewW: number, viewH: number): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    const w = Math.max(1, Math.round(viewW * 0.5));
+    const h = Math.max(1, Math.round(viewH * 0.5));
+    if (this.vignetteCanvas && this.vignetteW === w && this.vignetteH === h) {
+      return this.vignetteCanvas;
+    }
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    if (g) {
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const outerR = Math.hypot(cx, cy);
+      const grad = g.createRadialGradient(cx, cy, outerR * 0.54, cx, cy, outerR);
+      grad.addColorStop(0, 'rgba(2, 6, 18, 0)');
+      grad.addColorStop(1, 'rgba(2, 6, 18, 1)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, w, h);
+    }
+    this.vignetteCanvas = c;
+    this.vignetteW = w;
+    this.vignetteH = h;
+    return c;
+  }
   private bgCanvas: HTMLCanvasElement | null = null;
   private mistSprite: HTMLCanvasElement | null = null;
   private realManAuraSprite: HTMLCanvasElement | null = null;
@@ -509,15 +546,17 @@ export class DojoRenderer {
         this.drawHorseSplatDecal(ctx, sd);
       }
 
-      // Ambient drifting dust motes
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.25)';
-      for (const m of this.dustMotes) {
-        ctx.globalAlpha = m.alpha;
-        ctx.beginPath();
-        ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
-        ctx.fill();
+      // Ambient drifting dust motes (HIGH quality only for zero-overdraw under load)
+      if (this.qualityTier === 'HIGH') {
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.25)';
+        for (const m of this.dustMotes) {
+          ctx.globalAlpha = m.alpha;
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
       }
-      ctx.globalAlpha = 1;
 
       // Subtle slow-motion cinematic edge tint, 4.5s 3-act Awakening backdrop & Ultimate darken
       if (sim.awakeningCutsceneTimer > 0 && sim.awakeningCutsceneFighterId) {
@@ -807,7 +846,9 @@ export class DojoRenderer {
 
       ctx.restore();
 
-      for (const img of sim.afterimages) {
+      const afterStride = this.qualityTier === 'LOW' ? 3 : this.qualityTier === 'MEDIUM' ? 2 : 1;
+      for (let ai = 0; ai < sim.afterimages.length; ai += afterStride) {
+        const img = sim.afterimages[ai];
         if (!img.active) continue;
         const alpha = (img.life / img.maxLife) * 0.46;
         ctx.save();
@@ -13229,12 +13270,15 @@ export class DojoRenderer {
     const cx = viewW * 0.5;
     const cy = viewH * 0.5;
     const outerR = Math.hypot(cx, cy);
-    const vig = ctx.createRadialGradient(cx, cy, outerR * 0.54, cx, cy, outerR);
-    vig.addColorStop(0, 'rgba(2, 6, 18, 0)');
-    vig.addColorStop(1, `rgba(2, 6, 18, ${vigAlpha.toFixed(3)})`);
     ctx.save();
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, viewW, viewH);
+    if (this.qualityTier !== 'LOW') {
+      const vigImg = this.ensureVignetteCache(viewW, viewH);
+      if (vigImg) {
+        ctx.globalAlpha = vigAlpha;
+        ctx.drawImage(vigImg, 0, 0, viewW, viewH);
+        ctx.globalAlpha = 1;
+      }
+    }
 
     // 2. Event-driven Chromatic Aberration Edge Kick on heavy hits / ultimates (HUD remains 100% crisp)
     const chromaKick = Math.max(
@@ -13242,7 +13286,7 @@ export class DojoRenderer {
       (sim.shakeTrauma - 0.34) * 1.25,
       sim.slowMoTimer > 0 ? 0.38 : 0
     );
-    if (chromaKick > 0.04) {
+    if (this.qualityTier !== 'LOW' && chromaKick > 0.04) {
       const edgeW = Math.max(14, viewW * 0.045 * Math.min(1, chromaKick));
       const a = Math.min(0.22, chromaKick * 0.16);
       ctx.globalCompositeOperation = 'lighter';
