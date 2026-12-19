@@ -116,6 +116,7 @@ export class MatchRoom {
       winStart: Date.now(),
       winCount: 0,
       strikes: 0,
+      lastGuestStateSeq: -1,
     };
     this.clients.set(server, meta);
 
@@ -235,7 +236,7 @@ export class MatchRoom {
         this.broadcast({ type: 'lobby_update', players: lobby });
         if (lobby.host && lobby.guest && lobby.host.ready && lobby.guest.ready && !this.started) {
           this.started = true;
-          for (const info of this.clients.values()) info.rematch = false;
+          for (const info of this.clients.values()) { info.rematch = false; info.lastGuestStateSeq = -1; }
           this.broadcast({
             type: 'match_start',
             hostFighter: lobby.host.fighterId,
@@ -250,7 +251,7 @@ export class MatchRoom {
         const lobby = this.getLobbyState();
         this.broadcast({ type: 'lobby_update', players: lobby });
         if (lobby.host && lobby.guest && lobby.host.rematch && lobby.guest.rematch) {
-          for (const info of this.clients.values()) info.rematch = false;
+          for (const info of this.clients.values()) { info.rematch = false; info.lastGuestStateSeq = -1; }
           this.started = true;
           this.broadcast({
             type: 'match_start',
@@ -278,8 +279,11 @@ export class MatchRoom {
         break;
       }
       case 'guest_state': {
-        // Strictly enforce slot authority: ONLY guest can send guest_state (symmetric local-authority movement)
+        // Strictly enforce slot authority: ONLY guest can send guest_state (Roblox Client Ownership)
         if (meta.slot !== 'guest') return;
+        const seq = typeof msg.seq === 'number' && Number.isFinite(msg.seq) ? (msg.seq | 0) : 0;
+        if (seq > 0 && seq <= meta.lastGuestStateSeq) return; // Drop out-of-order / replayed packets
+        if (seq > 0) meta.lastGuestStateSeq = seq;
         const clampNum = (v, min, max, fallback) =>
           typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
         const x = clampNum(msg.x, -100, 2600, 1200);
@@ -287,7 +291,8 @@ export class MatchRoom {
         const vx = clampNum(msg.vx, -3000, 3000, 0);
         const vy = clampNum(msg.vy, -3000, 3000, 0);
         const fc = msg.fc === 1 ? 1 : -1;
-        this.broadcast({ type: 'guest_state', x, y, vx, vy, fc }, ws);
+        const gr = Boolean(msg.gr);
+        this.broadcast({ type: 'guest_state', x, y, vx, vy, fc, gr, seq }, ws);
         break;
       }
       case 'state_snapshot': {

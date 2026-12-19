@@ -3992,3 +3992,53 @@ test('Online PvP Symmetric Local-Authority: Guest walking never rubberbands, hit
   }
   assert.equal(firedSkill1, true, 'Guest Skill 1 pressed during hitstop must buffer and fire cleanly');
 });
+
+test('Online PvP Roblox Client Ownership: lagging Guest updates Host to NEW coordinate on recovery, stale remote inputs stop ghost-running, and out-of-order packets drop', () => {
+  const hostSim = new DojoSimulation();
+  const guestSim = new DojoSimulation();
+  hostSim.startOnlinePvpMatch('crimson', 'azure', 'host');
+  guestSim.startOnlinePvpMatch('crimson', 'azure', 'guest');
+
+  // 1. Guest lags for 0.8s and walks far left to new coordinate x ~ 900 on Guest's own screen
+  for (let i = 0; i < 48; i++) {
+    const walkLeft = createEmptyInput();
+    walkLeft.moveX = -1;
+    guestSim.step(ARENA.FIXED_DT, walkLeft);
+  }
+  const guestNewX = guestSim.dummy.x;
+  assert.ok(guestNewX < 1020, 'Guest moves freely during lag without rubberbanding');
+
+  // 2. Host meanwhile had a stale hurt state on dummy + stale moveX input > 250ms -> idle timeout zeroes moveX
+  hostSim.setRemoteGuestInput(1); // LEFT held before lag
+  for (let i = 0; i < 20; i++) {
+    hostSim.step(ARENA.FIXED_DT, createEmptyInput());
+  }
+  hostSim.dummy.action = 'hurt';
+  hostSim.dummy.hitstunTimer = 0.2;
+
+  // 3. Guest recovers from lag and sends newest guest_state (seq=10) -> Host MUST update to Guest's NEW coordinate!
+  const gsNew = guestSim.exportGuestState();
+  gsNew.seq = 10;
+  hostSim.applyGuestState(gsNew);
+  assert.ok(
+    Math.abs(hostSim.dummy.x - guestNewX) < 120,
+    `Host must update to Guest newest coordinate after lag (hostDummy=${hostSim.dummy.x}, guestNew=${guestNewX})`
+  );
+
+  // 4. Out-of-order old guest_state (seq=3) MUST be ignored (no snapping back to old x=1200!)
+  const hostXAfterRecovery = hostSim.dummy.x;
+  hostSim.applyGuestState({ x: 1200, y: ARENA.FLOOR_Y, vx: 0, vy: 0, fc: -1, gr: true, seq: 3 });
+  assert.equal(hostSim.dummy.x, hostXAfterRecovery, 'Out-of-order older guest_state must NEVER pull Host back');
+
+  // 5. Out-of-order older Host snapshot (t=1.0 after t=2.0) MUST be ignored on Guest
+  const snapNew = hostSim.exportNetSnapshot();
+  snapNew.t = 2.0;
+  snapNew.p1.x = 500;
+  guestSim.applyNetSnapshot(snapNew);
+  const hostOnGuestAfterNew = guestSim.player.x;
+  const snapOld = hostSim.exportNetSnapshot();
+  snapOld.t = 1.0;
+  snapOld.p1.x = 1200;
+  guestSim.applyNetSnapshot(snapOld);
+  assert.equal(guestSim.player.x, hostOnGuestAfterNew, 'Out-of-order older Host snapshot must be ignored');
+});

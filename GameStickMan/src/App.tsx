@@ -885,12 +885,10 @@ export default function App() {
         }
         if (sim.gameMode === 'pvp' && sim.phase === 'playing') {
           pvpTickRef.current += 1;
-          if (pvpTickRef.current % 3 === 0) {
-            if (sim.pvpRole === 'host') {
-              pvpRef.current?.sendSnapshot(sim.exportNetSnapshot());
-            } else if (sim.pvpRole === 'guest') {
-              pvpRef.current?.sendGuestState(sim.exportGuestState());
-            }
+          if (sim.pvpRole === 'host' && pvpTickRef.current % 3 === 0) {
+            pvpRef.current?.sendSnapshot(sim.exportNetSnapshot());
+          } else if (sim.pvpRole === 'guest' && pvpTickRef.current % 2 === 0) {
+            pvpRef.current?.sendGuestState(sim.exportGuestState());
           }
         }
 

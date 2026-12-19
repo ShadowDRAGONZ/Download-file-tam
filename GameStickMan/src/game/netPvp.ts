@@ -61,6 +61,8 @@ export interface GuestStateSync {
   vx: number;
   vy: number;
   fc: 1 | -1;
+  gr?: boolean;
+  seq?: number;
 }
 
 export interface PvpStateSnapshot {
@@ -309,6 +311,8 @@ export class PvpClient {
                 vx: typeof msg.vx === 'number' && Number.isFinite(msg.vx) ? msg.vx : 0,
                 vy: typeof msg.vy === 'number' && Number.isFinite(msg.vy) ? msg.vy : 0,
                 fc: msg.fc === 1 ? 1 : -1,
+                gr: Boolean(msg.gr),
+                seq: typeof msg.seq === 'number' && Number.isFinite(msg.seq) ? (msg.seq | 0) : 0,
               });
             }
             break;

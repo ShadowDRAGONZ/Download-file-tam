@@ -150,6 +150,11 @@ export class DojoSimulation {
   private remoteHostInput: InputState = createEmptyInput();
   private lastHostBits = 0;
   private guestLocalActionGraceTimer = 0;
+  private remoteGuestIdleTimer = 0;
+  private remoteHostIdleTimer = 0;
+  private lastAppliedGuestStateSeq = -1;
+  private lastAppliedHostSnapTime = -1;
+  private guestStateSeqCounter = 0;
   public botDifficulty: BotDifficulty = 'normal';
   public botFighterChoice: BotFighterChoice = 'random';
 
@@ -1933,11 +1938,17 @@ export class DojoSimulation {
     this.remoteHostInput = createEmptyInput();
     this.lastHostBits = 0;
     this.guestLocalActionGraceTimer = 0;
+    this.remoteGuestIdleTimer = 0;
+    this.remoteHostIdleTimer = 0;
+    this.lastAppliedGuestStateSeq = -1;
+    this.lastAppliedHostSnapTime = -1;
+    this.guestStateSeqCounter = 0;
     this.resetAndRefill(false);
     this.phase = 'playing';
   }
 
   public setRemoteHostInput(bits: number): void {
+    this.remoteHostIdleTimer = 0;
     const safeBits = (bits | 0) & 0x3fff;
     const prev = this.lastHostBits;
     const newlyPressed = safeBits & ~prev;
@@ -1962,6 +1973,7 @@ export class DojoSimulation {
   }
 
   public setRemoteGuestInput(bits: number): void {
+    this.remoteGuestIdleTimer = 0;
     const safeBits = (bits | 0) & 0x3fff;
     const prev = this.lastGuestBits;
     const newlyPressed = safeBits & ~prev;
@@ -2020,20 +2032,27 @@ export class DojoSimulation {
   }
 
   public exportGuestState(): GuestStateSync {
+    this.guestStateSeqCounter += 1;
     return {
       x: Math.round(this.dummy.x * 10) / 10,
       y: Math.round(this.dummy.y * 10) / 10,
       vx: Math.round(this.dummy.vx * 10) / 10,
       vy: Math.round(this.dummy.vy * 10) / 10,
       fc: this.dummy.facing === 1 ? 1 : -1,
+      gr: this.dummy.grounded,
+      seq: this.guestStateSeqCounter,
     };
   }
 
   public applyGuestState(s: GuestStateSync): void {
     if (this.gameMode !== 'pvp' || this.pvpRole !== 'host') return;
+    const seq = typeof s.seq === 'number' && Number.isFinite(s.seq) ? (s.seq | 0) : 0;
+    if (seq > 0 && seq <= this.lastAppliedGuestStateSeq) return;
+    if (seq > 0) this.lastAppliedGuestStateSeq = seq;
     const f = this.dummy;
-    // While Host is actively knocking Guest back / suspending Guest, Host knockback stays authoritative
-    if (f.action === 'hurt' || f.hitstunTimer > 0 || f.suspendedTimer > 0 || f.adminFloatTimer > 0) {
+    // Only defer during active grab/suspension cutscenes; otherwise Roblox Client Ownership rules:
+    // ALWAYS update Host's view of Guest to Guest's newest coordinate after lag!
+    if (f.suspendedTimer > 0 || f.adminFloatTimer > 0) {
       return;
     }
     const clampedX = clamp(s.x, ARENA.LEFT_WALL + 8, ARENA.RIGHT_WALL - 8);
@@ -2041,17 +2060,19 @@ export class DojoSimulation {
     const dx = clampedX - f.x;
     const dy = clampedY - f.y;
     const dist = Math.hypot(dx, dy);
-    if (dist > 220) {
+    if (dist > 140) {
       f.x = clampedX;
       f.y = clampedY;
       f.vx = s.vx;
       f.vy = s.vy;
-    } else if (dist > 16) {
-      f.x += dx * 0.3;
-      f.y += dy * 0.3;
+    } else if (dist > 6) {
+      f.x += dx * 0.45;
+      f.y += dy * 0.45;
+      f.vx = f.vx * 0.55 + s.vx * 0.45;
+      f.vy = f.vy * 0.55 + s.vy * 0.45;
     }
     f.facing = s.fc === 1 ? 1 : -1;
-    f.grounded = f.y >= ARENA.FLOOR_Y - 1;
+    f.grounded = typeof s.gr === 'boolean' ? s.gr : f.y >= ARENA.FLOOR_Y - 1;
   }
 
   private applyFighterNet(f: FighterState, s: NetFighterSnapshot, isLocalControlled: boolean): void {
@@ -2063,14 +2084,14 @@ export class DojoSimulation {
       const dx = s.x - f.x;
       const dy = s.y - f.y;
       const dist = Math.hypot(dx, dy);
-      if (dist > 180) {
+      if (dist > 140) {
         f.x = s.x;
         f.y = s.y;
         f.vx = s.vx;
         f.vy = s.vy;
-      } else if (dist > 18) {
-        f.x += dx * 0.28;
-        f.y += dy * 0.28;
+      } else if (dist > 6) {
+        f.x += dx * 0.45;
+        f.y += dy * 0.45;
       }
       f.facing = s.fc === -1 ? -1 : 1;
       if (f.action !== s.act && Math.abs(f.actionTime - s.at) > 0.18) {
@@ -2091,6 +2112,12 @@ export class DojoSimulation {
 
   public applyNetSnapshot(snap: PvpStateSnapshot): void {
     if (this.gameMode !== 'pvp' || this.pvpRole !== 'guest') return;
+    if (typeof snap.t === 'number' && Number.isFinite(snap.t) && snap.t + 0.001 < this.lastAppliedHostSnapTime) {
+      return;
+    }
+    if (typeof snap.t === 'number' && Number.isFinite(snap.t)) {
+      this.lastAppliedHostSnapTime = snap.t;
+    }
     this.applyFighterNet(this.player, snap.p1, false);
     this.applyFighterNet(this.dummy, snap.p2, true);
     this.comboCount = snap.c1;
@@ -2645,6 +2672,21 @@ export class DojoSimulation {
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
     if (this.phase === 'paused') return;
     const isOnlineGuest = this.gameMode === 'pvp' && this.pvpRole === 'guest' && this.phase === 'playing';
+    if (this.gameMode === 'pvp' && this.phase === 'playing') {
+      if (this.pvpRole === 'guest') {
+        this.remoteHostIdleTimer += dt;
+        if (this.remoteHostIdleTimer > 0.25) {
+          this.remoteHostInput.moveX = 0;
+          this.remoteHostInput.blockHeld = false;
+        }
+      } else if (this.pvpRole === 'host') {
+        this.remoteGuestIdleTimer += dt;
+        if (this.remoteGuestIdleTimer > 0.25) {
+          this.remoteGuestInput.moveX = 0;
+          this.remoteGuestInput.blockHeld = false;
+        }
+      }
+    }
     const playerInput: InputState = isOnlineGuest ? { ...this.remoteHostInput } : rawLocalInput;
     if (isOnlineGuest) {
       this.guestLocalActionGraceTimer = Math.max(0, this.guestLocalActionGraceTimer - dt);
