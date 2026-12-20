@@ -4124,11 +4124,11 @@ test('THE PHYSICIST (Anti-Bug #1): Strict Action Lockout ignores M1/Jump/Dash/Bl
   stepFrames(sim, 1, { skill1JustPressed: true });
   assert.equal(sim.physicistScene.activeSkill, 'ult_s1');
 
-  // Advance to 8.2s (inside 7.5s-10.2s sphere-formation window)
-  stepFrames(sim, Math.round(8.2 * 60), {});
+  // Advance to 2.2s (inside reactive u1_lift_accrete sphere-formation window)
+  stepFrames(sim, Math.round(2.2 * 60), {});
   assert.equal(sim.physicistScene.activeSkill, 'ult_s1');
   assert.equal(sim.physicistScene.hitLanded, true, 'Ult S1 probe must land in range');
-  assert.equal(sim.physicistScene.branchWindowOpen, true, 'Branch window must be open at 8.2s');
+  assert.equal(sim.physicistScene.branchWindowOpen, true, 'Branch window must be open during u1_lift_accrete');
 
   // Press Skill 2 -> cleanly transitions to Ult Chain 1+2 (> ABSOLUTE EVENT HORIZON)
   stepFrames(sim, 1, { skill2JustPressed: true });
@@ -4147,8 +4147,8 @@ test('THE PHYSICIST (Anti-Bug #2): Base S1/S2 blockability, Double-Jump cleanly 
   const hpBeforeDodge = sim.dummy.hp;
   stepFrames(sim, 1, { skill2JustPressed: true });
   assert.equal(sim.physicistScene.activeSkill, 'base_s2');
-  // Hold dummy at double-jump height (125px off floor) across dash window 1.3s-2.1s
-  for (let i = 0; i < Math.round(2.3 * 60); i++) {
+  // Hold dummy at double-jump height (125px off floor) across reactive dash window 0.55s-1.1s
+  for (let i = 0; i < Math.round(1.15 * 60); i++) {
     sim.dummy.y = ARENA.FLOOR_Y - 125;
     sim.dummy.vy = 0;
     sim.dummy.grounded = false;
@@ -4165,7 +4165,7 @@ test('THE PHYSICIST (Anti-Bug #2): Base S1/S2 blockability, Double-Jump cleanly 
   sim.dummy.x = 900;
   const hpBeforeBlock = sim.dummy.hp;
   stepFrames(sim, 1, { skill2JustPressed: true });
-  stepFrames(sim, Math.round(2.0 * 60), {});
+  stepFrames(sim, Math.round(0.9 * 60), {});
   assert.equal(sim.physicistScene.blocked, true, 'Blocking opponent must block Base S2 cleanly');
   assert.ok(hpBeforeBlock - sim.dummy.hp <= 6, 'Blocked Base S2 must only deal small chip damage');
 
@@ -4176,7 +4176,7 @@ test('THE PHYSICIST (Anti-Bug #2): Base S1/S2 blockability, Double-Jump cleanly 
   sim.player.x = 400;
   sim.dummy.x = 1350;
   stepFrames(sim, 1, { skill1JustPressed: true });
-  stepFrames(sim, Math.round(1.1 * 60), {});
+  stepFrames(sim, Math.round(0.65 * 60), {});
   assert.equal(sim.physicistScene.whiffed, true, 'Long-range Ult S1 miss must whiff cleanly');
   assert.equal(sim.physicistScene.hitLanded, false);
 });
@@ -4215,10 +4215,10 @@ test('THE PHYSICIST (Anti-Bug #3): Exact 8s/15s/30s durations, Ult 1+2 empties U
   sim.player.x = 800;
   sim.dummy.x = 910;
   stepFrames(sim, 1, { skill1JustPressed: true });
-  stepFrames(sim, Math.round(8.2 * 60), {});
+  stepFrames(sim, Math.round(2.2 * 60), {});
   stepFrames(sim, 1, { skill2JustPressed: true });
   assert.equal(sim.physicistScene.activeSkill, 'ult_chain_12');
-  assert.equal(sim.physicistScene.duration, 30.0, 'Ult Chain 1+2 must be exact 30.0s');
+  assert.equal(sim.physicistScene.duration, 22.0, 'Ult Chain 1+2 reactive sequence duration');
 
   // Run all 30.0s + 1.5s landing settle
   stepFrames(sim, Math.round(31.5 * 60), {});
@@ -4243,7 +4243,7 @@ test('THE PHYSICIST (Anti-Bug #5): Block/Whiff immediately cancels Base S1 pull 
   sim.dummy.x = 960;
   sim.dummy.action = 'block';
   stepFrames(sim, 1, { skill1JustPressed: true });
-  stepFrames(sim, Math.round(1.05 * 60), {});
+  stepFrames(sim, Math.round(0.55 * 60), {});
   assert.equal(sim.physicistScene.blocked, true, 'Blocking opponent must immediately cancel Base S1');
   assert.equal(sim.physicistScene.hitLanded, false, 'Blocked Base S1 must not enter hit sequence');
   assert.ok(sim.dummy.x >= 950, `Blocked opponent must NOT be pulled (got x=${sim.dummy.x})`);
@@ -4254,7 +4254,7 @@ test('THE PHYSICIST (Anti-Bug #5): Block/Whiff immediately cancels Base S1 pull 
   sim.player.x = 640;
   sim.dummy.x = 980;
   stepFrames(sim, 1, { skill1JustPressed: true });
-  stepFrames(sim, Math.round(1.2 * 60), {});
+  stepFrames(sim, Math.round(0.65 * 60), {});
   assert.equal(sim.physicistScene.hitLanded, true, 'Unblocked Base S1 in range must land');
   assert.equal(sim.dummy.action, 'hurt', 'Caught opponent during Base S1 must be stunned in hurt state');
   assert.ok(sim.dummy.hitstunTimer > 0, 'Caught opponent must have active hitstunTimer');
@@ -4262,4 +4262,53 @@ test('THE PHYSICIST (Anti-Bug #5): Block/Whiff immediately cancels Base S1 pull 
   stepFrames(sim, 1, { attackJustPressed: true, skill2JustPressed: true, ultimateJustPressed: true });
   assert.equal(sim.physicistScene.activeSkill, 'base_s1', 'Caster spamming M1/S2/Ult during Base S1 must be ignored');
   assert.equal(sim.physicistScene.castId, castIdBeforeSpam, 'CastId must not reset on spam');
+});
+
+test('THE PHYSICIST (Anti-Bug #6): Interrupt-on-Hit cancels skill immediately, Close-range S1 transitions reactively on arrival, and Damage Parity holds', () => {
+  const sim = new DojoSimulation();
+  sim.setGameMode('training');
+  sim.selectFighter('physicist', true);
+  sim.setPhase('playing');
+
+  // 1. Interrupt-on-Hit: opponent hits Physicist during Base S1 startup -> skill cancels immediately with zero lingering VFX
+  sim.player.x = 760;
+  sim.dummy.x = 840;
+  stepFrames(sim, 1, { skill1JustPressed: true });
+  stepFrames(sim, 10, {});
+  assert.equal(sim.physicistScene.activeSkill, 'base_s1');
+  // Simulate opponent hitting Physicist
+  (sim as unknown as { applyHit: Function }).applyHit(sim.dummy, sim.player, {
+    damage: 20,
+    knockbackX: -180,
+    knockbackY: 0,
+    energyGain: 4,
+    hitstop: 0.04,
+    isHeavy: false,
+    isFinisher: false,
+    piercesBlock: false,
+    impactX: sim.player.x,
+    impactY: sim.player.y - 54,
+    slashAngle: 0,
+    accentColor: '#ffffff',
+    hitSound: 'punch_light',
+  });
+  assert.equal(sim.physicistScene.activeSkill, 'none', 'Getting hit during skill MUST immediately cancel activeSkill');
+  assert.equal(sim.physicistScene.phase, 'none', 'Getting hit MUST reset physicist phase to none');
+  assert.equal(sim.physicistScene.gravityPull.active, false, 'Getting hit MUST clear gravityPull VFX');
+  assert.equal(sim.physicistScene.formulas.length, 0, 'Getting hit MUST clear lingering formulas');
+
+  // 2. Reactive Spatial Arrival: opponent already 85px away -> S1 pull transitions to s1_charge immediately (<0.75s), NOT waiting 3.6s!
+  sim.resetAndRefill(true);
+  sim.player.x = 760;
+  sim.dummy.x = 845;
+  const hpBeforeS1 = sim.dummy.hp;
+  stepFrames(sim, 1, { skill1JustPressed: true });
+  stepFrames(sim, Math.round(0.65 * 60), {});
+  assert.equal(sim.physicistScene.phase, 's1_charge', `Close-range S1 must reactively transition to s1_charge immediately (got ${sim.physicistScene.phase})`);
+
+  // 3. Damage Parity: Base S1 full combo deals >= 80 damage (matching other fighters on 1500/1800 HP)
+  stepFrames(sim, Math.round(2.4 * 60), {});
+  const s1DamageDealt = hpBeforeS1 - sim.dummy.hp;
+  assert.ok(s1DamageDealt >= 80, `Base S1 must deal meaningful damage >= 80 (got ${s1DamageDealt})`);
+  assert.equal(sim.physicistScene.activeSkill, 'none', 'Base S1 must finish cleanly after punch & recovery');
 });

@@ -1647,6 +1647,8 @@ export interface FighterState {
   horseDevolutionTimer: number;
   horseRamCooldown: number;
   physicistSkillTag?: 'none' | 'base_s1' | 'base_s2' | 'ult_s1' | 'ult_s2' | 'ult_chain_12' | 'awakening';
+  physicistPhase?: string;
+  physicistPhaseTime?: number;
   physicistHitActive?: boolean;
   rodeoMountedBy: FighterSlot | null;
   rodeoWallCrashCooldown: number;

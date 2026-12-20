@@ -9,6 +9,41 @@ export type PhysicistSkillKind =
   | 'awakening'
   | 'ult_chain_12';
 
+export type PhysicistPhase =
+  | 'none'
+  | 'whiff_recover'
+  | 'block_recover'
+  | 's1_snap'
+  | 's1_pull'
+  | 's1_charge'
+  | 's1_punch'
+  | 's1_recover'
+  | 's2_aim'
+  | 's2_dash'
+  | 's2_hold'
+  | 's2_detonate'
+  | 's2_recover'
+  | 'u1_probe'
+  | 'u1_bh_form'
+  | 'u1_lift_accrete'
+  | 'u1_reentry'
+  | 'u1_detonate'
+  | 'u1_recover'
+  | 'u2_probe'
+  | 'u2_pull_half'
+  | 'u2_snap_charge'
+  | 'u2_dash'
+  | 'u2_shatter'
+  | 'u2_detonate'
+  | 'u2_recover'
+  | 'u12_pull_sphere'
+  | 'u12_fusion'
+  | 'u12_countdown'
+  | 'u12_shatter'
+  | 'u12_crush'
+  | 'u12_hawking'
+  | 'u12_recover';
+
 export interface PhysicistCameraOverride {
   x: number;
   y: number;
@@ -41,6 +76,8 @@ export interface PhysicistDebrisChunk {
 
 export interface PhysicistSceneState {
   activeSkill: PhysicistSkillKind;
+  phase: PhysicistPhase;
+  phaseElapsed: number;
   ownerSlot: FighterSlot | null;
   castId: number;
   hitSet: Set<string>;
@@ -56,6 +93,7 @@ export interface PhysicistSceneState {
   flashCountWindow: number;
   flashWindowStart: number;
   countdownNumber: 0 | 1 | 2;
+  sphereVy: number;
   // Crisp finger-snap star spark anchored to handR
   snapSpark: {
     active: boolean;
@@ -136,26 +174,43 @@ export interface PhysicistSceneState {
 }
 
 export const PHYSICIST_TUNING = {
+  // Safety maximum durations (reactive phases finish early as soon as spatial conditions complete)
   BASE_S1_DURATION: 8.0,
-  BASE_S1_COOLDOWN: 12.0,
+  BASE_S1_COOLDOWN: 10.5,
   BASE_S1_PULL_RANGE: 580,
   BASE_S2_HIT_DURATION: 8.0,
-  BASE_S2_WHIFF_DURATION: 1.4,
-  BASE_S2_BLOCK_DURATION: 1.2,
-  BASE_S2_COOLDOWN: 12.0,
+  BASE_S2_WHIFF_DURATION: 1.1,
+  BASE_S2_BLOCK_DURATION: 1.0,
+  BASE_S2_COOLDOWN: 10.5,
   BASE_S2_RAIL_MAX_HEIGHT: 88, // Strictly <= 88px off floor so double-jump (>= 115px) clears cleanly!
   AWAKENING_CUTSCENE_DURATION: 15.0,
   ULT_S1_HIT_DURATION: 15.0,
-  ULT_S1_WHIFF_DURATION: 1.4,
-  ULT_S1_COOLDOWN: 15.0,
-  ULT_S1_PROBE_RANGE: 440,
-  ULT_S1_BRANCH_START: 7.5,
-  ULT_S1_BRANCH_END: 10.2,
+  ULT_S1_WHIFF_DURATION: 1.1,
+  ULT_S1_COOLDOWN: 14.0,
+  ULT_S1_PROBE_RANGE: 460,
+  ULT_S1_BRANCH_START: 2.0,
+  ULT_S1_BRANCH_END: 9.0,
   ULT_S2_HIT_DURATION: 15.0,
-  ULT_S2_WHIFF_DURATION: 1.4,
-  ULT_S2_COOLDOWN: 15.0,
-  ULT_S2_PROBE_RANGE: 480,
-  ULT_CHAIN_12_DURATION: 30.0,
+  ULT_S2_WHIFF_DURATION: 1.1,
+  ULT_S2_COOLDOWN: 14.0,
+  ULT_S2_PROBE_RANGE: 500,
+  ULT_CHAIN_12_DURATION: 22.0,
+
+  // Benchmarked Damage Parity (vs 1500 Player HP / 1800 Dummy HP, matching Azure/Horse/RealMan/Crimson)
+  BASE_M1_DAMAGES: [18, 22, 26, 46] as const,
+  AWAKENED_M1_DAMAGES: [22, 26, 30, 56] as const,
+  BASE_S1_PULL_DMG: 14,
+  BASE_S1_PUNCH_DMG: 72,
+  BASE_S2_CONTACT_DMG: 20,
+  BASE_S2_DETONATE_DMG: 68,
+  ULT_S1_LIFT_DMG: 24,
+  ULT_S1_METEOR_DMG: 148,
+  ULT_S2_DASH_DMG: 26,
+  ULT_S2_SHATTER_DMG: 142,
+  ULT_12_SHATTER_DMG: 48,
+  ULT_12_CRUSH_TICK_DMG: 26,
+  ULT_12_FINAL_POP_DMG: 116,
+
   MAX_FORMULAS: 18,
   MAX_DEBRIS: 32,
   MAX_FLASHES_PER_SEC: 3,
@@ -164,6 +219,8 @@ export const PHYSICIST_TUNING = {
 export function createPhysicistSceneState(): PhysicistSceneState {
   return {
     activeSkill: 'none',
+    phase: 'none',
+    phaseElapsed: 0,
     ownerSlot: null,
     castId: 0,
     hitSet: new Set<string>(),
@@ -179,6 +236,7 @@ export function createPhysicistSceneState(): PhysicistSceneState {
     flashCountWindow: 0,
     flashWindowStart: -10,
     countdownNumber: 0,
+    sphereVy: 0,
     snapSpark: { active: false, x: 0, y: 0, life: 0, maxLife: 0.45 },
     gravityPull: { active: false, originX: 0, originY: 0, targetX: 0, targetY: 0, strength: 0 },
     lanceBeam: { active: false, x1: 0, y1: 0, x2: 0, y2: 0, alpha: 0 },
@@ -216,6 +274,17 @@ export function createPhysicistSceneState(): PhysicistSceneState {
   };
 }
 
+export function setPhysicistPhase(
+  scene: PhysicistSceneState,
+  fighter: FighterState,
+  nextPhase: PhysicistPhase
+): void {
+  scene.phase = nextPhase;
+  scene.phaseElapsed = 0;
+  fighter.physicistPhase = nextPhase;
+  fighter.physicistPhaseTime = 0;
+}
+
 export function triggerPhysicistSnapSpark(
   scene: PhysicistSceneState,
   x: number,
@@ -235,6 +304,8 @@ export function cleanupPhysicistState(
   dummy: FighterState
 ): void {
   scene.activeSkill = 'none';
+  scene.phase = 'none';
+  scene.phaseElapsed = 0;
   scene.ownerSlot = null;
   scene.hitSet.clear();
   scene.elapsed = 0;
@@ -247,6 +318,7 @@ export function cleanupPhysicistState(
   scene.cameraOverride = null;
   scene.chromaticKick = 0;
   scene.countdownNumber = 0;
+  scene.sphereVy = 0;
   scene.snapSpark.active = false;
   scene.snapSpark.life = 0;
   scene.gravityPull.active = false;
@@ -272,6 +344,8 @@ export function cleanupPhysicistState(
 
   for (const f of [player, dummy]) {
     f.physicistSkillTag = 'none';
+    f.physicistPhase = 'none';
+    f.physicistPhaseTime = 0;
     f.physicistHitActive = false;
     f.suspendedTimer = 0;
     f.x = Math.max(ARENA.LEFT_WALL + 20, Math.min(ARENA.RIGHT_WALL - 20, f.x));

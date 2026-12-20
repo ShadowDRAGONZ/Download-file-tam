@@ -1806,209 +1806,198 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
         handRTarget = { x: lerp(-24, 52, snap) * f, y: -6 };
         handLTarget = { x: -22 * f, y: 10 };
       }
-    } else if (fighter.action === 'skill1') {
-      if (tag === 'ult_s1') {
-        if (!hitActive) {
-          const ext = easeOutExpo(Math.min(1, t / 0.35));
-          hipHeight = 42;
-          torsoLean = lerp(0, 0.24, ext) * f;
-          footL = { x: -20 * f, y: 0 };
-          footR = { x: 24 * f, y: 0 };
-          handRTarget = { x: lerp(18, 48, ext) * f, y: -12 };
-          handLTarget = { x: -16 * f, y: 14 };
-        } else if (t < 2.5) {
-          const p = easeOutExpo(Math.min(1, (t - 0.9) / 0.45));
-          hipHeight = 44;
-          torsoLean = -0.1 * f;
-          footL = { x: -16 * f, y: 0 };
-          footR = { x: 18 * f, y: 0 };
-          handRTarget = { x: lerp(24, 18, p) * f, y: lerp(-12, -46, p) };
-          handLTarget = { x: -14 * f, y: 16 };
-        } else if (t < 10.2) {
-          const sway = Math.sin(worldTime * 3.5) * 3;
-          hipHeight = 44;
-          torsoLean = -0.08 * f;
-          footL = { x: -18 * f, y: 0 };
-          footR = { x: 20 * f, y: 0 };
-          handRTarget = { x: 26 * f, y: -36 + sway };
-          handLTarget = { x: -20 * f, y: -30 - sway };
-        } else if (t < 13.0) {
-          const drop = easeOutExpo(Math.min(1, (t - 10.2) / 0.55));
-          hipHeight = lerp(44, 38, drop);
-          torsoLean = lerp(-0.08, 0.26, drop) * f;
-          footL = { x: -20 * f, y: 0 };
-          footR = { x: 24 * f, y: 0 };
-          handRTarget = { x: lerp(26, 36, drop) * f, y: lerp(-36, 14, drop) };
-          handLTarget = { x: -18 * f, y: 12 };
-        } else {
-          hipHeight = 43;
-          torsoLean = -0.04 * f;
-          footL = { x: -16 * f, y: 0 };
-          footR = { x: 18 * f, y: 0 };
-          handRTarget = { x: 22 * f, y: -4 };
-          handLTarget = { x: -14 * f, y: 18 };
-        }
+    } else if (fighter.action === 'skill1' || fighter.action === 'skill2') {
+      // Reactive Phase-Driven Rig (100% synced to real simulation state, zero blind timer poses!)
+      const ph = fighter.physicistPhase ?? 'none';
+      const pt = fighter.physicistPhaseTime ?? 0;
+
+      if (ph === 'whiff_recover' || ph === 'block_recover') {
+        const rec = easeOutExpo(Math.min(1, pt / 0.35));
+        hipHeight = lerp(40, 43, rec);
+        hipOffsetX = lerp(-8, 0, rec) * f;
+        torsoLean = lerp(-0.18, 0.0, rec) * f;
+        footL = { x: -18 * f, y: 0 };
+        footR = { x: 20 * f, y: 0 };
+        handRTarget = { x: lerp(30, 20, rec) * f, y: lerp(-8, -2, rec) };
+        handLTarget = { x: -15 * f, y: 16 };
+      } else if (ph === 's1_snap') {
+        const p = easeOutExpo(Math.min(1, pt / 0.25));
+        hipHeight = 44;
+        torsoLean = -0.06 * f;
+        footL = { x: -16 * f, y: 0 };
+        footR = { x: 18 * f, y: 0 };
+        handRTarget = { x: lerp(20, 34, p) * f, y: lerp(-4, -34, p) };
+        handLTarget = { x: -14 * f, y: 18 };
+      } else if (ph === 's1_pull') {
+        const pullPulse = Math.sin(worldTime * 11) * 3.5;
+        hipHeight = 42;
+        torsoLean = 0.08 * f;
+        footL = { x: -20 * f, y: 0 };
+        footR = { x: 22 * f, y: 0 };
+        handRTarget = { x: (40 - pullPulse) * f, y: -12 };
+        handLTarget = { x: -16 * f, y: 14 };
+      } else if (ph === 's1_charge') {
+        const coil = easeInOutCubic(Math.min(1, pt / 0.42));
+        const vibe = Math.sin(worldTime * 22) * 1.8;
+        hipHeight = lerp(42, 36, coil);
+        hipOffsetX = lerp(0, -14, coil) * f;
+        torsoLean = lerp(0.08, -0.28, coil) * f;
+        footL = { x: -24 * f, y: 0 };
+        footR = { x: 22 * f, y: 0 };
+        handRTarget = { x: (lerp(36, -28, coil) + vibe) * f, y: -4 };
+        handLTarget = { x: 24 * f, y: -8 };
+      } else if (ph === 's1_punch') {
+        const snap = easeOutExpo(Math.min(1, pt / 0.14));
+        hipHeight = lerp(36, 39, snap);
+        hipOffsetX = lerp(-14, 26, snap) * f;
+        torsoLean = lerp(-0.28, 0.44, snap) * f;
+        footL = { x: -26 * f, y: 0 };
+        footR = { x: 30 * f, y: 0 };
+        handRTarget = { x: lerp(-28, 54, snap) * f, y: -8 };
+        handLTarget = { x: -22 * f, y: 10 };
+      } else if (ph === 's1_recover' || ph === 's2_recover' || ph === 'u1_recover' || ph === 'u2_recover' || ph === 'u12_recover') {
+        const rec = easeInOutCubic(Math.min(1, pt / 0.35));
+        hipHeight = lerp(39, 43, rec);
+        hipOffsetX = lerp(18, 0, rec) * f;
+        torsoLean = lerp(0.32, -0.02, rec) * f;
+        footL = { x: lerp(-24, -16, rec) * f, y: 0 };
+        footR = { x: lerp(26, 18, rec) * f, y: 0 };
+        handRTarget = { x: lerp(48, 22, rec) * f, y: lerp(-8, -4, rec) };
+        handLTarget = { x: lerp(-20, -14, rec) * f, y: lerp(10, 18, rec) };
+      } else if (ph === 's2_aim') {
+        const aim = easeOutExpo(Math.min(1, pt / 0.25));
+        hipHeight = 41;
+        torsoLean = lerp(0, 0.12, aim) * f;
+        footL = { x: -20 * f, y: 0 };
+        footR = { x: 22 * f, y: 0 };
+        handRTarget = { x: lerp(20, 46, aim) * f, y: -8 };
+        handLTarget = { x: -16 * f, y: 14 };
+      } else if (ph === 's2_dash') {
+        hipHeight = 35;
+        hipOffsetX = 16 * f;
+        torsoLean = 0.56 * f;
+        footL = { x: -30 * f, y: -6 };
+        footR = { x: 24 * f, y: 0 };
+        handRTarget = { x: 48 * f, y: -2 };
+        handLTarget = { x: -26 * f, y: 10 };
+      } else if (ph === 's2_hold') {
+        const pulse = Math.sin(worldTime * 18) * 2;
+        hipHeight = 38;
+        hipOffsetX = 12 * f;
+        torsoLean = 0.34 * f;
+        footL = { x: -24 * f, y: 0 };
+        footR = { x: 24 * f, y: 0 };
+        handRTarget = { x: (48 + pulse) * f, y: -4 };
+        handLTarget = { x: -20 * f, y: 12 };
+      } else if (ph === 's2_detonate') {
+        const boom = easeOutExpo(Math.min(1, pt / 0.15));
+        hipHeight = 39;
+        hipOffsetX = lerp(12, 22, boom) * f;
+        torsoLean = lerp(0.34, 0.44, boom) * f;
+        footL = { x: -26 * f, y: 0 };
+        footR = { x: 28 * f, y: 0 };
+        handRTarget = { x: lerp(48, 54, boom) * f, y: -6 };
+        handLTarget = { x: -24 * f, y: 10 };
+      } else if (ph === 'u1_probe') {
+        const ext = easeOutExpo(Math.min(1, pt / 0.25));
+        hipHeight = 42;
+        torsoLean = lerp(0, 0.24, ext) * f;
+        footL = { x: -20 * f, y: 0 };
+        footR = { x: 24 * f, y: 0 };
+        handRTarget = { x: lerp(18, 48, ext) * f, y: -12 };
+        handLTarget = { x: -16 * f, y: 14 };
+      } else if (ph === 'u1_bh_form') {
+        const p = easeOutExpo(Math.min(1, pt / 0.35));
+        hipHeight = 44;
+        torsoLean = -0.1 * f;
+        footL = { x: -16 * f, y: 0 };
+        footR = { x: 18 * f, y: 0 };
+        handRTarget = { x: lerp(24, 18, p) * f, y: lerp(-12, -46, p) };
+        handLTarget = { x: -14 * f, y: 16 };
+      } else if (ph === 'u1_lift_accrete' || ph === 'u12_pull_sphere' || ph === 'u12_fusion') {
+        const sway = Math.sin(worldTime * 4) * 3;
+        hipHeight = 44;
+        torsoLean = -0.08 * f;
+        footL = { x: -18 * f, y: 0 };
+        footR = { x: 20 * f, y: 0 };
+        handRTarget = { x: 28 * f, y: -38 + sway };
+        handLTarget = { x: -22 * f, y: -32 - sway };
+      } else if (ph === 'u1_reentry') {
+        const drop = easeOutExpo(Math.min(1, pt / 0.35));
+        hipHeight = lerp(44, 38, drop);
+        torsoLean = lerp(-0.08, 0.26, drop) * f;
+        footL = { x: -20 * f, y: 0 };
+        footR = { x: 24 * f, y: 0 };
+        handRTarget = { x: lerp(26, 36, drop) * f, y: lerp(-36, 14, drop) };
+        handLTarget = { x: -18 * f, y: 12 };
+      } else if (ph === 'u1_detonate') {
+        hipHeight = 43;
+        torsoLean = -0.04 * f;
+        footL = { x: -16 * f, y: 0 };
+        footR = { x: 18 * f, y: 0 };
+        handRTarget = { x: 22 * f, y: -4 };
+        handLTarget = { x: -14 * f, y: 18 };
+      } else if (ph === 'u2_probe' || ph === 'u2_pull_half') {
+        const pullPulse = Math.sin(worldTime * 11) * 3;
+        hipHeight = 42;
+        torsoLean = 0.06 * f;
+        footL = { x: -20 * f, y: 0 };
+        footR = { x: 22 * f, y: 0 };
+        handRTarget = { x: (42 - pullPulse) * f, y: -12 };
+        handLTarget = { x: -16 * f, y: 14 };
+      } else if (ph === 'u2_snap_charge') {
+        const p = easeOutExpo(Math.min(1, pt / 0.3));
+        hipHeight = 44;
+        torsoLean = -0.08 * f;
+        footL = { x: -18 * f, y: 0 };
+        footR = { x: 20 * f, y: 0 };
+        handRTarget = { x: lerp(42, 26, p) * f, y: lerp(-12, -36, p) };
+        handLTarget = { x: -16 * f, y: 14 };
+      } else if (ph === 'u2_dash') {
+        const rush = easeOutExpo(Math.min(1, pt / 0.2));
+        hipHeight = lerp(42, 36, rush);
+        hipOffsetX = lerp(0, 22, rush) * f;
+        torsoLean = lerp(0.1, 0.48, rush) * f;
+        footL = { x: -28 * f, y: 0 };
+        footR = { x: 28 * f, y: 0 };
+        handRTarget = { x: 52 * f, y: -16 };
+        handLTarget = { x: -24 * f, y: 10 };
+      } else if (ph === 'u2_shatter' || ph === 'u2_detonate') {
+        hipHeight = 38;
+        hipOffsetX = 20 * f;
+        torsoLean = 0.38 * f;
+        footL = { x: -26 * f, y: 0 };
+        footR = { x: 28 * f, y: 0 };
+        handRTarget = { x: 50 * f, y: -14 };
+        handLTarget = { x: -22 * f, y: 12 };
+      } else if (ph === 'u12_countdown') {
+        hipHeight = 42;
+        torsoLean = 0.08 * f;
+        footL = { x: -20 * f, y: 0 };
+        footR = { x: 22 * f, y: 0 };
+        handRTarget = { x: 24 * f, y: -18 };
+        handLTarget = { x: 16 * f, y: -16 };
+      } else if (ph === 'u12_shatter' || ph === 'u12_crush') {
+        hipHeight = 45;
+        torsoLean = -0.12 * f;
+        footL = { x: -20 * f, y: 0 };
+        footR = { x: 22 * f, y: 0 };
+        handRTarget = { x: 38 * f, y: -26 };
+        handLTarget = { x: -34 * f, y: -26 };
+      } else if (ph === 'u12_hawking') {
+        hipHeight = 43;
+        torsoLean = -0.04 * f;
+        footL = { x: -16 * f, y: 0 };
+        footR = { x: 18 * f, y: 0 };
+        handRTarget = { x: 26 * f, y: -32 };
+        handLTarget = { x: -14 * f, y: 18 };
       } else {
-        if (t < 1.2) {
-          const p = easeOutExpo(Math.min(1, t / 0.4));
-          hipHeight = 44;
-          torsoLean = -0.06 * f;
-          footL = { x: -16 * f, y: 0 };
-          footR = { x: 18 * f, y: 0 };
-          handRTarget = { x: lerp(20, 32, p) * f, y: lerp(-4, -34, p) };
-          handLTarget = { x: -14 * f, y: 18 };
-        } else if (t < 3.6) {
-          const pullPulse = Math.sin(worldTime * 8) * 3;
-          hipHeight = 42;
-          torsoLean = 0.08 * f;
-          footL = { x: -20 * f, y: 0 };
-          footR = { x: 22 * f, y: 0 };
-          handRTarget = { x: (38 - pullPulse) * f, y: -12 };
-          handLTarget = { x: -16 * f, y: 14 };
-        } else if (t < 5.8) {
-          const coil = easeInOutCubic(Math.min(1, (t - 3.6) / 0.65));
-          hipHeight = lerp(42, 36, coil);
-          hipOffsetX = lerp(0, -14, coil) * f;
-          torsoLean = lerp(0.08, -0.28, coil) * f;
-          footL = { x: -24 * f, y: 0 };
-          footR = { x: 22 * f, y: 0 };
-          handRTarget = { x: lerp(36, -28, coil) * f, y: -4 };
-          handLTarget = { x: 24 * f, y: -8 };
-        } else if (t < 6.5) {
-          const snap = easeOutExpo(Math.min(1, (t - 5.8) / 0.16));
-          hipHeight = lerp(36, 39, snap);
-          hipOffsetX = lerp(-14, 26, snap) * f;
-          torsoLean = lerp(-0.28, 0.44, snap) * f;
-          footL = { x: -26 * f, y: 0 };
-          footR = { x: 30 * f, y: 0 };
-          handRTarget = { x: lerp(-28, 54, snap) * f, y: -8 };
-          handLTarget = { x: -22 * f, y: 10 };
-        } else {
-          const rec = easeInOutCubic(Math.min(1, (t - 6.5) / 1.1));
-          hipHeight = lerp(39, 43, rec);
-          hipOffsetX = lerp(26, 0, rec) * f;
-          torsoLean = lerp(0.44, -0.04, rec) * f;
-          footL = { x: lerp(-26, -16, rec) * f, y: 0 };
-          footR = { x: lerp(30, 18, rec) * f, y: 0 };
-          handRTarget = { x: lerp(54, 22, rec) * f, y: lerp(-8, -4, rec) };
-          handLTarget = { x: lerp(-22, -14, rec) * f, y: lerp(10, 18, rec) };
-        }
-      }
-    } else if (fighter.action === 'skill2') {
-      if (tag === 'ult_chain_12') {
-        if (t < 15.0) {
-          const sway = Math.sin(worldTime * 3) * 3;
-          hipHeight = 44;
-          torsoLean = -0.08 * f;
-          footL = { x: -18 * f, y: 0 };
-          footR = { x: 20 * f, y: 0 };
-          handRTarget = { x: 28 * f, y: -38 + sway };
-          handLTarget = { x: -22 * f, y: -34 - sway };
-        } else if (t < 17.0) {
-          hipHeight = 42;
-          torsoLean = 0.08 * f;
-          footL = { x: -20 * f, y: 0 };
-          footR = { x: 22 * f, y: 0 };
-          handRTarget = { x: 24 * f, y: -18 };
-          handLTarget = { x: 16 * f, y: -16 };
-        } else if (t < 26.8) {
-          hipHeight = 45;
-          torsoLean = -0.12 * f;
-          footL = { x: -20 * f, y: 0 };
-          footR = { x: 22 * f, y: 0 };
-          handRTarget = { x: 38 * f, y: -26 };
-          handLTarget = { x: -34 * f, y: -26 };
-        } else {
-          hipHeight = 43;
-          torsoLean = -0.04 * f;
-          footL = { x: -16 * f, y: 0 };
-          footR = { x: 18 * f, y: 0 };
-          handRTarget = { x: 26 * f, y: -32 };
-          handLTarget = { x: -14 * f, y: 18 };
-        }
-      } else if (tag === 'ult_s2') {
-        if (!hitActive || t < 4.2) {
-          hipHeight = 42;
-          torsoLean = 0.06 * f;
-          footL = { x: -20 * f, y: 0 };
-          footR = { x: 22 * f, y: 0 };
-          handRTarget = { x: 42 * f, y: -12 };
-          handLTarget = { x: -16 * f, y: 14 };
-        } else if (t < 6.5) {
-          const p = easeOutExpo(Math.min(1, (t - 4.2) / 0.4));
-          hipHeight = 44;
-          torsoLean = -0.08 * f;
-          footL = { x: -18 * f, y: 0 };
-          footR = { x: 20 * f, y: 0 };
-          handRTarget = { x: lerp(42, 26, p) * f, y: lerp(-12, -36, p) };
-          handLTarget = { x: -16 * f, y: 14 };
-        } else if (t < 8.6) {
-          const rush = easeOutExpo(Math.min(1, (t - 6.5) / 0.35));
-          hipHeight = lerp(42, 36, rush);
-          hipOffsetX = lerp(0, 22, rush) * f;
-          torsoLean = lerp(0.1, 0.48, rush) * f;
-          footL = { x: -28 * f, y: 0 };
-          footR = { x: 28 * f, y: 0 };
-          handRTarget = { x: 52 * f, y: -16 };
-          handLTarget = { x: -24 * f, y: 10 };
-        } else if (t < 11.8) {
-          hipHeight = 38;
-          hipOffsetX = 20 * f;
-          torsoLean = 0.38 * f;
-          footL = { x: -26 * f, y: 0 };
-          footR = { x: 28 * f, y: 0 };
-          handRTarget = { x: 50 * f, y: -14 };
-          handLTarget = { x: -22 * f, y: 12 };
-        } else {
-          const rec = easeInOutCubic(Math.min(1, (t - 11.8) / 1.2));
-          hipHeight = lerp(38, 43, rec);
-          hipOffsetX = lerp(20, 0, rec) * f;
-          torsoLean = lerp(0.38, -0.04, rec) * f;
-          footL = { x: lerp(-26, -16, rec) * f, y: 0 };
-          footR = { x: lerp(28, 18, rec) * f, y: 0 };
-          handRTarget = { x: lerp(50, 22, rec) * f, y: lerp(-14, -4, rec) };
-          handLTarget = { x: -14 * f, y: 18 };
-        }
-      } else {
-        if (!hitActive && t < 1.3) {
-          hipHeight = 42;
-          torsoLean = 0.1 * f;
-          footL = { x: -20 * f, y: 0 };
-          footR = { x: 22 * f, y: 0 };
-          handRTarget = { x: 46 * f, y: -8 };
-          handLTarget = { x: -16 * f, y: 14 };
-        } else if (!hitActive && t < 2.1) {
-          hipHeight = 35;
-          hipOffsetX = 16 * f;
-          torsoLean = 0.56 * f;
-          footL = { x: -30 * f, y: -6 };
-          footR = { x: 24 * f, y: 0 };
-          handRTarget = { x: 48 * f, y: -2 };
-          handLTarget = { x: -26 * f, y: 10 };
-        } else if (hitActive && t < 5.8) {
-          hipHeight = 38;
-          hipOffsetX = 12 * f;
-          torsoLean = 0.34 * f;
-          footL = { x: -24 * f, y: 0 };
-          footR = { x: 24 * f, y: 0 };
-          handRTarget = { x: 48 * f, y: -4 };
-          handLTarget = { x: -20 * f, y: 12 };
-        } else if (hitActive && t < 6.6) {
-          hipHeight = 39;
-          hipOffsetX = 20 * f;
-          torsoLean = 0.42 * f;
-          footL = { x: -26 * f, y: 0 };
-          footR = { x: 28 * f, y: 0 };
-          handRTarget = { x: 54 * f, y: -6 };
-          handLTarget = { x: -24 * f, y: 10 };
-        } else {
-          hipHeight = 43;
-          torsoLean = 0.04 * f;
-          footL = { x: -18 * f, y: 0 };
-          footR = { x: 20 * f, y: 0 };
-          handRTarget = { x: 24 * f, y: -4 };
-          handLTarget = { x: -14 * f, y: 16 };
-        }
+        hipHeight = 43;
+        torsoLean = 0.04 * f;
+        footL = { x: -18 * f, y: 0 };
+        footR = { x: 20 * f, y: 0 };
+        handRTarget = { x: 24 * f, y: -4 };
+        handLTarget = { x: -14 * f, y: 16 };
       }
     }
   } else if (isHorse) {
