@@ -1,4 +1,15 @@
 import { SmartBotBrain } from './botAi';
+import {
+  PhysicistSceneState,
+  PHYSICIST_TUNING,
+  createPhysicistSceneState,
+  cleanupPhysicistState,
+  spawnPhysicistFormula,
+  spawnPhysicistDebris,
+  physicistCanTriggerFlash,
+  isPhysicistActionLocked,
+  canPhysicistBranchUlt12,
+} from './physicist';
 import { decodeInputBits, type GuestStateSync, type NetFighterSnapshot, type PvpSlot, type PvpStateSnapshot , type HitClaimPacket, type PeerSyncPacket, type VitalsSyncPacket } from './netPvp';
 import {
   blendSkeletonPoses,
@@ -316,6 +327,7 @@ export class DojoSimulation {
   public americanBombPlumes: AmericanBombPlumeVfx[] = [];
   public americanNukes: AmericanNukeVfx[] = [];
   public americanFireworks: AmericanFireworkVfx[] = [];
+  public physicistScene: PhysicistSceneState = createPhysicistSceneState();
   // Phase 11: Super Strength X-Ray Overlays, Spatial Air-Tears & Synchronized Cinematic Grapple States
   public strengthXRay: StrengthXRayOverlayState = {
     active: false,
@@ -1682,6 +1694,9 @@ export class DojoSimulation {
     d.kamikazeChargeActive = false;
     d.kamikazeOwnerSlot = null;
     d.kamikazeCrashDone = false;
+    if (this.physicistScene.activeSkill !== 'none' && this.physicistScene.ownerSlot === 'opponent') {
+      this.cleanupPhysicistAll();
+    }
     if (this.realManZFeed.active && this.realManZFeed.owner === 'opponent') {
       this.realManZFeed.active = false;
       this.realManZFeed.fullscreenActive = false;
@@ -1743,6 +1758,14 @@ export class DojoSimulation {
         d.realManChainTimer = 0.65;
         this.spawnRealManGlassesDisc(d, this.player, 'throw');
       }
+    }
+
+    if (d.fighterId === 'physicist' && option.chainMode === 'ult_12') {
+      d.awakeningTimer = Math.max(d.awakeningTimer, COMBAT_TUNING.AWAKENING_DURATION);
+      d.energy = d.maxEnergy;
+      this.startPhysicistUltChain12(d, p);
+      this.dummyForcedActive = true;
+      return;
     }
 
     if (d.fighterId === 'horse') {
@@ -2269,6 +2292,7 @@ export class DojoSimulation {
     this.botComboDamage = 0;
     this.botComboTimer = 0;
 
+    this.cleanupPhysicistAll();
     this.winner = null;
     this.koSlowMoTimer = 0;
     this.playerMaxCombo = 0;
@@ -2894,7 +2918,9 @@ export class DojoSimulation {
                   ? COMBAT_TUNING.REALMAN_AWAKENING_ACT1_END
                   : actor.fighterId === 'horse'
                     ? COMBAT_TUNING.HORSE_AWAKENING_ACT1_END
-                    : COMBAT_TUNING.AWAKENING_ACT1_END;
+                    : actor.fighterId === 'physicist'
+                      ? 4.5
+                      : COMBAT_TUNING.AWAKENING_ACT1_END;
       const act2End =
         actor.fighterId === 'tdl'
           ? COMBAT_TUNING.TDL_AWAKENING_ACT2_END
@@ -2908,11 +2934,17 @@ export class DojoSimulation {
                   ? COMBAT_TUNING.REALMAN_AWAKENING_ACT2_END
                   : actor.fighterId === 'horse'
                     ? COMBAT_TUNING.HORSE_AWAKENING_ACT2_END
-                    : COMBAT_TUNING.AWAKENING_ACT2_END;
+                    : actor.fighterId === 'physicist'
+                      ? 10.5
+                      : COMBAT_TUNING.AWAKENING_ACT2_END;
       const stage: 1 | 2 | 3 = elapsed < act1End ? 1 : elapsed < act2End ? 2 : 3;
       this.awakeningCutsceneStage = stage;
 
       this.worldTime += dt * 0.55;
+      if (actor.fighterId === 'physicist') {
+        const opp = actor.slot === 'player' ? this.dummy : this.player;
+        this.updatePhysicistAwakeningCutscene(actor, opp, dt, elapsed);
+      }
       const prof = getFighterProfile(actor.fighterId);
       actor.actionTime = elapsed;
       this.ultCenterX = actor.x;
@@ -3852,6 +3884,8 @@ export class DojoSimulation {
         if (actor.fighterId === 'strength') {
           this.strengthXRay.active = false;
           actor.strengthAdrenalineLevel = 1;
+        } else if (actor.fighterId === 'physicist') {
+          cleanupPhysicistState(this.physicistScene, this.player, this.dummy);
         } else if (actor.fighterId === 'realman') {
           actor.realManSunglassesOff = false;
           this.realManCameraFlash.active = false;
@@ -5148,6 +5182,8 @@ export class DojoSimulation {
       if (this.slowMoTimer <= 0) {
         this.timeScale = 1;
       }
+    } else if (this.physicistScene.activeSkill !== 'none' && this.physicistScene.timeScaleOverride < 0.99) {
+      this.timeScale = this.physicistScene.timeScaleOverride;
     } else if (this.realManZFeed.active && this.realManZFeed.slowMoActive) {
       this.timeScale = 0.25;
     } else {
@@ -5242,6 +5278,9 @@ export class DojoSimulation {
             skill1JustPressed: playerInput.skill1JustPressed || this.playerSkill1BufferTimer > 0,
             skill2JustPressed: playerInput.skill2JustPressed || this.playerSkill2BufferTimer > 0,
           };
+    if (this.physicistScene.activeSkill !== 'none' && this.awakeningCutsceneTimer <= 0 && this.koSlowMoTimer <= 0) {
+      this.updatePhysicistScene(dt);
+    }
     this.updateCombatant(this.player, this.dummy, simDt, effectivePlayerInput);
 
     // If Player just triggered Awakening Cutscene, freeze Bot/Dummy immediately on this frame!
@@ -5663,7 +5702,13 @@ export class DojoSimulation {
           f.horsePhase === 'turbo_leap' ||
           f.horsePhase === 'turbo_ride' ||
           f.horsePhase === 'turbo_dismount'));
-    if (f.awakeningTimer > 0 && this.awakeningCutsceneTimer <= 0 && !lockoutPausedForThisFighter) {
+    const physicistUltPaused =
+      this.physicistScene.activeSkill !== 'none' &&
+      this.physicistScene.ownerSlot === f.slot &&
+      (this.physicistScene.activeSkill === 'ult_s1' ||
+        this.physicistScene.activeSkill === 'ult_s2' ||
+        this.physicistScene.activeSkill === 'ult_chain_12');
+    if (f.awakeningTimer > 0 && this.awakeningCutsceneTimer <= 0 && !lockoutPausedForThisFighter && !physicistUltPaused) {
       f.awakeningTimer = Math.max(0, f.awakeningTimer - simDt);
       f.energy = (f.awakeningTimer / COMBAT_TUNING.AWAKENING_DURATION) * f.maxEnergy;
       if (f.awakeningTimer <= 0) {
@@ -6077,6 +6122,33 @@ export class DojoSimulation {
 
     // 1. Awakening Cutscene / Ultimate priority
     if (f.action === 'awaken') return;
+
+    // 1.25 THE PHYSICIST Strict Action Lockout & Cutscene Victim Lock (ZERO overlapping skill bugs)
+    if (isPhysicistActionLocked(this.physicistScene, f)) {
+      if (input.skill2JustPressed && canPhysicistBranchUlt12(this.physicistScene, f)) {
+        this.startPhysicistUltChain12(f, opp);
+        return;
+      }
+      f.attackBufferTimer = 0;
+      f.dashBufferTimer = 0;
+      f.jumpBufferTimer = 0;
+      return;
+    }
+    if (
+      this.physicistScene.activeSkill !== 'none' &&
+      this.physicistScene.hitLanded &&
+      !this.physicistScene.whiffed &&
+      this.physicistScene.activeSkill !== 'base_s1' &&
+      this.physicistScene.ownerSlot !== null &&
+      this.physicistScene.ownerSlot !== f.slot
+    ) {
+      f.attackBufferTimer = 0;
+      f.dashBufferTimer = 0;
+      f.jumpBufferTimer = 0;
+      f.action = 'hurt';
+      f.actionTime += dt;
+      return;
+    }
     if (f.action === 'ultimate') {
       this.updateUltimate(f, opp, dt);
       return;
@@ -6465,6 +6537,7 @@ export class DojoSimulation {
               f.fighterId !== 'american' &&
               f.fighterId !== 'realman' &&
               f.fighterId !== 'horse' &&
+              f.fighterId !== 'physicist' &&
               !(f.fighterId === 'strength' && f.awakeningTimer > 0)) ||
             (finishedAction === 'attack1' && f.horseDevolutionTimer > 0);
           const speedDiv =
@@ -6476,6 +6549,8 @@ export class DojoSimulation {
                   ? 1.22
                   : (f.fighterId === 'realman' || f.fighterId === 'horse') && f.awakeningTimer > 0
                     ? 1.2
+                    : f.fighterId === 'physicist' && f.awakeningTimer > 0
+                      ? 1.15
                     : 1;
           if (isFinisher) {
             f.recoveryTimer = COMBAT_TUNING.M1_FINISHER_RECOVERY / speedDiv;
@@ -6885,6 +6960,28 @@ export class DojoSimulation {
       return;
     }
 
+    if (f.fighterId === 'physicist') {
+      const isAwk = f.awakeningTimer > 0;
+      const nextStep: 1 | 2 | 3 | 4 =
+        f.comboWindowTimer > 0 && f.comboStep === 1
+          ? 2
+          : f.comboWindowTimer > 0 && f.comboStep === 2
+            ? 3
+            : f.comboWindowTimer > 0 && f.comboStep === 3
+              ? 4
+              : 1;
+      f.comboStep = nextStep;
+      const baseDurs = [0.24, 0.26, 0.28, 0.36];
+      const dur = baseDurs[nextStep - 1] / (isAwk ? 1.15 : 1);
+      f.comboWindowTimer = COMBAT_TUNING.COMBO_WINDOW + dur;
+      f.action = nextStep === 1 ? 'attack1' : nextStep === 2 ? 'attack2' : nextStep === 3 ? 'attack3' : 'attack4';
+      f.actionTime = 0;
+      f.actionDuration = dur;
+      f.vx *= 0.35;
+      this.soundQueue.push({ type: nextStep === 4 ? 'space_warp' : 'swing_light' });
+      return;
+    }
+
     if (f.fighterId === 'horse') {
       const isAwk = f.awakeningTimer > 0;
       const nextStep: 1 | 2 | 3 | 4 =
@@ -7198,6 +7295,11 @@ export class DojoSimulation {
     f.attackSeqId = ++this.globalAttackSeq;
     f.strikeLungeApplied = false;
     const isAwakened = f.awakeningTimer > 0;
+
+    if (f.fighterId === 'physicist') {
+      this.startPhysicistSkill1(f, opp, isAwakened);
+      return;
+    }
 
     if (f.fighterId === 'horse') {
       f.action = 'skill1';
@@ -7691,6 +7793,11 @@ export class DojoSimulation {
     f.attackSeqId = ++this.globalAttackSeq;
     f.strikeLungeApplied = false;
     const isAwakened = f.awakeningTimer > 0;
+
+    if (f.fighterId === 'physicist') {
+      this.startPhysicistSkill2(f, opp, isAwakened);
+      return;
+    }
 
     if (f.fighterId === 'horse') {
       const prevPhase = f.horsePhase;
@@ -8332,7 +8439,9 @@ export class DojoSimulation {
                 ? COMBAT_TUNING.REALMAN_AWAKENING_CUTSCENE_DURATION
                 : f.fighterId === 'horse'
                   ? COMBAT_TUNING.HORSE_AWAKENING_CUTSCENE_DURATION
-                  : COMBAT_TUNING.AWAKENING_CUTSCENE_DURATION;
+                  : f.fighterId === 'physicist'
+                    ? COMBAT_TUNING.PHYSICIST_AWAKENING_CUTSCENE_DURATION
+                    : COMBAT_TUNING.AWAKENING_CUTSCENE_DURATION;
     f.awakeningTimer = COMBAT_TUNING.AWAKENING_DURATION;
     f.energy = f.maxEnergy;
     f.skill1Cooldown = 0;
@@ -8373,6 +8482,9 @@ export class DojoSimulation {
     f.horsePhase = 'none';
     f.horseTimer = 0;
     f.horseChainWindow = 'none';
+    if (f.fighterId === 'physicist') {
+      this.initPhysicistAwakeningScene(f, opp);
+    }
     f.horseChainTimer = 0;
     f.horseBottleVisible = false;
     f.horseWhipVisible = false;
@@ -8540,6 +8652,39 @@ export class DojoSimulation {
           f.vx = f.facing * 420;
           this.soundQueue.push({ type: 'hoof_slam' });
           this.spawnShockwave(f.x + f.facing * 36, f.y - 44, 72, '#f59e0b', 3.4, 0.2, 0.7, false);
+        } else if (f.fighterId === 'physicist') {
+          const stepIdx =
+            f.action === 'attack1' ? 0 : f.action === 'attack2' ? 1 : f.action === 'attack3' ? 2 : 3;
+          const isFinisher = stepIdx === 3;
+          const formulas = ['F = ma', 'p = mv', 'Δx / Δt', 'E = mc²'];
+          f.vx = f.facing * (isFinisher ? 220 : 150);
+          this.spawnSlashArc(
+            f.x + f.facing * 24,
+            f.y - 54,
+            f.facing,
+            isFinisher ? 128 : 96,
+            stepIdx === 2 ? 0.95 : -0.85,
+            stepIdx === 2 ? -0.95 : 0.72,
+            isFinisher ? 22 : 14,
+            '#cbd5e1',
+            '#ffffff',
+            isFinisher ? 0.2 : 0.14,
+            stepIdx === 2 ? -0.25 : 0
+          );
+          spawnPhysicistFormula(
+            this.physicistScene,
+            formulas[stepIdx],
+            f.x + f.facing * 56,
+            f.y - 68 - stepIdx * 6,
+            f.facing * 45,
+            -22,
+            0.48,
+            isFinisher ? 1.15 : 0.92
+          );
+          if (isFinisher) {
+            this.spawnShockwave(f.x + f.facing * 58, f.y - 56, 124, '#e2e8f0', 4.4, 0.22, 0.85, false);
+          }
+          this.spawnSparkBurst(f.x + f.facing * 44, f.y - 54, isFinisher ? 10 : 5, '#e2e8f0', isFinisher ? 340 : 210, f.facing === 1 ? 0 : Math.PI, 0.85);
         } else if (f.fighterId === 'horse') {
           const stepIdx =
             f.action === 'attack1' ? 0 : f.action === 'attack2' ? 1 : f.action === 'attack3' ? 2 : 3;
@@ -9077,6 +9222,36 @@ export class DojoSimulation {
               slashAngle: 0,
               accentColor: '#f59e0b',
               hitSound: 'hoof_slam',
+            });
+          }
+          return;
+        } else if (f.fighterId === 'physicist') {
+          const stepIdx =
+            f.action === 'attack1' ? 0 : f.action === 'attack2' ? 1 : f.action === 'attack3' ? 2 : 3;
+          const isFinisher = stepIdx === 3;
+          const reach = isFinisher ? 116 : 98;
+          if (this.isTargetInMeleeRange(f, opp, reach, 92)) {
+            f.hitApplied = true;
+            const baseDmg = [6, 7, 8, 12][stepIdx];
+            const dmg = isAwakened ? baseDmg + 2 : baseDmg;
+            const pushVx = [145, 160, 175, 440][stepIdx];
+            if (isFinisher) {
+              this.spawnShockwave(opp.x, opp.y - 54, 145, '#f8fafc', 4.8, 0.24, 0.9, false);
+            }
+            this.applyHit(f, opp, {
+              damage: dmg,
+              knockbackX: f.facing * pushVx,
+              knockbackY: isFinisher ? -260 : 0,
+              energyGain: isFinisher ? COMBAT_TUNING.ENERGY_M1_FINISHER : COMBAT_TUNING.ENERGY_M1_HIT,
+              hitstop: isFinisher ? 0.065 : 0.042,
+              isHeavy: isFinisher,
+              isFinisher,
+              piercesBlock: false,
+              impactX: opp.x,
+              impactY: opp.y - 54,
+              slashAngle: stepIdx === 2 ? -0.45 : 0,
+              accentColor: '#e2e8f0',
+              hitSound: isFinisher ? 'space_warp' : 'punch_light',
             });
           }
           return;
@@ -15656,8 +15831,11 @@ export class DojoSimulation {
     const comboZoomBoost = Math.min(0.18, maxCombo * 0.032);
     const slowMoZoomBoost = this.koSlowMoTimer > 0 ? 0.24 : this.slowMoTimer > 0 ? 0.14 : 0;
 
+    const inPhysicistCam = this.physicistScene.activeSkill !== 'none' && this.physicistScene.cameraOverride !== null;
     let targetZoom = 1.04;
-    if (inCutscene) {
+    if (inPhysicistCam && this.physicistScene.cameraOverride) {
+      targetZoom = this.physicistScene.cameraOverride.zoom;
+    } else if (inCutscene) {
       targetZoom = this.cutsceneCamZoom;
     } else if (inLockoutGrab) {
       targetZoom = 1.44;
@@ -15691,11 +15869,14 @@ export class DojoSimulation {
       const t = (separation - 240) / (780 - 240);
       targetZoom = 1.14 - t * 0.32 + comboZoomBoost * (1 - t * 0.5) + slowMoZoomBoost;
     }
-    targetZoom = clamp(targetZoom, 0.8, inCutscene ? 1.95 : inStrengthApex ? 1.74 : inRealManSniperSlowMo || inLockoutGrab || inStrengthKnee ? 1.58 : 1.4);
+    targetZoom = clamp(targetZoom, inPhysicistCam ? 0.68 : 0.8, inCutscene || inPhysicistCam ? 1.95 : inStrengthApex ? 1.74 : inRealManSniperSlowMo || inLockoutGrab || inStrengthKnee ? 1.58 : 1.4);
 
     let focusX = midX;
     let focusY = midY;
-    if (inCutscene) {
+    if (inPhysicistCam && this.physicistScene.cameraOverride) {
+      focusX = this.physicistScene.cameraOverride.x;
+      focusY = this.physicistScene.cameraOverride.y;
+    } else if (inCutscene) {
       focusX = this.ultCenterX + this.cutsceneCamOffsetX;
       focusY = this.ultCenterY + this.cutsceneCamOffsetY;
     } else if (inLockoutGrab) {
@@ -15746,6 +15927,7 @@ export class DojoSimulation {
     }
 
     const cinematicCam =
+      inPhysicistCam ||
       inCutscene ||
       inLockoutGrab ||
       inSuplexGrab ||
@@ -17535,6 +17717,824 @@ export class DojoSimulation {
       sd.maxLife = 14.0;
       sd.fadeOutTimer = -1;
       this.enforceDecalBudget();
+    }
+  }
+
+  public cleanupPhysicistAll(): void {
+    cleanupPhysicistState(this.physicistScene, this.player, this.dummy);
+    if (this.koSlowMoTimer <= 0 && this.slowMoTimer <= 0) {
+      this.timeScale = 1;
+    }
+  }
+
+  private initPhysicistAwakeningScene(f: FighterState, _opp: FighterState): void {
+    const s = this.physicistScene;
+    cleanupPhysicistState(s, this.player, this.dummy);
+    s.activeSkill = 'awakening';
+    s.ownerSlot = f.slot;
+    s.castId += 1;
+    s.elapsed = 0;
+    s.duration = PHYSICIST_TUNING.AWAKENING_CUTSCENE_DURATION;
+    s.hitLanded = true;
+    s.timeScaleOverride = 1.0;
+    s.apple.active = true;
+    s.apple.x = clamp(f.x + f.facing * 180, ARENA.LEFT_WALL + 140, ARENA.RIGHT_WALL - 140);
+    s.apple.y = ARENA.FLOOR_Y - 540;
+    s.apple.vy = 0;
+    s.apple.impacted = false;
+    s.apple.warpStrength = 0;
+    s.cameraOverride = { x: s.apple.x, y: s.apple.y, zoom: 1.55 };
+  }
+
+  private updatePhysicistAwakeningCutscene(
+    actor: FighterState,
+    _opp: FighterState,
+    dt: number,
+    elapsed: number
+  ): void {
+    const s = this.physicistScene;
+    if (s.activeSkill !== 'awakening') {
+      this.initPhysicistAwakeningScene(actor, _opp);
+    }
+    s.elapsed = elapsed;
+
+    // 0.0s-4.5s: Falling Silver-White Apple tracked by camera
+    if (elapsed < 4.5) {
+      const p = clamp(elapsed / 4.5, 0, 1);
+      const eased = p * p * 0.85 + p * 0.15;
+      s.apple.active = true;
+      s.apple.y = ARENA.FLOOR_Y - 540 + eased * (540 - 16);
+      s.cameraOverride = { x: s.apple.x, y: Math.min(ARENA.FLOOR_Y - 70, s.apple.y), zoom: 1.55 - p * 0.12 };
+    } else if (elapsed < 10.5) {
+      // 4.5s-10.5s: Floor impact, gravity well warp & erupting formulas
+      s.apple.y = ARENA.FLOOR_Y - 12;
+      if (!s.hitSet.has('apple_impact')) {
+        s.hitSet.add('apple_impact');
+        s.apple.impacted = true;
+        this.soundQueue.push({ type: 'space_warp' });
+        this.spawnShockwave(s.apple.x, ARENA.FLOOR_Y - 6, 260, '#e2e8f0', 5.2, 0.35, 0.35, false);
+        this.addShake(0.42, 0, 1);
+        spawnPhysicistFormula(s, 'Fg = G·m₁m₂/r²', s.apple.x, ARENA.FLOOR_Y - 48, 0, -34, 4.2, 1.25, 0.25);
+      }
+      const p = clamp((elapsed - 4.5) / 6.0, 0, 1);
+      s.apple.warpStrength = 0.4 + p * 0.95;
+      if (elapsed > 6.0 && !s.hitSet.has('f_einstein')) {
+        s.hitSet.add('f_einstein');
+        this.soundQueue.push({ type: 'gravity_pull' });
+        spawnPhysicistFormula(s, 'Gμν = (8πG/c⁴)Tμν', s.apple.x - 95, ARENA.FLOOR_Y - 120, 18, -28, 3.8, 1.12, 0.35);
+      }
+      if (elapsed > 7.6 && !s.hitSet.has('f_emc2')) {
+        s.hitSet.add('f_emc2');
+        spawnPhysicistFormula(s, 'E = mc²', s.apple.x + 95, ARENA.FLOOR_Y - 145, -16, -26, 3.4, 1.28, 0.35);
+      }
+      if (elapsed > 9.0 && !s.hitSet.has('f_schro')) {
+        s.hitSet.add('f_schro');
+        spawnPhysicistFormula(s, 'iℏ ∂ψ/∂t = Ĥψ', s.apple.x, ARENA.FLOOR_Y - 185, 0, -22, 3.0, 1.12, 0.35);
+      }
+      s.cameraOverride = { x: s.apple.x, y: ARENA.FLOOR_Y - 105, zoom: 1.28 - p * 0.14 };
+    } else if (elapsed < 13.8) {
+      // 10.5s-13.8s: Camera pans smoothly to THE PHYSICIST
+      const p = clamp((elapsed - 10.5) / 3.3, 0, 1);
+      const smooth = p * p * (3 - 2 * p);
+      s.apple.active = false;
+      s.apple.warpStrength = Math.max(0, 1.2 * (1 - p));
+      s.cameraOverride = {
+        x: s.apple.x + (actor.x - s.apple.x) * smooth,
+        y: (ARENA.FLOOR_Y - 105) + ((actor.y - 84) - (ARENA.FLOOR_Y - 105)) * smooth,
+        zoom: 1.14 + smooth * 0.34,
+      };
+    } else {
+      // 13.8s-15.0s: Finger snap + shockwave + subtle chromatic kick
+      s.apple.impacted = false;
+      s.cameraOverride = { x: actor.x, y: actor.y - 84, zoom: 1.48 };
+      if (!s.hitSet.has('awaken_snap')) {
+        s.hitSet.add('awaken_snap');
+        s.chromaticKick = 1.0;
+        this.soundQueue.push({ type: 'physicist_snap' });
+        this.spawnShockwave(actor.x, actor.y - 68, 300, '#ffffff', 6.4, 0.32, 0.9, true);
+        if (physicistCanTriggerFlash(s, this.worldTime)) {
+          this.triggerImpactFlash('bw', 2);
+        }
+        this.addShake(0.55, actor.facing, 0);
+      }
+    }
+
+    for (let i = s.formulas.length - 1; i >= 0; i--) {
+      const m = s.formulas[i];
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.life -= dt;
+      m.alpha = clamp(m.life / Math.max(0.01, m.maxLife), 0, 1);
+      if (m.life <= 0) s.formulas.splice(i, 1);
+    }
+  }
+
+  private startPhysicistSkill1(f: FighterState, opp: FighterState, isAwakened: boolean): void {
+    const s = this.physicistScene;
+    cleanupPhysicistState(s, this.player, this.dummy);
+    s.ownerSlot = f.slot;
+    s.castId += 1;
+    s.elapsed = 0;
+    s.whiffed = false;
+    s.blocked = false;
+    s.hitLanded = false;
+    s.branchWindowOpen = false;
+    s.hitSet.clear();
+    f.action = 'skill1';
+    f.actionTime = 0;
+    f.hitApplied = false;
+    f.vx = 0;
+
+    if (!isAwakened) {
+      s.activeSkill = 'base_s1';
+      s.duration = PHYSICIST_TUNING.BASE_S1_DURATION;
+      f.actionDuration = PHYSICIST_TUNING.BASE_S1_DURATION;
+      f.skill1Cooldown = PHYSICIST_TUNING.BASE_S1_COOLDOWN;
+      this.soundQueue.push({ type: 'physicist_snap' });
+      const midX = (f.x + opp.x) * 0.5;
+      spawnPhysicistFormula(s, 'Fg = G·m₁m₂/r²', midX, f.y - 96, 0, -8, 3.2, 1.08, 0.15);
+      spawnPhysicistFormula(s, '∇·g = -4πGρ', midX, f.y - 62, 0, -5, 3.2, 0.96, 0.15);
+    } else {
+      s.activeSkill = 'ult_s1';
+      s.duration = PHYSICIST_TUNING.ULT_S1_HIT_DURATION;
+      f.actionDuration = PHYSICIST_TUNING.ULT_S1_HIT_DURATION;
+      f.skill1Cooldown = PHYSICIST_TUNING.ULT_S1_COOLDOWN;
+      this.soundQueue.push({ type: 'space_warp' });
+      spawnPhysicistFormula(s, 'rs = 2GM/c²', f.x + f.facing * 86, f.y - 72, f.facing * 35, -14, 1.4, 1.05, 0.25);
+    }
+  }
+
+  private startPhysicistSkill2(f: FighterState, opp: FighterState, isAwakened: boolean): void {
+    const s = this.physicistScene;
+    if (isAwakened && canPhysicistBranchUlt12(s, f)) {
+      this.startPhysicistUltChain12(f, opp);
+      return;
+    }
+    cleanupPhysicistState(s, this.player, this.dummy);
+    s.ownerSlot = f.slot;
+    s.castId += 1;
+    s.elapsed = 0;
+    s.whiffed = false;
+    s.blocked = false;
+    s.hitLanded = false;
+    s.branchWindowOpen = false;
+    s.hitSet.clear();
+    f.action = 'skill2';
+    f.actionTime = 0;
+    f.hitApplied = false;
+    f.vx = 0;
+
+    if (!isAwakened) {
+      s.activeSkill = 'base_s2';
+      s.duration = PHYSICIST_TUNING.BASE_S2_HIT_DURATION;
+      f.actionDuration = PHYSICIST_TUNING.BASE_S2_HIT_DURATION;
+      f.skill2Cooldown = PHYSICIST_TUNING.BASE_S2_COOLDOWN;
+      s.vectorRail.active = true;
+      s.vectorRail.x1 = f.x + f.facing * 26;
+      s.vectorRail.x2 = clamp(f.x + f.facing * 560, ARENA.LEFT_WALL + 24, ARENA.RIGHT_WALL - 24);
+      s.vectorRail.y = ARENA.FLOOR_Y - 46;
+      s.vectorRail.facing = f.facing;
+      s.vectorRail.alpha = 1;
+      this.soundQueue.push({ type: 'space_warp' });
+      spawnPhysicistFormula(s, 'v = Δx/Δt', f.x + f.facing * 120, ARENA.FLOOR_Y - 76, f.facing * 45, 0, 1.5, 0.96, 0.1);
+      spawnPhysicistFormula(s, 'a = dv/dt', f.x + f.facing * 240, ARENA.FLOOR_Y - 52, f.facing * 55, 0, 1.5, 0.92, 0.1);
+    } else {
+      s.activeSkill = 'ult_s2';
+      s.duration = PHYSICIST_TUNING.ULT_S2_HIT_DURATION;
+      f.actionDuration = PHYSICIST_TUNING.ULT_S2_HIT_DURATION;
+      f.skill2Cooldown = PHYSICIST_TUNING.ULT_S2_COOLDOWN;
+      this.soundQueue.push({ type: 'gravity_pull' });
+      spawnPhysicistFormula(s, 'F = -∇U', f.x + f.facing * 92, f.y - 68, f.facing * 24, -8, 1.4, 1.1, 0.2);
+    }
+  }
+
+  private startPhysicistUltChain12(f: FighterState, opp: FighterState): void {
+    const s = this.physicistScene;
+    const prevSphereX = s.sphere.active ? s.sphere.x : opp.x;
+    const prevSphereY = s.sphere.active ? s.sphere.y : ARENA.FLOOR_Y - 260;
+    s.activeSkill = 'ult_chain_12';
+    s.ownerSlot = f.slot;
+    s.castId += 1;
+    s.elapsed = 0;
+    s.duration = PHYSICIST_TUNING.ULT_CHAIN_12_DURATION;
+    s.whiffed = false;
+    s.blocked = false;
+    s.hitLanded = true;
+    s.branchWindowOpen = false;
+    s.hitSet.clear();
+    s.timeScaleOverride = 1.0;
+    s.sphere.active = true;
+    s.sphere.x = clamp(prevSphereX, ARENA.LEFT_WALL + 220, ARENA.RIGHT_WALL - 220);
+    s.sphere.y = Math.min(prevSphereY, ARENA.FLOOR_Y - 260);
+    s.sphere.radius = Math.max(52, s.sphere.radius);
+    s.sphere.burning = false;
+    s.sphere.fractured = false;
+    s.sphere.crackProgress = 0;
+    s.sphere.shellShattered = false;
+    s.blackHole.active = true;
+    s.blackHole.trueMode = false;
+    s.blackHole.collapsing = false;
+    s.blackHole.vanishPop = 0;
+    s.blackHole.x = s.sphere.x;
+    s.blackHole.y = s.sphere.y;
+    s.blackHole.radius = 26;
+    s.blackHole.intensity = 1;
+    f.action = 'skill2';
+    f.actionTime = 0;
+    f.actionDuration = PHYSICIST_TUNING.ULT_CHAIN_12_DURATION;
+    f.skill1Cooldown = PHYSICIST_TUNING.ULT_S1_COOLDOWN;
+    f.skill2Cooldown = PHYSICIST_TUNING.ULT_S2_COOLDOWN;
+    f.vx = 0;
+    f.vy = 0;
+    opp.vx = 0;
+    opp.vy = 0;
+    opp.grounded = false;
+    this.soundQueue.push({ type: 'black_hole_hum' });
+    spawnPhysicistFormula(s, 'E = mc²', s.sphere.x - 110, s.sphere.y - 80, 12, 4, 6.0, 1.25, 0.3);
+    spawnPhysicistFormula(s, 'Gμν = (8πG/c⁴)Tμν', s.sphere.x + 110, s.sphere.y - 80, -12, 4, 6.0, 1.15, 0.3);
+  }
+
+  private updatePhysicistScene(dt: number): void {
+    const s = this.physicistScene;
+    const f = s.ownerSlot === 'player' ? this.player : this.dummy;
+    const opp = s.ownerSlot === 'player' ? this.dummy : this.player;
+    if (!f || !opp || f.hp <= 0) {
+      this.cleanupPhysicistAll();
+      return;
+    }
+
+    s.elapsed += dt;
+    s.chromaticKick = Math.max(0, s.chromaticKick - dt * 2.5);
+    f.actionTime = s.elapsed;
+
+    // Tick pooled formulas and debris cleanly
+    for (let i = s.formulas.length - 1; i >= 0; i--) {
+      const m = s.formulas[i];
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.life -= dt;
+      m.alpha = clamp(m.life / Math.max(0.01, m.maxLife), 0, 1);
+      if (m.life <= 0) s.formulas.splice(i, 1);
+    }
+    for (let i = s.debris.length - 1; i >= 0; i--) {
+      const d = s.debris[i];
+      if (s.blackHole.active) {
+        const dx = s.blackHole.x - d.x;
+        const dy = s.blackHole.y - d.y;
+        const dist = Math.hypot(dx, dy) + 1;
+        const pull = s.blackHole.trueMode ? 1350 : 620;
+        d.vx += (dx / dist) * pull * dt;
+        d.vy += (dy / dist) * pull * dt;
+        d.vx *= 0.96;
+        d.vy *= 0.96;
+        if (dist < s.blackHole.radius * 0.7) {
+          s.debris.splice(i, 1);
+          continue;
+        }
+      }
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.rot += d.vrot * dt;
+    }
+
+    const t = s.elapsed;
+
+    // ─── BASE S1: > GRAVITY SNAP & WARP PUNCH (Exact 8.0s | Blockable) ───
+    if (s.activeSkill === 'base_s1') {
+      f.vx = approach(f.vx, 0, 1800 * dt);
+      if (t >= 1.2 && t < 3.6) {
+        if (!s.hitSet.has('s1_pull_sfx')) {
+          s.hitSet.add('s1_pull_sfx');
+          this.soundQueue.push({ type: 'gravity_pull' });
+        }
+        const targetX = clamp(f.x + f.facing * 72, ARENA.LEFT_WALL + 24, ARENA.RIGHT_WALL - 24);
+        const dx = targetX - opp.x;
+        if (Math.abs(dx) > 12) {
+          const isBlocking = opp.action === 'block';
+          const pullSpeed = isBlocking ? 115 : 390;
+          const dir = Math.sign(dx);
+          opp.vx = approach(opp.vx, dir * pullSpeed, 1800 * dt);
+          opp.x = clamp(opp.x + opp.vx * dt, ARENA.LEFT_WALL + 14, ARENA.RIGHT_WALL - 14);
+        }
+      } else if (t >= 3.6 && t < 5.8) {
+        if (!s.hitSet.has('s1_charge')) {
+          s.hitSet.add('s1_charge');
+          this.soundQueue.push({ type: 'space_warp' });
+          const fx = f.x - f.facing * 24;
+          const fy = f.y - 58;
+          spawnPhysicistFormula(s, 'F = ma', fx - 28, fy - 18, 12, 8, 2.2, 0.95, 0.25);
+          spawnPhysicistFormula(s, 'p = mv', fx + 28, fy - 18, -12, 8, 2.2, 0.92, 0.25);
+          spawnPhysicistFormula(s, 'Δp = F·Δt', fx, fy + 16, 0, -8, 2.2, 0.9, 0.25);
+        }
+      } else if (t >= 5.8 && t < 6.5) {
+        if (!s.hitSet.has('s1_punch')) {
+          s.hitSet.add('s1_punch');
+          f.vx = f.facing * 260;
+          this.soundQueue.push({ type: 'supersonic_boom' });
+          this.spawnShockwave(f.x + f.facing * 52, f.y - 58, 175, '#f8fafc', 5.2, 0.28, 0.9, false);
+          if (this.isTargetInMeleeRange(f, opp, 155, 110)) {
+            const isBlocking = opp.action === 'block';
+            s.hitLanded = !isBlocking;
+            s.blocked = isBlocking;
+            this.applyHit(f, opp, {
+              damage: isBlocking ? 4 : 18,
+              knockbackX: f.facing * (isBlocking ? 230 : 420),
+              knockbackY: isBlocking ? 0 : -175,
+              energyGain: COMBAT_TUNING.ENERGY_SKILL1_HIT,
+              hitstop: isBlocking ? 0.045 : 0.08,
+              isHeavy: !isBlocking,
+              isFinisher: false,
+              piercesBlock: false,
+              impactX: opp.x,
+              impactY: opp.y - 58,
+              slashAngle: 0,
+              accentColor: '#f8fafc',
+              hitSound: 'space_warp',
+            });
+          }
+        }
+      }
+      f.x = clamp(f.x + f.vx * dt, ARENA.LEFT_WALL + 14, ARENA.RIGHT_WALL - 14);
+      if (t >= s.duration) {
+        this.cleanupPhysicistAll();
+        f.action = f.grounded ? 'idle' : 'fall';
+        f.actionTime = 0;
+        f.actionDuration = 0;
+      }
+      return;
+    }
+
+    // ─── BASE S2: > VECTOR OVERDRIVE (Exact 8.0s on hit | Double-Jump Dodgeable & Blockable) ───
+    if (s.activeSkill === 'base_s2') {
+      if (s.whiffed || s.blocked) {
+        s.vectorRail.active = false;
+        f.vx = approach(f.vx, 0, 2200 * dt);
+        f.x = clamp(f.x + f.vx * dt, ARENA.LEFT_WALL + 14, ARENA.RIGHT_WALL - 14);
+        if (t >= s.duration) {
+          this.cleanupPhysicistAll();
+          f.action = f.grounded ? 'idle' : 'fall';
+          f.actionTime = 0;
+          f.actionDuration = 0;
+        }
+        return;
+      }
+
+      if (!s.hitLanded) {
+        if (t >= 1.3 && t < 2.1) {
+          if (!s.hitSet.has('s2_dash_sfx')) {
+            s.hitSet.add('s2_dash_sfx');
+            this.soundQueue.push({ type: 'supersonic_boom' });
+            this.spawnShockwave(f.x, f.y - 54, 140, '#e2e8f0', 4.4, 0.22, 0.75, false);
+          }
+          const dashSpeed = 940;
+          f.vx = f.facing * dashSpeed;
+          const prevX = f.x;
+          f.x = clamp(f.x + f.vx * dt, ARENA.LEFT_WALL + 18, ARENA.RIGHT_WALL - 18);
+          const oppHeightOffFloor = ARENA.FLOOR_Y - opp.y;
+          const crossedX =
+            (f.facing === 1 && prevX - 34 <= opp.x && f.x + 42 >= opp.x) ||
+            (f.facing === -1 && prevX + 34 >= opp.x && f.x - 42 <= opp.x) ||
+            Math.abs(f.x - opp.x) <= 58;
+          // STRICT ALTITUDE BAND (<= 88px): double-jump (>= 115px) clears cleanly!
+          if (crossedX && oppHeightOffFloor <= PHYSICIST_TUNING.BASE_S2_RAIL_MAX_HEIGHT && !s.hitSet.has('s2_contact')) {
+            s.hitSet.add('s2_contact');
+            s.vectorRail.active = false;
+            if (opp.action === 'block') {
+              this.applyHit(f, opp, {
+                damage: 4,
+                knockbackX: f.facing * 200,
+                knockbackY: 0,
+                energyGain: 4,
+                hitstop: 0.045,
+                isHeavy: false,
+                isFinisher: false,
+                piercesBlock: false,
+                impactX: opp.x,
+                impactY: opp.y - 54,
+                slashAngle: 0,
+                accentColor: '#e2e8f0',
+                hitSound: 'punch_light',
+              });
+              f.vx = -f.facing * 210;
+              s.blocked = true;
+              s.duration = t + PHYSICIST_TUNING.BASE_S2_BLOCK_DURATION;
+              f.actionDuration = s.duration;
+              return;
+            }
+            s.hitLanded = true;
+            s.elapsed = 2.1;
+            f.vx = 0;
+            opp.vx = 0;
+            opp.vy = 0;
+            f.x = clamp(opp.x - f.facing * 42, ARENA.LEFT_WALL + 24, ARENA.RIGHT_WALL - 24);
+            s.timeScaleOverride = 0.2;
+            s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: opp.y - 68, zoom: 1.45 };
+            spawnPhysicistFormula(s, 'Ek = ½mv²', (f.x + opp.x) * 0.5, opp.y - 56, 0, -6, 3.6, 1.12, 0.2);
+            spawnPhysicistFormula(s, 'J = ∫F dt', (f.x + opp.x) * 0.5, opp.y - 34, 0, 4, 3.6, 0.96, 0.2);
+            this.soundQueue.push({ type: 'space_warp' });
+          }
+        } else if (t >= 2.1) {
+          s.vectorRail.active = false;
+          s.whiffed = true;
+          s.duration = t + PHYSICIST_TUNING.BASE_S2_WHIFF_DURATION;
+          f.actionDuration = s.duration;
+        }
+        return;
+      }
+
+      if (t < 5.8) {
+        s.timeScaleOverride = 0.2;
+        s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: opp.y - 68, zoom: 1.45 };
+      } else if (t < 6.6) {
+        s.timeScaleOverride = 1.0;
+        if (!s.hitSet.has('s2_detonate')) {
+          s.hitSet.add('s2_detonate');
+          this.soundQueue.push({ type: 'sphere_detonate' });
+          this.spawnShockwave(opp.x, opp.y - 56, 210, '#ffffff', 5.6, 0.28, 0.95, true);
+          this.applyHit(f, opp, {
+            damage: 22,
+            knockbackX: f.facing * 440,
+            knockbackY: -195,
+            energyGain: COMBAT_TUNING.ENERGY_SKILL1_HIT,
+            hitstop: 0.075,
+            isHeavy: true,
+            isFinisher: false,
+            piercesBlock: true,
+            impactX: opp.x,
+            impactY: opp.y - 56,
+            slashAngle: 0,
+            accentColor: '#f8fafc',
+            hitSound: 'space_warp',
+          });
+        }
+        s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: ARENA.FLOOR_Y - 88, zoom: 1.2 };
+      } else {
+        s.cameraOverride = null;
+      }
+
+      if (t >= s.duration) {
+        this.cleanupPhysicistAll();
+        f.action = f.grounded ? 'idle' : 'fall';
+        f.actionTime = 0;
+        f.actionDuration = 0;
+      }
+      return;
+    }
+
+    // ─── ULT S1: > SCHWARZSCHILD COLLAPSE (Exact 15.0s on hit | 7.5s-10.2s branch to Ult 1+2) ───
+    if (s.activeSkill === 'ult_s1') {
+      if (s.whiffed) {
+        f.vx = approach(f.vx, 0, 2000 * dt);
+        if (t >= s.duration) {
+          this.cleanupPhysicistAll();
+          f.action = f.grounded ? 'idle' : 'fall';
+          f.actionTime = 0;
+          f.actionDuration = 0;
+        }
+        return;
+      }
+
+      if (!s.hitLanded) {
+        if (t >= 0.35 && t < 0.9 && !s.hitSet.has('ult_s1_probe')) {
+          if (this.isTargetInMeleeRange(f, opp, 220, 140) && opp.action !== 'block') {
+            s.hitSet.add('ult_s1_probe');
+            s.hitLanded = true;
+            opp.vx = 0;
+            opp.vy = 0;
+            this.soundQueue.push({ type: 'physicist_snap' });
+          }
+        }
+        if (t >= 0.9 && !s.hitLanded) {
+          s.whiffed = true;
+          s.duration = t + PHYSICIST_TUNING.ULT_S1_WHIFF_DURATION;
+          f.actionDuration = s.duration;
+        }
+        return;
+      }
+
+      const skyX = clamp(opp.x, ARENA.LEFT_WALL + 210, ARENA.RIGHT_WALL - 210);
+      const skyY = ARENA.FLOOR_Y - 310;
+      s.branchWindowOpen = t >= PHYSICIST_TUNING.ULT_S1_BRANCH_START && t <= PHYSICIST_TUNING.ULT_S1_BRANCH_END;
+
+      if (t < 2.5) {
+        if (!s.hitSet.has('ult_s1_sky')) {
+          s.hitSet.add('ult_s1_sky');
+          spawnPhysicistFormula(s, 'rs = 2GM/c²', skyX, skyY, 0, 0, 3.6, 1.35, 0.35);
+        }
+        s.cameraOverride = { x: skyX, y: skyY + 90, zoom: 1.02 };
+      } else if (t < 5.8) {
+        if (!s.hitSet.has('ult_s1_bh')) {
+          s.hitSet.add('ult_s1_bh');
+          s.blackHole.active = true;
+          s.blackHole.trueMode = false;
+          s.blackHole.x = skyX;
+          s.blackHole.y = skyY;
+          s.blackHole.intensity = 1;
+          this.soundQueue.push({ type: 'black_hole_hum' });
+        }
+        const p = clamp((t - 2.5) / 3.3, 0, 1);
+        s.blackHole.radius = 10 + p * 34;
+        s.cameraOverride = { x: skyX, y: skyY + 75, zoom: 1.06 - p * 0.14 };
+      } else if (t < 10.2) {
+        const p = clamp((t - 5.8) / 4.4, 0, 1);
+        s.sphere.active = true;
+        s.sphere.x = skyX;
+        s.sphere.y = skyY;
+        s.sphere.radius = 28 + p * 48;
+        s.sphere.burning = false;
+        opp.grounded = false;
+        opp.x = approach(opp.x, skyX, 520 * dt);
+        opp.y = approach(opp.y, skyY + 12, 460 * dt);
+        if (Math.random() < 0.45) {
+          spawnPhysicistDebris(s, skyX + (Math.random() - 0.5) * 420, ARENA.FLOOR_Y - 10, (Math.random() - 0.5) * 80, -180 - Math.random() * 140, 8 + Math.random() * 12);
+        }
+        s.cameraOverride = { x: skyX, y: skyY + 60, zoom: 0.92 };
+      } else if (t < 13.0) {
+        s.blackHole.active = false;
+        const p = clamp((t - 10.2) / 2.8, 0, 1);
+        s.sphere.y = skyY + p * (ARENA.FLOOR_Y - 56 - skyY);
+        s.sphere.burning = true;
+        opp.x = s.sphere.x;
+        opp.y = s.sphere.y;
+        s.timeScaleOverride = t >= 11.2 && t <= 12.6 ? 0.25 : 1.0;
+        s.cameraOverride = { x: s.sphere.x, y: Math.min(ARENA.FLOOR_Y - 96, s.sphere.y + 30), zoom: 0.96 + p * 0.22 };
+      } else {
+        s.timeScaleOverride = 1.0;
+        s.sphere.active = false;
+        if (!s.hitSet.has('ult_s1_detonate')) {
+          s.hitSet.add('ult_s1_detonate');
+          this.soundQueue.push({ type: 'sphere_detonate' });
+          if (physicistCanTriggerFlash(s, this.worldTime)) {
+            this.triggerImpactFlash('bw', 3);
+          }
+          this.spawnShockwave(s.sphere.x, ARENA.FLOOR_Y - 12, 340, '#f97316', 7.2, 0.36, 0.45, true);
+          this.addShake(0.85, 0, 1);
+          opp.y = Math.min(opp.y, ARENA.FLOOR_Y - 24);
+          this.applyHit(f, opp, {
+            damage: 34,
+            knockbackX: f.facing * 360,
+            knockbackY: -280,
+            energyGain: 0,
+            hitstop: 0.095,
+            isHeavy: true,
+            isFinisher: true,
+            piercesBlock: true,
+            impactX: opp.x,
+            impactY: ARENA.FLOOR_Y - 40,
+            slashAngle: 0,
+            accentColor: '#f97316',
+            hitSound: 'sphere_detonate',
+          });
+        }
+        s.cameraOverride = null;
+      }
+
+      if (t >= s.duration) {
+        this.cleanupPhysicistAll();
+        f.action = f.grounded ? 'idle' : 'fall';
+        f.actionTime = 0;
+        f.actionDuration = 0;
+      }
+      return;
+    }
+
+    // ─── ULT S2: > RELATIVISTIC SHATTER (Exact 15.0s on hit) ───
+    if (s.activeSkill === 'ult_s2') {
+      if (s.whiffed) {
+        f.vx = approach(f.vx, 0, 2000 * dt);
+        if (t >= s.duration) {
+          this.cleanupPhysicistAll();
+          f.action = f.grounded ? 'idle' : 'fall';
+          f.actionTime = 0;
+          f.actionDuration = 0;
+        }
+        return;
+      }
+
+      if (!s.hitLanded) {
+        if (t >= 0.3 && t < 1.0 && !s.hitSet.has('ult_s2_probe')) {
+          if (this.isTargetInMeleeRange(f, opp, 310, 140) && opp.action !== 'block') {
+            s.hitSet.add('ult_s2_probe');
+            s.hitLanded = true;
+            opp.vx = 0;
+            opp.vy = 0;
+          }
+        }
+        if (t >= 1.0 && !s.hitLanded) {
+          s.whiffed = true;
+          s.duration = t + PHYSICIST_TUNING.ULT_S2_WHIFF_DURATION;
+          f.actionDuration = s.duration;
+        }
+        return;
+      }
+
+      if (t < 4.2) {
+        const targetX = clamp(f.x + f.facing * 78, ARENA.LEFT_WALL + 40, ARENA.RIGHT_WALL - 40);
+        opp.x = approach(opp.x, targetX, 340 * dt);
+        opp.y = approach(opp.y, ARENA.FLOOR_Y - 40, 260 * dt);
+        s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: ARENA.FLOOR_Y - 84, zoom: 1.15 };
+      } else if (t < 6.5) {
+        if (!s.hitSet.has('ult_s2_snap')) {
+          s.hitSet.add('ult_s2_snap');
+          this.soundQueue.push({ type: 'physicist_snap' });
+          spawnPhysicistFormula(s, 'γ = 1/√(1-v²/c²)', (f.x + opp.x) * 0.5, ARENA.FLOOR_Y - 132, 0, -8, 2.5, 1.18, 0.3);
+          spawnPhysicistFormula(s, 'E = mc²', (f.x + opp.x) * 0.5, ARENA.FLOOR_Y - 96, 0, -4, 2.5, 1.25, 0.3);
+        }
+        s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: ARENA.FLOOR_Y - 92, zoom: 1.28 };
+      } else if (t < 8.6) {
+        if (!s.hitSet.has('ult_s2_boom')) {
+          s.hitSet.add('ult_s2_boom');
+          this.soundQueue.push({ type: 'supersonic_boom' });
+          this.spawnShockwave((f.x + opp.x) * 0.5, ARENA.FLOOR_Y - 64, 195, '#ffffff', 5.2, 0.25, 0.9, false);
+        }
+        f.x = approach(f.x, opp.x - f.facing * 36, 480 * dt);
+        s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: ARENA.FLOOR_Y - 82, zoom: 1.42 };
+      } else if (t < 11.8) {
+        s.timeScaleOverride = 0.2;
+        const p = clamp((t - 8.6) / 3.2, 0, 1);
+        s.shatterPocket.active = true;
+        s.shatterPocket.x = (f.x + opp.x) * 0.5;
+        s.shatterPocket.y = ARENA.FLOOR_Y - 76;
+        s.shatterPocket.crackProgress = p;
+        s.shatterPocket.exploded = false;
+        if (!s.hitSet.has('ult_s2_glass')) {
+          s.hitSet.add('ult_s2_glass');
+          this.soundQueue.push({ type: 'glass_shatter' });
+        }
+        s.cameraOverride = { x: s.shatterPocket.x, y: s.shatterPocket.y, zoom: 1.42 - p * 0.58 };
+      } else {
+        s.timeScaleOverride = 1.0;
+        s.shatterPocket.exploded = true;
+        s.shatterPocket.active = false;
+        if (!s.hitSet.has('ult_s2_detonate')) {
+          s.hitSet.add('ult_s2_detonate');
+          this.soundQueue.push({ type: 'glass_shatter' });
+          this.soundQueue.push({ type: 'sphere_detonate' });
+          if (physicistCanTriggerFlash(s, this.worldTime)) {
+            this.triggerImpactFlash('bw', 3);
+          }
+          this.spawnShockwave(opp.x, opp.y - 60, 320, '#ffffff', 6.8, 0.34, 0.9, true);
+          this.addShake(0.82, f.facing, 0);
+          this.applyHit(f, opp, {
+            damage: 32,
+            knockbackX: f.facing * 480,
+            knockbackY: -240,
+            energyGain: 0,
+            hitstop: 0.09,
+            isHeavy: true,
+            isFinisher: true,
+            piercesBlock: true,
+            impactX: opp.x,
+            impactY: opp.y - 60,
+            slashAngle: 0,
+            accentColor: '#ffffff',
+            hitSound: 'glass_shatter',
+          });
+        }
+        s.cameraOverride = null;
+      }
+
+      if (t >= s.duration) {
+        this.cleanupPhysicistAll();
+        f.action = f.grounded ? 'idle' : 'fall';
+        f.actionTime = 0;
+        f.actionDuration = 0;
+      }
+      return;
+    }
+
+    // ─── ULT CHAIN 1+2: > ABSOLUTE EVENT HORIZON (Exact 30.0s finale | Consumes ALL Ult & Exits Awakened) ───
+    if (s.activeSkill === 'ult_chain_12') {
+      const cx = s.sphere.x;
+      const cy = s.sphere.y;
+      if (t < 9.5) {
+        const p = clamp(t / 9.5, 0, 1);
+        s.sphere.active = true;
+        s.sphere.radius = 52 + p * 46;
+        s.blackHole.active = true;
+        s.blackHole.trueMode = false;
+        s.blackHole.radius = 24 + p * 18;
+        opp.grounded = false;
+        opp.x = approach(opp.x, cx, 420 * dt);
+        opp.y = approach(opp.y, cy, 420 * dt);
+        if (Math.random() < 0.4) {
+          spawnPhysicistDebris(s, cx + (Math.random() - 0.5) * 520, ARENA.FLOOR_Y - 12, (Math.random() - 0.5) * 90, -220, 10 + Math.random() * 14);
+        }
+        s.cameraOverride = { x: cx, y: cy + 50, zoom: 0.94 - p * 0.08 };
+      } else if (t < 15.0) {
+        const p = clamp((t - 9.5) / 5.5, 0, 1);
+        if (!s.hitSet.has('ult12_fusion')) {
+          s.hitSet.add('ult12_fusion');
+          this.soundQueue.push({ type: 'space_warp' });
+          spawnPhysicistFormula(s, 'E = mc²', cx - 120, cy - 20, 22, 4, 5.5, 1.35, 0.4);
+          spawnPhysicistFormula(s, 'Gμν = (8πG/c⁴)Tμν', cx + 120, cy + 20, -22, -4, 5.5, 1.22, 0.4);
+        }
+        s.sphere.burning = p > 0.35;
+        s.cameraOverride = { x: cx, y: cy + 25, zoom: 0.86 + p * 0.24 };
+      } else if (t < 17.0) {
+        const p = clamp((t - 15.0) / 2.0, 0, 1);
+        s.sphere.burning = true;
+        s.sphere.fractured = true;
+        s.sphere.crackProgress = p;
+        s.cameraOverride = { x: cx, y: cy + 10, zoom: 1.1 + p * 0.12 };
+      } else if (t < 18.5) {
+        s.sphere.shellShattered = true;
+        s.sphere.active = false;
+        s.blackHole.active = true;
+        s.blackHole.trueMode = true;
+        s.blackHole.radius = 92;
+        s.blackHole.intensity = 1.4;
+        if (!s.hitSet.has('ult12_shatter')) {
+          s.hitSet.add('ult12_shatter');
+          this.soundQueue.push({ type: 'glass_shatter' });
+          this.soundQueue.push({ type: 'sphere_detonate' });
+          this.soundQueue.push({ type: 'black_hole_hum' });
+          if (physicistCanTriggerFlash(s, this.worldTime)) {
+            this.triggerImpactFlash('bw', 3);
+          }
+          this.spawnShockwave(cx, cy, 420, '#ffffff', 8.0, 0.42, 0.9, true);
+          this.addShake(0.95, 0, 1);
+          this.hitstopTimer = Math.max(this.hitstopTimer, 0.1);
+        }
+        s.cameraOverride = { x: cx, y: cy + 30, zoom: 0.84 };
+      } else if (t < 26.8) {
+        const p = clamp((t - 18.5) / 8.3, 0, 1);
+        s.blackHole.active = true;
+        s.blackHole.trueMode = true;
+        s.blackHole.radius = 92 + Math.sin(t * 8) * 6;
+        opp.x = cx + Math.cos(t * 9) * (36 * (1 - p * 0.5));
+        opp.y = cy + Math.sin(t * 9) * (24 * (1 - p * 0.5));
+        const tickIdx = Math.floor((t - 18.5) / 1.6);
+        const tickKey = `ult12_crush_${tickIdx}`;
+        if (tickIdx >= 0 && tickIdx < 5 && !s.hitSet.has(tickKey)) {
+          s.hitSet.add(tickKey);
+          this.soundQueue.push({ type: 'gravity_pull' });
+          this.addShake(0.32, 0, 0);
+          this.applyHit(f, opp, {
+            damage: 7,
+            knockbackX: 0,
+            knockbackY: 0,
+            energyGain: 0,
+            hitstop: 0,
+            isHeavy: false,
+            isFinisher: false,
+            piercesBlock: true,
+            impactX: opp.x,
+            impactY: opp.y - 36,
+            slashAngle: 0,
+            accentColor: '#e2e8f0',
+            hitSound: 'gravity_pull',
+          });
+        }
+        if (Math.random() < 0.55) {
+          spawnPhysicistDebris(s, cx + (Math.random() - 0.5) * 760, ARENA.FLOOR_Y - 8, 0, -280, 10 + Math.random() * 14);
+        }
+        s.cameraOverride = { x: cx, y: ARENA.FLOOR_Y - 190, zoom: 0.72 };
+      } else {
+        const p = clamp((t - 26.8) / 3.2, 0, 1);
+        s.blackHole.collapsing = true;
+        s.blackHole.radius = Math.max(2, 92 * (1 - p));
+        s.blackHole.vanishPop = p >= 0.72 ? clamp((p - 0.72) / 0.28, 0, 1) : 0;
+        if (!s.hitSet.has('ult12_hawking')) {
+          s.hitSet.add('ult12_hawking');
+          this.soundQueue.push({ type: 'physicist_snap' });
+          spawnPhysicistFormula(s, 'TH = ℏc³ / 8πGMkB', cx, cy - 36, 0, -14, 3.0, 1.3, 0.35);
+        }
+        if (p >= 0.72 && !s.hitSet.has('ult12_final_pop')) {
+          s.hitSet.add('ult12_final_pop');
+          s.blackHole.active = false;
+          this.soundQueue.push({ type: 'sphere_detonate' });
+          this.spawnShockwave(cx, cy, 380, '#ffffff', 7.2, 0.36, 0.9, true);
+          this.applyHit(f, opp, {
+            damage: 15,
+            knockbackX: f.facing * 260,
+            knockbackY: -120,
+            energyGain: 0,
+            hitstop: 0.085,
+            isHeavy: true,
+            isFinisher: true,
+            piercesBlock: true,
+            impactX: opp.x,
+            impactY: opp.y - 40,
+            slashAngle: 0,
+            accentColor: '#ffffff',
+            hitSound: 'sphere_detonate',
+          });
+        }
+        s.cameraOverride = { x: cx, y: ARENA.FLOOR_Y - 150, zoom: 0.72 + p * 0.28 };
+      }
+
+      if (t >= s.duration) {
+        f.energy = 0;
+        f.awakeningTimer = 0;
+        opp.grounded = false;
+        opp.vy = Math.max(opp.vy, 180);
+        this.cleanupPhysicistAll();
+        f.action = f.grounded ? 'idle' : 'fall';
+        f.actionTime = 0;
+        f.actionDuration = 0;
+      }
+      return;
     }
   }
 }

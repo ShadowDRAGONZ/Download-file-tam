@@ -206,7 +206,8 @@ const FighterPreviewCanvas: React.FC<FighterPreviewCanvasProps> = ({ fighterId, 
       fighterId === 'admin' ||
       fighterId === 'american' ||
       fighterId === 'realman' ||
-      fighterId === 'horse'
+      fighterId === 'horse' ||
+      fighterId === 'physicist'
         ? ['attack1', 'attack2', 'attack4']
         : fighterId === 'strength'
           ? ['attack1', 'attack2', 'attack3']
@@ -230,7 +231,9 @@ const FighterPreviewCanvas: React.FC<FighterPreviewCanvasProps> = ({ fighterId, 
                     ? 7.1
                     : fighterId === 'horse'
                       ? 7.9
-                      : 0;
+                      : fighterId === 'physicist'
+                        ? 8.7
+                        : 0;
     let lastNow = performance.now();
     let rafId = 0;
 
@@ -340,6 +343,7 @@ const BOT_OPPONENT_OPTIONS: Array<{ value: BotFighterChoice; label: string }> = 
   { value: 'strength', label: 'Strength' },
   { value: 'realman', label: 'Real Man' },
   { value: 'horse', label: 'Horse' },
+  { value: 'physicist', label: 'The Physicist' },
 ];
 
 export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({

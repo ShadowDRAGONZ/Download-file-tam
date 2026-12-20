@@ -12,6 +12,7 @@ const ALLOWED_PVP_FIGHTERS = new Set<string>([
   'american',
   'strength',
   'realman',
+  'physicist',
 ]);
 
 export type PvpSlot = 'host' | 'guest';

@@ -18,7 +18,7 @@ export interface TrainingForcedSkillOption {
   requiresAwakening: boolean;
   requiredAdminBlocks?: 0 | 2 | 4;
   requiresFreshHair?: boolean;
-  chainMode?: 'base_12' | 'base_21' | 'awk_12' | 'awk_21';
+  chainMode?: 'base_12' | 'base_21' | 'awk_12' | 'awk_21' | 'ult_12';
 }
 
 export interface DebugHitboxRect {
@@ -40,6 +40,7 @@ export type FighterId =
   | 'american'
   | 'strength'
   | 'realman'
+  | 'physicist'
   | 'horse';
 
 export type BotFighterChoice = 'random' | FighterId;
@@ -545,6 +546,60 @@ export const FIGHTER_ROSTER: Record<FighterId, FighterProfile> = {
       afterimage: '#F59E0B',
     },
   },
+  physicist: {
+    id: 'physicist',
+    name: 'The Physicist',
+    shortName: 'Physicist',
+    archetype: 'Spatial & Physics Manipulator',
+    weaponLabel: 'Gravity, Vectors & Spacetime',
+    weaponStyle: 'fists',
+    maxComboHits: 4,
+    moveSpeedMult: 1.03,
+    tagline:
+      'Monochrome grey-white spatial manipulator wielding formula-forged gravity pulls, supersonic vector rails, planetary reentry collapse, and Absolute Event Horizon.',
+    stats: {
+      speed: 92,
+      power: 94,
+      range: 95,
+      technique: 99,
+    },
+    skills: {
+      comboName: '4-Hit Physics Formula Strikes',
+      skill1Name: '> GRAVITY SNAP & WARP PUNCH',
+      skill1Short: 'GRAVITY',
+      skill1Desc:
+        '12.0s CD · 8.0s Blockable · Snaps fingers to pull opponent with Fg = G·m₁m₂/r², charges orbiting formulas, and drives a spatial lens-bend punch.',
+      skill2Name: '> VECTOR OVERDRIVE',
+      skill2Short: 'VECTOR',
+      skill2Desc:
+        '12.0s CD · 8.0s on Hit · Blockable & Double-Jump Dodgeable · Projects ground vector rail, dashes supersonic, slow-mo palm-on-stomach Ek = ½mv² detonation.',
+      ultName: "NEWTON'S FALL",
+      ultDesc:
+        '15.0s Apple-Drop Spacetime Awakening -> Awakened Form: > SCHWARZSCHILD COLLAPSE, > RELATIVISTIC SHATTER, and 30.0s Chain 1+2 > ABSOLUTE EVENT HORIZON.',
+    },
+    awakening: {
+      kanji: '理',
+      title: 'THE PHYSICIST — AWAKENED',
+      m1Short: 'QUANTUM M1',
+      m1Name: '4-Hit Relativistic Formula Combo',
+      skill1Short: 'COLLAPSE',
+      skill1Name: '> SCHWARZSCHILD COLLAPSE',
+      skill2Short: 'SHATTER',
+      skill2Name: '> RELATIVISTIC SHATTER',
+      auraColor: '#E2E8F0',
+    },
+    theme: {
+      primary: '#E2E8F0',
+      primaryHover: '#FFFFFF',
+      glow: '#94A3B8',
+      bright: '#F8FAFC',
+      soft: '#CBD5E1',
+      darkBg: '#0B1120',
+      scarfMain: '#334155',
+      scarfHighlight: '#F8FAFC',
+      afterimage: '#CBD5E1',
+    },
+  },
   horse: {
     id: 'horse',
     name: 'Horse',
@@ -894,6 +949,7 @@ export const FIGHTER_LIST: FighterProfile[] = [
   FIGHTER_ROSTER.american,
   FIGHTER_ROSTER.strength,
   FIGHTER_ROSTER.realman,
+  FIGHTER_ROSTER.physicist,
 ];
 
 export function getFighterProfile(id: FighterId): FighterProfile {
@@ -1121,6 +1177,61 @@ export function getTrainingSkillOptions(fighterId: FighterId): TrainingForcedSki
         slot: 'skill2',
         requiresAwakening: true,
         requiresFreshHair: true,
+      },
+    ];
+  }
+
+  if (fighterId === 'physicist') {
+    return [
+      {
+        id: 'base_m1',
+        label: 'Base M1 · 4-Hit Physics Formula Strikes',
+        category: 'base',
+        slot: 'm1',
+        requiresAwakening: false,
+      },
+      {
+        id: 'physicist_base_s1',
+        label: 'Base S1 · > GRAVITY SNAP & WARP PUNCH (8.0s · Blockable)',
+        category: 'base',
+        slot: 'skill1',
+        requiresAwakening: false,
+      },
+      {
+        id: 'physicist_base_s2',
+        label: 'Base S2 · > VECTOR OVERDRIVE (8.0s · Double-Jump Dodgeable)',
+        category: 'base',
+        slot: 'skill2',
+        requiresAwakening: false,
+      },
+      {
+        id: 'awaken_cutscene',
+        label: "Awakening · > NEWTON'S FALL (15.0s Cinematic)",
+        category: 'awaken',
+        slot: 'ultimate',
+        requiresAwakening: false,
+      },
+      {
+        id: 'physicist_ult_s1',
+        label: 'Ult S1 · > SCHWARZSCHILD COLLAPSE (15.0s)',
+        category: 'awakened',
+        slot: 'skill1',
+        requiresAwakening: true,
+      },
+      {
+        id: 'physicist_ult_s2',
+        label: 'Ult S2 · > RELATIVISTIC SHATTER (15.0s)',
+        category: 'awakened',
+        slot: 'skill2',
+        requiresAwakening: true,
+      },
+      {
+        id: 'physicist_ult_chain_12',
+        label: 'Ult Chain [1+2] · > ABSOLUTE EVENT HORIZON (30.0s Finale)',
+        category: 'chain',
+        slot: 'skill2',
+        requiresAwakening: true,
+        chainMode: 'ult_12',
       },
     ];
   }
@@ -2574,7 +2685,14 @@ export interface SoundEvent {
     | 'sunglasses_ting'
     | 'whip_crack'
     | 'devolve_curse'
-    | 'kamikaze_boom';
+    | 'kamikaze_boom'
+    | 'physicist_snap'
+    | 'gravity_pull'
+    | 'black_hole_hum'
+    | 'space_warp'
+    | 'glass_shatter'
+    | 'supersonic_boom'
+    | 'sphere_detonate';
   intensity?: number;
 }
 
@@ -3019,6 +3137,7 @@ export const COMBAT_TUNING = {
   REALMAN_AURA_WALK_DMG_MULT: 0.8, // -20% damage dealt
   // Awakening Cutscene (~8.0s Unrestricted: sunglasses off wink -> twin red-carpet fan crowds with tripods/DSLRs)
   REALMAN_AWAKENING_CUTSCENE_DURATION: 8.0,
+  PHYSICIST_AWAKENING_CUTSCENE_DURATION: 15.0,
   REALMAN_AWAKENING_ACT1_END: 2.2,
   REALMAN_AWAKENING_ACT2_END: 6.2,
   // Ult S1: > LAMBO & FAN STAMPEDE (UNBLOCKABLE | Unrestricted ~6.4s)

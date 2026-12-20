@@ -1,5 +1,6 @@
 import { computeQuadrupedPose, smoothQuadrupedPose } from './rig';
 import { DojoSimulation } from './simulation';
+import { drawPhysicistAwakenedAura, drawPhysicistSceneVfx } from './physicistRenderer';
 import {
   ARENA,
   COMBAT_TUNING,
@@ -1021,6 +1022,7 @@ export class DojoRenderer {
         sim.dummy.fighterId !== 'strength' &&
         sim.dummy.fighterId !== 'realman' &&
         sim.dummy.fighterId !== 'horse' &&
+        sim.dummy.fighterId !== 'physicist' &&
         (sim.dummy.awakeningTimer > 0 || sim.dummy.action === 'awaken')
       ) {
         this.drawAwakeningAura(ctx, sim.dummy.x, sim.dummy.y, botProfile.awakening.auraColor, sim.worldTime);
@@ -1030,6 +1032,8 @@ export class DojoRenderer {
         this.drawRealManGroundRing(ctx, sim.dummy.x, sim.dummy.y, sim.worldTime);
       } else if (!isImpactFrame && !botAsQuadruped && sim.dummy.fighterId === 'horse' && botVisualAwakened) {
         this.drawHorseGroundRing(ctx, sim.dummy.x, sim.dummy.y, sim.worldTime);
+      } else if (!isImpactFrame && !botAsQuadruped && sim.dummy.fighterId === 'physicist' && botVisualAwakened) {
+        drawPhysicistAwakenedAura(ctx, sim.dummy, sim.worldTime);
       }
 
       if (!botAsQuadruped && botWingUnfurl > 0.02) {
@@ -1289,6 +1293,7 @@ export class DojoRenderer {
       sim.fighterId !== 'strength' &&
       sim.fighterId !== 'realman' &&
       sim.fighterId !== 'horse' &&
+      sim.fighterId !== 'physicist' &&
       (sim.player.awakeningTimer > 0 || sim.player.action === 'awaken')
     ) {
       this.drawAwakeningAura(ctx, sim.player.x, sim.player.y, fighterProfile.awakening.auraColor, sim.worldTime);
@@ -1298,6 +1303,8 @@ export class DojoRenderer {
       this.drawRealManGroundRing(ctx, sim.player.x, sim.player.y, sim.worldTime);
     } else if (!isImpactFrame && !playerAsQuadruped && sim.fighterId === 'horse' && playerVisualAwakened) {
       this.drawHorseGroundRing(ctx, sim.player.x, sim.player.y, sim.worldTime);
+    } else if (!isImpactFrame && !playerAsQuadruped && sim.fighterId === 'physicist' && playerVisualAwakened) {
+      drawPhysicistAwakenedAura(ctx, sim.player, sim.worldTime);
     }
 
     if (!playerAsQuadruped && playerWingUnfurl > 0.02) {
@@ -1591,6 +1598,9 @@ export class DojoRenderer {
       for (const nw of sim.horseNeighWaves) {
         if (!nw.active) continue;
         this.drawHorseNeighWave(ctx, nw);
+      }
+      if (sim.physicistScene.activeSkill !== 'none' || sim.physicistScene.formulas.length > 0) {
+        drawPhysicistSceneVfx(ctx, sim.physicistScene, sim.worldTime, isImpactFrame);
       }
 
       ctx.save();

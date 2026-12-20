@@ -969,6 +969,34 @@ export class SmartBotBrain {
           input.skill1JustPressed = true;
           return input;
         }
+      } else if (bot.fighterId === 'physicist') {
+        if (isAwakened) {
+          if (bot.skill1Cooldown <= 0 && dist <= 220 && skillRoll < (isAggro ? 0.56 : 0.36)) {
+            input.moveX = dirToOpp;
+            input.skill1JustPressed = true;
+            this.decisionTimer = 0.28;
+            return input;
+          }
+          if (bot.skill2Cooldown <= 0 && dist <= 300 && skillRoll < (isAggro ? 0.52 : 0.34)) {
+            input.moveX = dirToOpp;
+            input.skill2JustPressed = true;
+            this.decisionTimer = 0.28;
+            return input;
+          }
+        } else {
+          if (bot.skill1Cooldown <= 0 && dist >= 90 && dist <= 320 && skillRoll < (isAggro ? 0.48 : 0.3)) {
+            input.moveX = dirToOpp;
+            input.skill1JustPressed = true;
+            this.decisionTimer = 0.3;
+            return input;
+          }
+          if (bot.skill2Cooldown <= 0 && dist >= 130 && dist <= 460 && skillRoll < (isAggro ? 0.44 : 0.26)) {
+            input.moveX = dirToOpp;
+            input.skill2JustPressed = true;
+            this.decisionTimer = 0.3;
+            return input;
+          }
+        }
       } else if (bot.fighterId === 'horse') {
         if (isAwakened) {
           // Ult Chain 2+1 (> TURBO RODEO) whenever opponent is already devolved into a horse!

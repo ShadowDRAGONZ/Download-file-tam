@@ -2945,6 +2945,8 @@ test('Training Admin Panel: Dummy Fighter switching, dynamic Admin 14-skill Forc
       assert.ok(opts.some((o) => o.id === 'realman_chain_base_21' && o.chainMode === 'base_21'));
     } else if (f.id === 'horse') {
       assert.equal(opts.length, 11, 'Horse must list all 11 Normal/Chain/Awakened options in Force Dummy Skill dropdown');
+    } else if (f.id === 'physicist') {
+      assert.equal(opts.length, 7, 'The Physicist must list 7 skills (including Ult Chain 1+2) in Force Dummy Skill dropdown');
     } else {
       assert.equal(opts.length, 6, `${f.id} must list 6 skills in Force Dummy Skill dropdown`);
     }
@@ -3332,7 +3334,7 @@ test('Training Dummy Forced Skills: Stationary & Auto-Block suspend cleanly so D
 });
 
 test('Real Man: Roster includes 8 fighters, > SLICK BACK (2.0s) grants FRESH HAIR, absorbs 1st light M1, heavy interrupts, and 8.0s Red-Carpet Awakening preserves hair state', () => {
-  assert.equal(FIGHTER_LIST.length, 8, 'Fighter roster must contain all 9 playable fighters');
+  assert.equal(FIGHTER_LIST.length, 9, 'Fighter roster must contain all 9 playable fighters');
   assert.ok(
     FIGHTER_LIST.some((f) => f.id === 'realman'),
     'Real Man must be registered in FIGHTER_LIST'
@@ -4084,4 +4086,146 @@ test('Online PvP Roblox-Style Neutral Server: 50-50 symmetric peer_sync, zero se
   assert.equal(guestSim.dummy.hp, 0);
   assert.equal(hostSim.winner, 'player');
   assert.equal(guestSim.winner, 'player');
+});
+
+
+test('THE PHYSICIST (Anti-Bug #1): Strict Action Lockout ignores M1/Jump/Dash/Block/other skills; ONLY allows Ult S1 -> S2 branch during 7.5s-10.2s window', () => {
+  const sim = new DojoSimulation();
+  sim.setGameMode('training');
+  sim.selectFighter('physicist', true);
+  sim.setPhase('playing');
+  sim.player.x = 760;
+  sim.dummy.x = 920;
+
+  // Cast Base S1
+  stepFrames(sim, 1, { skill1JustPressed: true });
+  assert.equal(sim.physicistScene.activeSkill, 'base_s1');
+  const initialCastId = sim.physicistScene.castId;
+
+  // Spam M1, Jump, Dash, Block, Skill 2 -> ALL must be HARD-IGNORED
+  for (let i = 0; i < 15; i++) {
+    stepFrames(sim, 1, {
+      attackJustPressed: true,
+      jumpJustPressed: true,
+      dashJustPressed: true,
+      blockHeld: true,
+      skill2JustPressed: true,
+    });
+  }
+  assert.equal(sim.physicistScene.activeSkill, 'base_s1', 'Must stay strictly locked in base_s1');
+  assert.equal(sim.physicistScene.castId, initialCastId, 'castId must never re-trigger during active skill');
+  assert.equal(sim.player.action, 'skill1');
+
+  // Test Ult S1 -> S2 branch window (7.5s-10.2s)
+  sim.resetAndRefill(true);
+  sim.player.awakeningTimer = 15;
+  sim.player.x = 800;
+  sim.dummy.x = 910;
+  stepFrames(sim, 1, { skill1JustPressed: true });
+  assert.equal(sim.physicistScene.activeSkill, 'ult_s1');
+
+  // Advance to 8.2s (inside 7.5s-10.2s sphere-formation window)
+  stepFrames(sim, Math.round(8.2 * 60), {});
+  assert.equal(sim.physicistScene.activeSkill, 'ult_s1');
+  assert.equal(sim.physicistScene.hitLanded, true, 'Ult S1 probe must land in range');
+  assert.equal(sim.physicistScene.branchWindowOpen, true, 'Branch window must be open at 8.2s');
+
+  // Press Skill 2 -> cleanly transitions to Ult Chain 1+2 (> ABSOLUTE EVENT HORIZON)
+  stepFrames(sim, 1, { skill2JustPressed: true });
+  assert.equal(sim.physicistScene.activeSkill, 'ult_chain_12', 'Must branch cleanly into ult_chain_12');
+});
+
+test('THE PHYSICIST (Anti-Bug #2): Base S1/S2 blockability, Double-Jump cleanly dodges Base S2 (<=88px rail), and clean whiff recovery (no ghost cutscenes)', () => {
+  const sim = new DojoSimulation();
+  sim.setGameMode('training');
+  sim.selectFighter('physicist', true);
+  sim.setPhase('playing');
+
+  // 1. Base S2 Double-Jump Dodge: opponent at height 125px (> 88px rail) takes ZERO damage & triggers clean whiff recovery
+  sim.player.x = 700;
+  sim.dummy.x = 920;
+  const hpBeforeDodge = sim.dummy.hp;
+  stepFrames(sim, 1, { skill2JustPressed: true });
+  assert.equal(sim.physicistScene.activeSkill, 'base_s2');
+  // Hold dummy at double-jump height (125px off floor) across dash window 1.3s-2.1s
+  for (let i = 0; i < Math.round(2.3 * 60); i++) {
+    sim.dummy.y = ARENA.FLOOR_Y - 125;
+    sim.dummy.vy = 0;
+    sim.dummy.grounded = false;
+    stepFrames(sim, 1, {});
+  }
+  assert.equal(sim.dummy.hp, hpBeforeDodge, 'Double-jumping opponent (>88px) must take ZERO phantom damage from Base S2');
+  assert.equal(sim.physicistScene.whiffed, true, 'Dodged Base S2 must enter clean whiff recovery, NOT ghost cutscene');
+  assert.equal(sim.physicistScene.hitLanded, false);
+
+  // 2. Base S2 Block: blocking opponent takes reduced chip (4 dmg) & enters clean block recovery
+  sim.resetAndRefill(true);
+  sim.setTrainingDummyBehavior('auto-block');
+  sim.player.x = 760;
+  sim.dummy.x = 900;
+  const hpBeforeBlock = sim.dummy.hp;
+  stepFrames(sim, 1, { skill2JustPressed: true });
+  stepFrames(sim, Math.round(2.0 * 60), {});
+  assert.equal(sim.physicistScene.blocked, true, 'Blocking opponent must block Base S2 cleanly');
+  assert.ok(hpBeforeBlock - sim.dummy.hp <= 6, 'Blocked Base S2 must only deal small chip damage');
+
+  // 3. Ult S1 whiff at long range -> clean 1.4s recovery, zero ghost cutscene
+  sim.setTrainingDummyBehavior('stationary');
+  sim.resetAndRefill(true);
+  sim.player.awakeningTimer = 15;
+  sim.player.x = 400;
+  sim.dummy.x = 1350;
+  stepFrames(sim, 1, { skill1JustPressed: true });
+  stepFrames(sim, Math.round(1.1 * 60), {});
+  assert.equal(sim.physicistScene.whiffed, true, 'Long-range Ult S1 miss must whiff cleanly');
+  assert.equal(sim.physicistScene.hitLanded, false);
+});
+
+test('THE PHYSICIST (Anti-Bug #3): Exact 8s/15s/30s durations, Ult 1+2 empties Ult & exits Awakened, and mid-cutscene reset restores timeScale=1 & cameraOverride=null', () => {
+  const sim = new DojoSimulation();
+  sim.setGameMode('training');
+  sim.selectFighter('physicist', true);
+  sim.setPhase('playing');
+
+  // 1. Awakening Cutscene exact 15.0s duration
+  sim.player.energy = sim.player.maxEnergy;
+  stepFrames(sim, 1, { ultimateJustPressed: true });
+  assert.equal(sim.awakeningCutsceneDuration, 15.0, 'Physicist Awakening must be exact 15.0s');
+  assert.equal(sim.physicistScene.activeSkill, 'awakening');
+
+  // Mid-cutscene reset must restore everything cleanly!
+  stepFrames(sim, 60, {});
+  sim.resetAndRefill(true);
+  assert.equal(sim.physicistScene.activeSkill, 'none', 'Reset must clear activeSkill');
+  assert.equal(sim.physicistScene.cameraOverride, null, 'Reset must clear cameraOverride');
+  assert.equal(sim.timeScale, 1, 'Reset must restore timeScale=1');
+
+  // 2. Base S1 exact 8.0s active duration
+  sim.player.x = 760;
+  sim.dummy.x = 910;
+  stepFrames(sim, 1, { skill1JustPressed: true });
+  assert.equal(sim.physicistScene.duration, 8.0, 'Base S1 must be exact 8.0s');
+  stepFrames(sim, Math.round(8.15 * 60), {});
+  assert.equal(sim.physicistScene.activeSkill, 'none', 'Base S1 must finish and clean up cleanly after 8.0s');
+
+  // 3. Ult Chain 1+2 exact 30.0s finale -> consumes ALL Ult & exits Awakened + lands opponent cleanly
+  sim.resetAndRefill(true);
+  sim.player.awakeningTimer = 15;
+  sim.player.energy = sim.player.maxEnergy;
+  sim.player.x = 800;
+  sim.dummy.x = 910;
+  stepFrames(sim, 1, { skill1JustPressed: true });
+  stepFrames(sim, Math.round(8.2 * 60), {});
+  stepFrames(sim, 1, { skill2JustPressed: true });
+  assert.equal(sim.physicistScene.activeSkill, 'ult_chain_12');
+  assert.equal(sim.physicistScene.duration, 30.0, 'Ult Chain 1+2 must be exact 30.0s');
+
+  // Run all 30.0s + 1.5s landing settle
+  stepFrames(sim, Math.round(31.5 * 60), {});
+  assert.equal(sim.physicistScene.activeSkill, 'none', 'Ult Chain 1+2 must clean up after 30.0s');
+  assert.equal(sim.player.energy, 0, 'Ult Chain 1+2 must consume ALL Ult meter (energy === 0)');
+  assert.equal(sim.player.awakeningTimer, 0, 'Ult Chain 1+2 must exit Awakened form (awakeningTimer === 0)');
+  assert.equal(sim.timeScale, 1, 'timeScale must be restored to 1.0');
+  assert.equal(sim.physicistScene.cameraOverride, null, 'cameraOverride must be null');
+  assert.ok(sim.dummy.y <= ARENA.FLOOR_Y && sim.dummy.grounded, 'Opponent must land cleanly on ARENA.FLOOR_Y');
 });

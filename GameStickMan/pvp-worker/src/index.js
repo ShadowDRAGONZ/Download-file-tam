@@ -17,6 +17,7 @@ const ALLOWED_FIGHTERS = new Set([
   'american',
   'strength',
   'realman',
+  'physicist',
 ]);
 
 const ROOM_CODE_RE = /^[A-Z0-9]{4}$/;

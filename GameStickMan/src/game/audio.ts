@@ -905,6 +905,49 @@ export class ProceduralAudio {
         this.playTone(now, 'triangle', 480, 110, 0.54, 0.44);
         this.playWhoosh(now, 0.44, 2400, 320, 0.46);
         break;
+      case 'physicist_snap': {
+        this.playHighPassSnap(now, 0.045, 2800, 0.44);
+        this.playTone(now, 'triangle', 1950, 620, 0.042, 0.24);
+        this.playBandpassPing(now + 0.015, 2200, 0.06, 0.18, 6.0);
+        break;
+      }
+      case 'gravity_pull': {
+        this.playTone(now, 'sine', 52, 28, 0.55, 0.34);
+        this.playTone(now, 'triangle', 104, 56, 0.5, 0.16);
+        this.playWhoosh(now, 0.45, 360, 140, 0.18);
+        break;
+      }
+      case 'black_hole_hum': {
+        this.playTone(now, 'sine', 48, 24, 0.85, 0.38);
+        this.playTone(now, 'sawtooth', 72, 34, 0.8, 0.12);
+        this.playWhoosh(now, 0.75, 240, 110, 0.2);
+        break;
+      }
+      case 'space_warp': {
+        this.playTone(now, 'sine', 340, 110, 0.28, 0.28);
+        this.playTone(now + 0.04, 'triangle', 680, 210, 0.24, 0.18);
+        this.playWhoosh(now, 0.22, 1600, 480, 0.2);
+        break;
+      }
+      case 'glass_shatter': {
+        this.playHighPassSnap(now, 0.09, 4400, 0.32);
+        this.playHighPassSnap(now + 0.045, 0.12, 5200, 0.28);
+        this.playTone(now, 'sine', 3100, 1400, 0.08, 0.16);
+        this.playTone(now + 0.03, 'triangle', 4200, 1900, 0.11, 0.14);
+        break;
+      }
+      case 'supersonic_boom': {
+        this.playTone(now + 0.06, 'sine', 85, 22, 0.42, 0.46);
+        this.playWhoosh(now + 0.06, 0.36, 980, 180, 0.34);
+        this.playHighPassSnap(now + 0.06, 0.07, 3600, 0.22);
+        break;
+      }
+      case 'sphere_detonate': {
+        this.playTone(now + 0.06, 'sine', 92, 20, 0.65, 0.52);
+        this.playWhoosh(now + 0.06, 0.58, 1200, 160, 0.42);
+        this.playBandpassPing(now + 0.08, 1400, 0.32, 0.24, 4.0);
+        break;
+      }
       case 'kamikaze_boom':
         this.playTone(now, 'sine', 155, 20, 0.88, 0.92);
         this.playSputterRumble(now, 64, 24, 0.64, 24, 0.58);

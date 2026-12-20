@@ -139,6 +139,17 @@ const FIGHTER_SIGNALS: Record<FighterId, FighterSignalSpec> = {
       /\bgetRealManSkillMeta\b/,
     ],
   },
+  physicist: {
+    pathTokens: ['physicist'],
+    codePatterns: [
+      /['"]physicist['"]/,
+      /\bphysicistScene\b/,
+      /\bPHYSICIST_TUNING\b/,
+      /\bcleanupPhysicistState\b/,
+    ],
+    audioPatterns: [/case\s+['"](physicist_snap|gravity_pull|black_hole_hum|space_warp|glass_shatter|supersonic_boom|sphere_detonate)['"]/],
+    uiPatterns: [/fighterId\s*===\s*['"]physicist['"]/, /\bphysicist\b/],
+  },
   horse: {
     pathTokens: ['horse', 'stallion', 'quadruped', 'rodeo'],
     codePatterns: [
