@@ -14479,12 +14479,37 @@ export class DojoSimulation {
     victim.horseChainTimer = 0;
     victim.realManPhase = 'none';
     victim.realManTimer = 0;
+    victim.realManCounterArmed = false;
+    victim.realManFlurryHits = 0;
+    victim.realManChainOpener = 'none';
     victim.strengthPhase = 'none';
     victim.americanSuplexPhase = 'none';
+    victim.americanSuplexTimer = 0;
     victim.suspendedTimer = 0;
     victim.rodeoMountedBy = null;
     if (other.rodeoMountedBy === victim.slot) {
       other.rodeoMountedBy = null;
+    }
+    if (this.lockoutGrab.active && this.lockoutGrab.attackerSlot === victim.slot) {
+      this.lockoutGrab.active = false;
+    }
+    if (this.americanSuplexGrab.active && this.americanSuplexGrab.attackerSlot === victim.slot) {
+      this.americanSuplexGrab.active = false;
+    }
+    if (this.strengthKneeGrab.active && this.strengthKneeGrab.attackerSlot === victim.slot) {
+      this.strengthKneeGrab.active = false;
+    }
+    if (this.strengthBulldozer.active && this.strengthBulldozer.attackerSlot === victim.slot) {
+      this.strengthBulldozer.active = false;
+    }
+    if (this.strengthRagdoll.active && this.strengthRagdoll.attackerSlot === victim.slot) {
+      this.strengthRagdoll.active = false;
+    }
+    if (this.strengthDevastation.active && this.strengthDevastation.attackerSlot === victim.slot) {
+      this.strengthDevastation.active = false;
+    }
+    if (this.physicistScene.activeSkill !== 'none' && this.physicistScene.ownerSlot === victim.slot) {
+      this.cleanupPhysicistAll();
     }
   }
 
@@ -14723,9 +14748,7 @@ export class DojoSimulation {
           defender.hitstunTimer = COMBAT_TUNING.GUARD_BREAK_STUN;
           defender.staggerTimer = COMBAT_TUNING.GUARD_BREAK_STUN;
           defender.guardCooldown = COMBAT_TUNING.GUARD_DROP_COOLDOWN;
-          if (this.physicistScene.activeSkill !== 'none' && this.physicistScene.ownerSlot === defender.slot) {
-            this.cleanupPhysicistAll();
-          }
+          this.cancelActiveSkillState(defender, attacker);
           defender.action = 'hurt';
           defender.actionTime = 0;
           defender.actionDuration = COMBAT_TUNING.GUARD_BREAK_STUN;
@@ -18279,14 +18302,18 @@ export class DojoSimulation {
         const targetX = clamp(f.x + f.facing * 76, ARENA.LEFT_WALL + 24, ARENA.RIGHT_WALL - 24);
         const dx = targetX - opp.x;
         const prevOppX = opp.x;
-        if (Math.abs(dx) > 12) {
-          const dir = Math.sign(dx);
-          opp.vx = approach(opp.vx, dir * 680, 3400 * dt);
-          opp.x = clamp(opp.x + opp.vx * dt, ARENA.LEFT_WALL + 14, ARENA.RIGHT_WALL - 14);
-        } else {
-          opp.vx = 0;
+        // Ramped gravitational pull velocity (immune to ground-friction wiping opp.vx every frame)
+        const pullSpeed = Math.min(920, 440 + pt * 1100);
+        if (Math.abs(dx) > 10) {
+          const stepX = Math.sign(dx) * Math.min(Math.abs(dx), pullSpeed * dt);
+          opp.x = clamp(opp.x + stepX, ARENA.LEFT_WALL + 14, ARENA.RIGHT_WALL - 14);
         }
-        const pullPulse = Math.floor(pt / 0.36);
+        opp.vx = 0;
+        if (opp.y < ARENA.FLOOR_Y) {
+          opp.y = Math.min(ARENA.FLOOR_Y, opp.y + 480 * dt);
+          opp.vy = 0;
+        }
+        const pullPulse = Math.floor(pt / 0.3);
         if (pullPulse >= 0 && !s.hitSet.has(`s1_pull_p_${pullPulse}`)) {
           s.hitSet.add(`s1_pull_p_${pullPulse}`);
           this.spawnShockwave(opp.x, opp.y - 54, 88, '#cbd5e1', 2.8, 0.22, 0.65, false);
@@ -18295,14 +18322,23 @@ export class DojoSimulation {
         }
         s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: ARENA.FLOOR_Y - 76, zoom: 1.08 + clamp(pt * 0.14, 0, 0.14) };
 
-        // REACTIVE ARRIVAL CHECK: The instant opponent reaches in front of caster (or wall-clamped) -> transition to charge!
-        const arrived = Math.abs(targetX - opp.x) <= 16;
-        const wallStalled = pt > 0.12 && Math.abs(opp.x - prevOppX) < 0.5;
-        if (arrived || wallStalled || pt >= 1.6) {
+        // STRICT SPATIAL ARRIVAL CHECK: Only transition to charge when opponent has ACTUALLY arrived in front of caster!
+        const distToTarget = Math.abs(targetX - opp.x);
+        const distToCaster = Math.abs(opp.x - f.x);
+        const arrived = distToTarget <= 14;
+        const atWall = opp.x <= ARENA.LEFT_WALL + 20 || opp.x >= ARENA.RIGHT_WALL - 20;
+        const wallStalled = atWall && pt > 0.15 && Math.abs(opp.x - prevOppX) < 0.5;
+        if (arrived || (wallStalled && distToCaster <= 125)) {
           s.gravityPull.active = false;
           opp.vx = 0;
-          if (Math.abs(opp.x - f.x) > 4) f.facing = opp.x >= f.x ? 1 : -1;
+          if (distToCaster > 4) f.facing = opp.x >= f.x ? 1 : -1;
           setPhysicistPhase(s, f, 's1_charge');
+        } else if (wallStalled || pt >= 1.8) {
+          // Safety escape: if target could not reach punch range, cancel cleanly instead of punching thin air
+          s.gravityPull.active = false;
+          opp.vx = 0;
+          s.whiffed = true;
+          setPhysicistPhase(s, f, 'whiff_recover');
         }
         return;
       }
@@ -18349,8 +18385,9 @@ export class DojoSimulation {
           this.spawnShockwave(fPose.handR.x + f.facing * 12, fPose.handR.y, 210, '#f8fafc', 5.8, 0.28, 0.92, false);
           this.spawnSparkBurst(opp.x, opp.y - 58, 20, '#ffffff', 400, f.facing === 1 ? 0 : Math.PI, 1.0);
           this.addShake(0.62, f.facing, 0);
-          this.applyHit(f, opp, {
-            damage: PHYSICIST_TUNING.BASE_S1_PUNCH_DMG,
+          if (Math.abs(opp.x - f.x) <= 145) {
+            this.applyHit(f, opp, {
+              damage: PHYSICIST_TUNING.BASE_S1_PUNCH_DMG,
             knockbackX: f.facing * 720,
             knockbackY: -320,
             energyGain: COMBAT_TUNING.ENERGY_SKILL1_HIT,
@@ -18362,8 +18399,9 @@ export class DojoSimulation {
             impactY: opp.y - 58,
             slashAngle: 0,
             accentColor: '#f8fafc',
-            hitSound: 'space_warp',
-          });
+              hitSound: 'space_warp',
+            });
+          }
         }
         s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: ARENA.FLOOR_Y - 76, zoom: 1.24 };
         f.x = clamp(f.x + f.vx * dt, ARENA.LEFT_WALL + 14, ARENA.RIGHT_WALL - 14);

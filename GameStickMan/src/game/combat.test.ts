@@ -4320,4 +4320,26 @@ test('THE PHYSICIST (Anti-Bug #6): Interrupt-on-Hit cancels skill immediately, C
   stepFrames(sim, 1, { attackJustPressed: true });
   stepFrames(sim, 22, {});
   assert.ok(sim.dummy.hp < hpBeforeM1, 'Physicist M1 light hit must connect at 125px reach (roster parity)');
+
+  // 5. Long-Range Base S1 Pull (520px): MUST pull opponent all the way to <= 95px BEFORE charging/punching (never punch thin air!)
+  sim.resetAndRefill(true);
+  sim.player.x = 500;
+  sim.dummy.x = 1020; // 520px away
+  const hpBeforeFarS1 = sim.dummy.hp;
+  stepFrames(sim, 1, { skill1JustPressed: true });
+  let distAtCharge = -1;
+  let distAtPunch = -1;
+  for (let i = 0; i < 240; i++) {
+    stepFrames(sim, 1, {});
+    if (sim.physicistScene.phase === 's1_charge' && distAtCharge < 0) {
+      distAtCharge = Math.abs(sim.dummy.x - sim.player.x);
+    }
+    if (sim.physicistScene.phase === 's1_punch' && distAtPunch < 0) {
+      distAtPunch = Math.abs(sim.dummy.x - sim.player.x);
+    }
+    if (sim.physicistScene.activeSkill === 'none' && i > 10) break;
+  }
+  assert.ok(distAtCharge > 0 && distAtCharge <= 95, `Far S1 must pull opponent to <=95px before charge (got ${distAtCharge.toFixed(1)}px)`);
+  assert.ok(distAtPunch > 0 && distAtPunch <= 95, `Far S1 must punch opponent at <=95px (got ${distAtPunch.toFixed(1)}px)`);
+  assert.ok(hpBeforeFarS1 - sim.dummy.hp >= 80, `Far S1 pull+punch must deal full damage >= 80 (got ${hpBeforeFarS1 - sim.dummy.hp})`);
 });
