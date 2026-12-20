@@ -9286,22 +9286,41 @@ export class DojoSimulation {
           const stepIdx =
             f.action === 'attack1' ? 0 : f.action === 'attack2' ? 1 : f.action === 'attack3' ? 2 : 3;
           const isFinisher = stepIdx === 3;
-          const reach = isFinisher ? 116 : 98;
-          if (this.isTargetInMeleeRange(f, opp, reach, 92)) {
+          const reach = isAwakened
+            ? isFinisher
+              ? 166
+              : 142
+            : isFinisher
+              ? 156
+              : 132;
+          const height = 116;
+          if (this.isTargetInMeleeRange(f, opp, reach, height)) {
             f.hitApplied = true;
             const dmg = isAwakened
               ? PHYSICIST_TUNING.AWAKENED_M1_DAMAGES[stepIdx]
               : PHYSICIST_TUNING.BASE_M1_DAMAGES[stepIdx];
-            const pushVx = [145, 160, 175, 440][stepIdx];
+            const pushVx = isFinisher
+              ? isAwakened
+                ? 960
+                : 840
+              : [185, 205, 225][stepIdx];
+            const pushVy = isFinisher
+              ? isAwakened
+                ? -480
+                : -440
+              : stepIdx === 2
+                ? -35
+                : 0;
             if (isFinisher) {
-              this.spawnShockwave(opp.x, opp.y - 54, 145, '#f8fafc', 4.8, 0.24, 0.9, false);
+              this.spawnShockwave(opp.x, opp.y - 54, 175, '#f8fafc', 5.2, 0.26, 0.92, false);
+              this.spawnSparkBurst(opp.x, opp.y - 54, 14, '#ffffff', 360, f.facing === 1 ? 0 : Math.PI, 0.9);
             }
             this.applyHit(f, opp, {
               damage: dmg,
               knockbackX: f.facing * pushVx,
-              knockbackY: isFinisher ? -260 : 0,
+              knockbackY: pushVy,
               energyGain: isFinisher ? COMBAT_TUNING.ENERGY_M1_FINISHER : COMBAT_TUNING.ENERGY_M1_HIT,
-              hitstop: isFinisher ? 0.065 : 0.042,
+              hitstop: isFinisher ? 0.075 : 0.044,
               isHeavy: isFinisher,
               isFinisher,
               piercesBlock: false,
@@ -18332,8 +18351,8 @@ export class DojoSimulation {
           this.addShake(0.62, f.facing, 0);
           this.applyHit(f, opp, {
             damage: PHYSICIST_TUNING.BASE_S1_PUNCH_DMG,
-            knockbackX: f.facing * 430,
-            knockbackY: -180,
+            knockbackX: f.facing * 720,
+            knockbackY: -320,
             energyGain: COMBAT_TUNING.ENERGY_SKILL1_HIT,
             hitstop: 0.08,
             isHeavy: true,
@@ -18491,8 +18510,8 @@ export class DojoSimulation {
           this.addShake(0.7, f.facing, 0);
           this.applyHit(f, opp, {
             damage: PHYSICIST_TUNING.BASE_S2_DETONATE_DMG,
-            knockbackX: f.facing * 450,
-            knockbackY: -200,
+            knockbackX: f.facing * 780,
+            knockbackY: -340,
             energyGain: COMBAT_TUNING.ENERGY_SKILL1_HIT,
             hitstop: 0.08,
             isHeavy: true,
@@ -18699,8 +18718,8 @@ export class DojoSimulation {
           opp.y = Math.min(opp.y, ARENA.FLOOR_Y - 24);
           this.applyHit(f, opp, {
             damage: PHYSICIST_TUNING.ULT_S1_METEOR_DMG,
-            knockbackX: f.facing * 420,
-            knockbackY: -310,
+            knockbackX: f.facing * 820,
+            knockbackY: -520,
             energyGain: 0,
             hitstop: 0.1,
             isHeavy: true,
@@ -18908,8 +18927,8 @@ export class DojoSimulation {
           this.addShake(0.9, f.facing, 0);
           this.applyHit(f, opp, {
             damage: PHYSICIST_TUNING.ULT_S2_SHATTER_DMG,
-            knockbackX: f.facing * 490,
-            knockbackY: -240,
+            knockbackX: f.facing * 920,
+            knockbackY: -420,
             energyGain: 0,
             hitstop: 0.095,
             isHeavy: true,
@@ -19134,8 +19153,8 @@ export class DojoSimulation {
           this.spawnSparkBurst(cx, cy, 34, '#ffffff', 520, 0, Math.PI * 2);
           this.applyHit(f, opp, {
             damage: PHYSICIST_TUNING.ULT_12_FINAL_POP_DMG,
-            knockbackX: f.facing * 320,
-            knockbackY: -160,
+            knockbackX: f.facing * 860,
+            knockbackY: -460,
             energyGain: 0,
             hitstop: 0.095,
             isHeavy: true,

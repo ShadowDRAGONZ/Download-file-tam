@@ -4311,4 +4311,13 @@ test('THE PHYSICIST (Anti-Bug #6): Interrupt-on-Hit cancels skill immediately, C
   const s1DamageDealt = hpBeforeS1 - sim.dummy.hp;
   assert.ok(s1DamageDealt >= 80, `Base S1 must deal meaningful damage >= 80 (got ${s1DamageDealt})`);
   assert.equal(sim.physicistScene.activeSkill, 'none', 'Base S1 must finish cleanly after punch & recovery');
+
+  // 4. M1 Hitbox Reach & Finisher Knockback Parity (must connect at 125px reach & launch strongly on Hit 4)
+  sim.resetAndRefill(true);
+  sim.player.x = 700;
+  sim.dummy.x = 825; // 125px away (previously missed at 98px!)
+  const hpBeforeM1 = sim.dummy.hp;
+  stepFrames(sim, 1, { attackJustPressed: true });
+  stepFrames(sim, 22, {});
+  assert.ok(sim.dummy.hp < hpBeforeM1, 'Physicist M1 light hit must connect at 125px reach (roster parity)');
 });
