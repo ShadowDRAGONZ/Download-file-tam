@@ -4229,3 +4229,37 @@ test('THE PHYSICIST (Anti-Bug #3): Exact 8s/15s/30s durations, Ult 1+2 empties U
   assert.equal(sim.physicistScene.cameraOverride, null, 'cameraOverride must be null');
   assert.ok(sim.dummy.y <= ARENA.FLOOR_Y && sim.dummy.grounded, 'Opponent must land cleanly on ARENA.FLOOR_Y');
 });
+
+test('THE PHYSICIST (Anti-Bug #5): Block/Whiff immediately cancels Base S1 pull (no pull on block) & caught victim is stunned while caster cannot spam', () => {
+  const sim = new DojoSimulation();
+  sim.setGameMode('training');
+  sim.selectFighter('physicist', true);
+  sim.setPhase('playing');
+
+  // 1. Base S1 vs Blocking Opponent -> ZERO pull, immediate block cancel
+  sim.resetAndRefill(true);
+  sim.setTrainingDummyBehavior('auto-block');
+  sim.player.x = 640;
+  sim.dummy.x = 960;
+  sim.dummy.action = 'block';
+  stepFrames(sim, 1, { skill1JustPressed: true });
+  stepFrames(sim, Math.round(1.05 * 60), {});
+  assert.equal(sim.physicistScene.blocked, true, 'Blocking opponent must immediately cancel Base S1');
+  assert.equal(sim.physicistScene.hitLanded, false, 'Blocked Base S1 must not enter hit sequence');
+  assert.ok(sim.dummy.x >= 950, `Blocked opponent must NOT be pulled (got x=${sim.dummy.x})`);
+
+  // 2. Base S1 Hit -> Opponent is STUNNED (hurt + hitstunTimer > 0) and Caster mashing M1/S2/Ult is ignored
+  sim.setTrainingDummyBehavior('stationary');
+  sim.resetAndRefill(true);
+  sim.player.x = 640;
+  sim.dummy.x = 980;
+  stepFrames(sim, 1, { skill1JustPressed: true });
+  stepFrames(sim, Math.round(1.2 * 60), {});
+  assert.equal(sim.physicistScene.hitLanded, true, 'Unblocked Base S1 in range must land');
+  assert.equal(sim.dummy.action, 'hurt', 'Caught opponent during Base S1 must be stunned in hurt state');
+  assert.ok(sim.dummy.hitstunTimer > 0, 'Caught opponent must have active hitstunTimer');
+  const castIdBeforeSpam = sim.physicistScene.castId;
+  stepFrames(sim, 1, { attackJustPressed: true, skill2JustPressed: true, ultimateJustPressed: true });
+  assert.equal(sim.physicistScene.activeSkill, 'base_s1', 'Caster spamming M1/S2/Ult during Base S1 must be ignored');
+  assert.equal(sim.physicistScene.castId, castIdBeforeSpam, 'CastId must not reset on spam');
+});
