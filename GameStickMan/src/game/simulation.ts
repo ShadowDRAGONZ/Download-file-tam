@@ -1,5 +1,5 @@
 import { SmartBotBrain } from './botAi';
-import { decodeInputBits, type GuestStateSync, type NetFighterSnapshot, type PvpSlot, type PvpStateSnapshot } from './netPvp';
+import { decodeInputBits, type GuestStateSync, type NetFighterSnapshot, type PvpSlot, type PvpStateSnapshot , type HitClaimPacket, type PeerSyncPacket, type VitalsSyncPacket } from './netPvp';
 import {
   blendSkeletonPoses,
   computeSkeletonPose,
@@ -155,6 +155,10 @@ export class DojoSimulation {
   private lastAppliedGuestStateSeq = -1;
   private lastAppliedHostSnapTime = -1;
   private guestStateSeqCounter = 0;
+  private localPeerSeqCounter = 0;
+  private lastRemotePeerSeq = -1;
+  private localHitClaimSeq = 0;
+  private pendingHitClaims: HitClaimPacket[] = [];
   public botDifficulty: BotDifficulty = 'normal';
   public botFighterChoice: BotFighterChoice = 'random';
 
@@ -1943,6 +1947,10 @@ export class DojoSimulation {
     this.lastAppliedGuestStateSeq = -1;
     this.lastAppliedHostSnapTime = -1;
     this.guestStateSeqCounter = 0;
+    this.localPeerSeqCounter = 0;
+    this.lastRemotePeerSeq = -1;
+    this.localHitClaimSeq = 0;
+    this.pendingHitClaims.length = 0;
     this.resetAndRefill(false);
     this.phase = 'playing';
   }
@@ -2127,6 +2135,93 @@ export class DojoSimulation {
       this.phase = 'ko';
     }
   }
+  public exportLocalPeerSync(inputBits: number): PeerSyncPacket {
+    const f = this.pvpRole === 'guest' ? this.dummy : this.player;
+    this.localPeerSeqCounter += 1;
+    return {
+      seq: this.localPeerSeqCounter,
+      b: (inputBits | 0) & 0x3fff,
+      x: Math.round(f.x * 10) / 10,
+      y: Math.round(f.y * 10) / 10,
+      vx: Math.round(f.vx * 10) / 10,
+      vy: Math.round(f.vy * 10) / 10,
+      fc: f.facing === 1 ? 1 : -1,
+      gr: f.grounded,
+      act: f.action,
+      at: Math.round(f.actionTime * 1000) / 1000,
+      ad: Math.round(f.actionDuration * 1000) / 1000,
+      cs: f.comboStep,
+      en: Math.round(f.energy * 10) / 10,
+      gd: Math.round(f.guardStamina * 10) / 10,
+      awk: Math.round(f.awakeningTimer * 100) / 100,
+    };
+  }
+
+  public applyRemotePeerSync(p: PeerSyncPacket): void {
+    if (this.gameMode !== 'pvp' || !this.pvpRole) return;
+    if (p.seq > 0 && p.seq <= this.lastRemotePeerSeq) return;
+    if (p.seq > 0) this.lastRemotePeerSeq = p.seq;
+
+    // Feed remote input bits so opponent triggers full native combat animations/VFX/SFX
+    if (this.pvpRole === 'host') {
+      this.setRemoteGuestInput(p.b);
+    } else {
+      this.setRemoteHostInput(p.b);
+    }
+
+    // Roblox Client Ownership: ONLY update the REMOTE fighter; NEVER pull or teleport our own local fighter!
+    const remote = this.pvpRole === 'host' ? this.dummy : this.player;
+    if (remote.suspendedTimer <= 0 && remote.adminFloatTimer <= 0) {
+      const clampedX = clamp(p.x, ARENA.LEFT_WALL + 8, ARENA.RIGHT_WALL - 8);
+      const clampedY = clamp(p.y, 120, ARENA.FLOOR_Y);
+      const dx = clampedX - remote.x;
+      const dy = clampedY - remote.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 140) {
+        remote.x = clampedX;
+        remote.y = clampedY;
+        remote.vx = p.vx;
+        remote.vy = p.vy;
+      } else if (dist > 6) {
+        remote.x += dx * 0.45;
+        remote.y += dy * 0.45;
+        remote.vx = remote.vx * 0.55 + p.vx * 0.45;
+        remote.vy = remote.vy * 0.55 + p.vy * 0.45;
+      }
+      remote.facing = p.fc === 1 ? 1 : -1;
+      remote.grounded = p.gr;
+    }
+
+    // Sync non-HP combat meters for accurate opponent visuals
+    remote.energy = clamp(p.en, 0, remote.maxEnergy);
+    remote.guardStamina = clamp(p.gd, 0, remote.maxGuardStamina);
+    remote.awakeningTimer = Math.max(0, p.awk);
+    if (remote.action !== p.act && Math.abs(remote.actionTime - p.at) > 0.22) {
+      remote.action = p.act;
+      remote.actionTime = p.at;
+      remote.actionDuration = p.ad;
+      remote.comboStep = p.cs === 1 || p.cs === 2 || p.cs === 3 || p.cs === 4 ? p.cs : 0;
+    }
+  }
+
+  public drainPendingHitClaims(): HitClaimPacket[] {
+    if (this.pendingHitClaims.length === 0) return [];
+    const out = this.pendingHitClaims.slice();
+    this.pendingHitClaims.length = 0;
+    return out;
+  }
+
+  public applyServerVitals(v: VitalsSyncPacket): void {
+    if (this.gameMode !== 'pvp') return;
+    this.player.hp = clamp(v.p1Hp, 0, this.player.maxHp);
+    this.dummy.hp = clamp(v.p2Hp, 0, this.dummy.maxHp);
+    if (v.winner && !this.winner) {
+      this.winner = v.winner === 'opponent' ? 'bot' : 'player';
+      this.koSlowMoTimer = Math.max(this.koSlowMoTimer, 1.35);
+      this.soundQueue.push({ type: 'heavy_thud' });
+    }
+  }
+
 
   public resetAndRefill(fillEnergy = true): void {
     const isBotMode = this.gameMode === 'bot' || this.gameMode === 'pvp';
@@ -14058,6 +14153,15 @@ export class DojoSimulation {
   }
 
   private applyLethalSafeDamage(target: FighterState, rawDamage: number): void {
+    if (this.gameMode === 'pvp' && rawDamage > 0) {
+      const localAttackedRemote =
+        (this.pvpRole === 'host' && target === this.dummy) ||
+        (this.pvpRole === 'guest' && target === this.player);
+      if (localAttackedRemote) {
+        this.localHitClaimSeq += 1;
+        this.pendingHitClaims.push({ hitId: this.localHitClaimSeq, dmg: Math.max(1, Math.round(rawDamage)) });
+      }
+    }
     const nextHp = target.hp - rawDamage;
     if (this.isGodModeProtected(target)) {
       if (nextHp <= 0) {
@@ -14330,6 +14434,15 @@ export class DojoSimulation {
 
     if (isBlocked) {
       const chip = Math.max(1, Math.round(opts.damage * COMBAT_TUNING.BLOCK_DAMAGE_MULT));
+      if (this.gameMode === 'pvp' && chip > 0) {
+        const localAttackedRemote =
+          (this.pvpRole === 'host' && defender === this.dummy) ||
+          (this.pvpRole === 'guest' && defender === this.player);
+        if (localAttackedRemote) {
+          this.localHitClaimSeq += 1;
+          this.pendingHitClaims.push({ hitId: this.localHitClaimSeq, dmg: chip });
+        }
+      }
       defender.hp = Math.max(1, defender.hp - chip);
       defender.healDelayTimer = COMBAT_TUNING.DUMMY_HEAL_DELAY;
       defender.isHealing = false;

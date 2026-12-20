@@ -20,8 +20,9 @@ const ALLOWED_FIGHTERS = new Set([
 ]);
 
 const ROOM_CODE_RE = /^[A-Z0-9]{4}$/;
+const ACTION_RE = /^[a-z0-9_]{1,24}$/;
 const MAX_FRAME_BYTES = 16384;
-const MAX_MSGS_PER_SEC = 120;
+const MAX_MSGS_PER_SEC = 240;
 
 function isAllowedOrigin(origin) {
   if (!origin || origin === 'null') return false;
@@ -62,6 +63,16 @@ export class MatchRoom {
     this.env = env;
     this.clients = new Map(); // ws -> { slot, fighterId, ready, rematch, winStart, winCount, strikes }
     this.started = false;
+    this.matchState = this.createFreshMatchState();
+  }
+
+  createFreshMatchState() {
+    return {
+      p1Hp: 100,
+      p2Hp: 100,
+      winner: null,
+      seenHits: new Set(),
+    };
   }
 
   async fetch(request) {
@@ -117,6 +128,8 @@ export class MatchRoom {
       winCount: 0,
       strikes: 0,
       lastGuestStateSeq: -1,
+      lastSyncSeq: -1,
+      lastHitMs: 0,
     };
     this.clients.set(server, meta);
 
@@ -196,6 +209,9 @@ export class MatchRoom {
     // 2. Per-socket sliding-window rate limiting
     const now = Date.now();
     if (now - meta.winStart >= 1000) {
+      if (meta.winCount <= MAX_MSGS_PER_SEC) {
+        meta.strikes = 0;
+      }
       meta.winStart = now;
       meta.winCount = 0;
     }
@@ -236,7 +252,8 @@ export class MatchRoom {
         this.broadcast({ type: 'lobby_update', players: lobby });
         if (lobby.host && lobby.guest && lobby.host.ready && lobby.guest.ready && !this.started) {
           this.started = true;
-          for (const info of this.clients.values()) { info.rematch = false; info.lastGuestStateSeq = -1; }
+          this.matchState = this.createFreshMatchState();
+          for (const info of this.clients.values()) { info.rematch = false; info.lastGuestStateSeq = -1; info.lastSyncSeq = -1; info.lastHitMs = 0; }
           this.broadcast({
             type: 'match_start',
             hostFighter: lobby.host.fighterId,
@@ -251,7 +268,8 @@ export class MatchRoom {
         const lobby = this.getLobbyState();
         this.broadcast({ type: 'lobby_update', players: lobby });
         if (lobby.host && lobby.guest && lobby.host.rematch && lobby.guest.rematch) {
-          for (const info of this.clients.values()) { info.rematch = false; info.lastGuestStateSeq = -1; }
+          this.matchState = this.createFreshMatchState();
+          for (const info of this.clients.values()) { info.rematch = false; info.lastGuestStateSeq = -1; info.lastSyncSeq = -1; info.lastHitMs = 0; }
           this.started = true;
           this.broadcast({
             type: 'match_start',
@@ -300,6 +318,63 @@ export class MatchRoom {
         if (meta.slot !== 'host') return;
         if (!msg.s || typeof msg.s !== 'object') return;
         this.broadcast({ type: 'state_snapshot', s: msg.s }, ws);
+        break;
+      }
+      case 'peer_sync': {
+        // Roblox-style symmetric 50-50 peer sync: BOTH host and guest use the exact same compact packet
+        const seq = typeof msg.seq === 'number' && Number.isFinite(msg.seq) ? (msg.seq | 0) : 0;
+        if (seq > 0 && seq <= meta.lastSyncSeq) return; // Drop out-of-order / replayed packets
+        if (seq > 0) meta.lastSyncSeq = seq;
+        const clampNum = (v, min, max, fallback) =>
+          typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+        const b = typeof msg.b === 'number' ? (msg.b | 0) & 0x3fff : 0;
+        const x = clampNum(msg.x, -100, 2600, meta.slot === 'host' ? 720 : 1200);
+        const y = clampNum(msg.y, -400, 1200, 620);
+        const vx = clampNum(msg.vx, -3000, 3000, 0);
+        const vy = clampNum(msg.vy, -3000, 3000, 0);
+        const fc = msg.fc === 1 ? 1 : -1;
+        const gr = Boolean(msg.gr);
+        const act = typeof msg.act === 'string' && ACTION_RE.test(msg.act) ? msg.act : 'idle';
+        const at = clampNum(msg.at, 0, 30, 0);
+        const ad = clampNum(msg.ad, 0, 30, 0);
+        const cs = typeof msg.cs === 'number' && Number.isFinite(msg.cs) ? Math.max(0, Math.min(4, msg.cs | 0)) : 0;
+        const en = clampNum(msg.en, 0, 100, 0);
+        const gd = clampNum(msg.gd, 0, 100, 100);
+        const awk = clampNum(msg.awk, 0, 30, 0);
+        this.broadcast(
+          { type: 'peer_sync', slot: meta.slot, seq, b, x, y, vx, vy, fc, gr, act, at, ad, cs, en, gd, awk },
+          ws
+        );
+        break;
+      }
+      case 'hit_claim': {
+        // Neutral Server-Authoritative HP & KO arbitration (anti-one-shot, anti-spam, anti-self-damage)
+        if (!this.started || this.matchState.winner) return;
+        const hitId = typeof msg.hitId === 'number' && Number.isFinite(msg.hitId) ? (msg.hitId | 0) : 0;
+        const dedupKey = meta.slot + ':' + hitId;
+        if (hitId > 0 && this.matchState.seenHits.has(dedupKey)) return;
+        if (now - meta.lastHitMs < 35) return; // Anti-spam cooldown (max ~28 hits/sec)
+        const rawDmg = typeof msg.dmg === 'number' && Number.isFinite(msg.dmg) ? msg.dmg : 0;
+        if (rawDmg <= 0) return;
+        const dmg = Math.max(1, Math.min(45, Math.round(rawDmg)));
+        meta.lastHitMs = now;
+        if (hitId > 0) {
+          this.matchState.seenHits.add(dedupKey);
+          if (this.matchState.seenHits.size > 512) this.matchState.seenHits.clear();
+        }
+        if (meta.slot === 'host') {
+          this.matchState.p2Hp = Math.max(0, this.matchState.p2Hp - dmg);
+          if (this.matchState.p2Hp <= 0) this.matchState.winner = 'player';
+        } else {
+          this.matchState.p1Hp = Math.max(0, this.matchState.p1Hp - dmg);
+          if (this.matchState.p1Hp <= 0) this.matchState.winner = 'opponent';
+        }
+        this.broadcast({
+          type: 'vitals_sync',
+          p1Hp: this.matchState.p1Hp,
+          p2Hp: this.matchState.p2Hp,
+          winner: this.matchState.winner,
+        });
         break;
       }
       default:

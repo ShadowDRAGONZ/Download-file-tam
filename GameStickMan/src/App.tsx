@@ -237,6 +237,12 @@ export default function App() {
       onGuestState: (gs) => {
         simRef.current?.applyGuestState(gs);
       },
+      onPeerSync: (pkt) => {
+        simRef.current?.applyRemotePeerSync(pkt);
+      },
+      onVitalsSync: (v) => {
+        simRef.current?.applyServerVitals(v);
+      },
       onStateSnapshot: (snap) => {
         const sim = simRef.current;
         if (sim && sim.gameMode === 'pvp' && sim.pvpRole === 'guest') {
@@ -862,22 +868,9 @@ export default function App() {
         edgeQueueRef.current.subSkill = false;
         edgeQueueRef.current.ultimate = false;
 
-        // Dual-Sim Online PvP: BOTH Host & Guest run full 60Hz combat sim for 100% native VFX & 0ms local feel!
-        if (sim.gameMode === 'pvp' && sim.phase === 'playing') {
-          const bits = encodeInputBits(input);
-          inputHeartbeatTick += 1;
-          const hasEdgeAction = (bits & 0x07f4) !== 0;
-          if (hasEdgeAction || bits !== lastSentInputBits || inputHeartbeatTick >= 6) {
-            lastSentInputBits = bits;
-            inputHeartbeatTick = 0;
-            pvpSeqRef.current += 1;
-            if (sim.pvpRole === 'guest') {
-              pvpRef.current?.sendGuestInput(bits, pvpSeqRef.current);
-            } else if (sim.pvpRole === 'host') {
-              pvpRef.current?.sendHostInput(bits, pvpSeqRef.current);
-            }
-          }
-        }
+        // Roblox-Style Neutral Room Server Online PvP: 50-50 symmetric coalesced 30Hz peer_sync + server vitals!
+        const pvpBits = sim.gameMode === 'pvp' && sim.phase === 'playing' ? encodeInputBits(input) : 0;
+        const hasPvpEdgeAction = (pvpBits & 0x07f4) !== 0;
         sim.step(ARENA.FIXED_DT, input);
         const sounds = sim.drainSounds();
         for (let i = 0; i < sounds.length; i++) {
@@ -885,10 +878,15 @@ export default function App() {
         }
         if (sim.gameMode === 'pvp' && sim.phase === 'playing') {
           pvpTickRef.current += 1;
-          if (sim.pvpRole === 'host' && pvpTickRef.current % 3 === 0) {
-            pvpRef.current?.sendSnapshot(sim.exportNetSnapshot());
-          } else if (sim.pvpRole === 'guest' && pvpTickRef.current % 2 === 0) {
-            pvpRef.current?.sendGuestState(sim.exportGuestState());
+          inputHeartbeatTick += 1;
+          if (hasPvpEdgeAction || pvpTickRef.current % 2 === 0 || (pvpBits !== lastSentInputBits && inputHeartbeatTick >= 2)) {
+            lastSentInputBits = pvpBits;
+            inputHeartbeatTick = 0;
+            pvpRef.current?.sendPeerSync(sim.exportLocalPeerSync(pvpBits));
+          }
+          const claims = sim.drainPendingHitClaims();
+          for (let i = 0; i < claims.length; i++) {
+            pvpRef.current?.sendHitClaim(claims[i]);
           }
         }
 

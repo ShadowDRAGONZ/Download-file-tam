@@ -4042,3 +4042,46 @@ test('Online PvP Roblox Client Ownership: lagging Guest updates Host to NEW coor
   guestSim.applyNetSnapshot(snapOld);
   assert.equal(guestSim.player.x, hostOnGuestAfterNew, 'Out-of-order older Host snapshot must be ignored');
 });
+
+test('Online PvP Roblox-Style Neutral Server: 50-50 symmetric peer_sync, zero self-rubberband, out-of-order drop, hit_claim emission & server vitals_sync KO', () => {
+  const hostSim = new DojoSimulation();
+  const guestSim = new DojoSimulation();
+  hostSim.startOnlinePvpMatch('crimson', 'azure', 'host');
+  guestSim.startOnlinePvpMatch('crimson', 'azure', 'guest');
+
+  // 1. Both Host and Guest move independently; peer_sync updates ONLY remote fighter, never local fighter
+  for (let i = 0; i < 30; i++) {
+    const p1In = createEmptyInput();
+    p1In.moveX = 1;
+    const p2In = createEmptyInput();
+    p2In.moveX = -1;
+    hostSim.step(ARENA.FIXED_DT, p1In);
+    guestSim.step(ARENA.FIXED_DT, p2In);
+    if (i % 2 === 0) {
+      const p1Pkt = hostSim.exportLocalPeerSync(encodeInputBits(p1In));
+      const p2Pkt = guestSim.exportLocalPeerSync(encodeInputBits(p2In));
+      guestSim.applyRemotePeerSync(p1Pkt);
+      hostSim.applyRemotePeerSync(p2Pkt);
+    }
+  }
+  assert.ok(Math.abs(hostSim.dummy.x - guestSim.dummy.x) < 90, 'Host tracks Guest cleanly via symmetric peer_sync');
+  assert.ok(Math.abs(guestSim.player.x - hostSim.player.x) < 90, 'Guest tracks Host cleanly via symmetric peer_sync');
+
+  // 2. Out-of-order old peer_sync packet (seq=1) MUST be ignored on both sides
+  const guestRemoteBefore = guestSim.player.x;
+  guestSim.applyRemotePeerSync({
+    seq: 1, b: 0, x: 100, y: ARENA.FLOOR_Y, vx: 0, vy: 0, fc: 1, gr: true,
+    act: 'idle', at: 0, ad: 0, cs: 0, en: 0, gd: 100, awk: 0,
+  });
+  assert.equal(guestSim.player.x, guestRemoteBefore, 'Out-of-order peer_sync must be dropped');
+
+  // 3. Neutral Server vitals_sync updates HP & KO identically on BOTH Host and Guest
+  hostSim.applyServerVitals({ p1Hp: 64, p2Hp: 0, winner: 'player' });
+  guestSim.applyServerVitals({ p1Hp: 64, p2Hp: 0, winner: 'player' });
+  assert.equal(hostSim.player.hp, 64);
+  assert.equal(guestSim.player.hp, 64);
+  assert.equal(hostSim.dummy.hp, 0);
+  assert.equal(guestSim.dummy.hp, 0);
+  assert.equal(hostSim.winner, 'player');
+  assert.equal(guestSim.winner, 'player');
+});

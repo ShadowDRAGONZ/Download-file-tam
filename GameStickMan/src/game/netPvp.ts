@@ -55,6 +55,36 @@ export interface NetFighterSnapshot {
   gr: boolean;
 }
 
+export interface PeerSyncPacket {
+  slot?: PvpSlot;
+  seq: number;
+  b: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  fc: 1 | -1;
+  gr: boolean;
+  act: FighterAction;
+  at: number;
+  ad: number;
+  cs: number;
+  en: number;
+  gd: number;
+  awk: number;
+}
+
+export interface HitClaimPacket {
+  hitId: number;
+  dmg: number;
+}
+
+export interface VitalsSyncPacket {
+  p1Hp: number;
+  p2Hp: number;
+  winner: 'player' | 'opponent' | null;
+}
+
 export interface GuestStateSync {
   x: number;
   y: number;
@@ -149,12 +179,18 @@ export interface PvpClientCallbacks {
   onGuestInput: (bits: number, seq: number) => void;
   onHostInput?: (bits: number, seq: number) => void;
   onGuestState?: (state: GuestStateSync) => void;
+  onPeerSync?: (packet: PeerSyncPacket) => void;
+  onVitalsSync?: (vitals: VitalsSyncPacket) => void;
   onStateSnapshot: (snap: PvpStateSnapshot) => void;
 }
 
 export class PvpClient {
   private ws: WebSocket | null = null;
   private pingTimer: number | null = null;
+  private reconnectTimer: number | null = null;
+  private reconnectAttempts = 0;
+  private intentionalDisconnect = false;
+  private lastFighterId: FighterId = 'crimson';
   private callbacks: PvpClientCallbacks;
   public state: PvpLobbyState = {
     connected: false,
@@ -183,6 +219,8 @@ export class PvpClient {
 
   public async quickMatch(initialFighter: FighterId): Promise<void> {
     this.disconnect();
+    this.intentionalDisconnect = false;
+    this.reconnectAttempts = 0;
     this.state.connecting = true;
     this.state.error = null;
     this.emit();
@@ -221,12 +259,14 @@ export class PvpClient {
     const safeFighter: FighterId = ALLOWED_PVP_FIGHTERS.has(initialFighter)
       ? initialFighter
       : 'crimson';
+    this.lastFighterId = safeFighter;
 
     try {
       const ws = new WebSocket(`${PVP_WS_ORIGIN}/ws/room/${code}`);
       this.ws = ws;
 
       ws.onopen = () => {
+        this.reconnectAttempts = 0;
         this.state.connecting = false;
         this.state.connected = true;
         this.state.error = null;
@@ -316,6 +356,37 @@ export class PvpClient {
               });
             }
             break;
+          case 'peer_sync':
+            if (typeof msg.x === 'number' && Number.isFinite(msg.x) && typeof msg.y === 'number' && Number.isFinite(msg.y)) {
+              this.callbacks.onPeerSync?.({
+                slot: msg.slot === 'guest' ? 'guest' : 'host',
+                seq: typeof msg.seq === 'number' && Number.isFinite(msg.seq) ? (msg.seq | 0) : 0,
+                b: typeof msg.b === 'number' ? (msg.b | 0) & 0x3fff : 0,
+                x: msg.x,
+                y: msg.y,
+                vx: typeof msg.vx === 'number' && Number.isFinite(msg.vx) ? msg.vx : 0,
+                vy: typeof msg.vy === 'number' && Number.isFinite(msg.vy) ? msg.vy : 0,
+                fc: msg.fc === 1 ? 1 : -1,
+                gr: Boolean(msg.gr),
+                act: (typeof msg.act === 'string' ? msg.act : 'idle') as FighterAction,
+                at: typeof msg.at === 'number' && Number.isFinite(msg.at) ? msg.at : 0,
+                ad: typeof msg.ad === 'number' && Number.isFinite(msg.ad) ? msg.ad : 0,
+                cs: typeof msg.cs === 'number' && Number.isFinite(msg.cs) ? (msg.cs | 0) : 0,
+                en: typeof msg.en === 'number' && Number.isFinite(msg.en) ? msg.en : 0,
+                gd: typeof msg.gd === 'number' && Number.isFinite(msg.gd) ? msg.gd : 100,
+                awk: typeof msg.awk === 'number' && Number.isFinite(msg.awk) ? msg.awk : 0,
+              });
+            }
+            break;
+          case 'vitals_sync':
+            if (typeof msg.p1Hp === 'number' && typeof msg.p2Hp === 'number') {
+              this.callbacks.onVitalsSync?.({
+                p1Hp: msg.p1Hp,
+                p2Hp: msg.p2Hp,
+                winner: msg.winner === 'player' || msg.winner === 'opponent' ? msg.winner : null,
+              });
+            }
+            break;
           case 'state_snapshot':
             if (msg.s && typeof msg.s === 'object') {
               this.callbacks.onStateSnapshot(msg.s as PvpStateSnapshot);
@@ -340,6 +411,19 @@ export class PvpClient {
         this.state.connected = false;
         this.state.connecting = false;
         this.emit();
+        if (!this.intentionalDisconnect && this.state.roomCode.length === 4 && this.reconnectAttempts < 3) {
+          this.reconnectAttempts += 1;
+          const delayMs = this.reconnectAttempts * 800;
+          const retryCode = this.state.roomCode;
+          const retryFighter = this.lastFighterId;
+          if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = window.setTimeout(() => {
+            this.reconnectTimer = null;
+            if (!this.intentionalDisconnect && !this.state.connected) {
+              this.connectRoom(retryCode, retryFighter);
+            }
+          }, delayMs);
+        }
       };
     } catch {
       this.state.connecting = false;
@@ -387,7 +471,20 @@ export class PvpClient {
     this.send({ type: 'state_snapshot', s: snap });
   }
 
+  public sendPeerSync(packet: PeerSyncPacket): void {
+    this.send({ type: 'peer_sync', ...packet });
+  }
+
+  public sendHitClaim(claim: HitClaimPacket): void {
+    this.send({ type: 'hit_claim', hitId: claim.hitId, dmg: claim.dmg });
+  }
+
   public disconnect(): void {
+    this.intentionalDisconnect = true;
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.pingTimer !== null) {
       clearInterval(this.pingTimer);
       this.pingTimer = null;
