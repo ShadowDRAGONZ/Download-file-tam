@@ -3663,6 +3663,27 @@ export class DojoRenderer {
       ctx.moveTo(-crestR * 0.36, crestR * 0.04);
       ctx.lineTo(-crestR * 0.16, -crestR * 0.12);
       ctx.stroke();
+    } else if (fighterId === 'physicist') {
+      // THE PHYSICIST Monochrome Singularity & Orbital Atom Crest
+      ctx.fillStyle = '#020617';
+      ctx.beginPath();
+      ctx.arc(0, 0, crestR * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, crestR * 0.25, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 3; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI) / 3 + 0.35);
+        ctx.strokeStyle = i === 0 ? '#F8FAFC' : '#CBD5E1';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, crestR * 0.56, crestR * 0.2, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     } else if (fighterId === 'horse') {
       // Apex Stallion Crest: Iron Horseshoe U-arc + Sleek Black Gangster Sunglasses + Golden Specular Glint
       ctx.strokeStyle = '#F59E0B';
@@ -6709,8 +6730,32 @@ export class DojoRenderer {
       ctx.globalAlpha = 0.55;
       drawLimbs('#00FF66', 2.4);
       ctx.restore();
+    } else if (drawRim && fighterId === 'physicist') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = isTransformed ? 0.85 : 0.62;
+      drawLimbs('#F8FAFC', isTransformed ? 3.0 : 2.1);
+      ctx.restore();
     }
-    drawLimbs(bodyColor, 0);
+    drawLimbs(fighterId === 'physicist' && drawRim ? '#1E293B' : bodyColor, 0);
+    if (fighterId === 'physicist' && drawRim) {
+      // Crisp monochrome physicist rim-lit spectacles + silver wrist accents
+      ctx.save();
+      const fDir = fighter ? fighter.facing : 1;
+      ctx.strokeStyle = '#F8FAFC';
+      ctx.lineWidth = 1.6;
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.22)';
+      ctx.beginPath();
+      ctx.arc(pose.head.x + fDir * 4.5, pose.head.y - 1, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#E2E8F0';
+      ctx.beginPath();
+      ctx.arc(pose.handR.x, pose.handR.y, 2.8, 0, Math.PI * 2);
+      ctx.arc(pose.handL.x, pose.handL.y, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // Training Dummy target markings
     if (fighterId === null && drawRim) {

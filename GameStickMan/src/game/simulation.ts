@@ -4,6 +4,7 @@ import {
   PHYSICIST_TUNING,
   createPhysicistSceneState,
   cleanupPhysicistState,
+  triggerPhysicistSnapSpark,
   spawnPhysicistFormula,
   spawnPhysicistDebris,
   physicistCanTriggerFlash,
@@ -5280,6 +5281,22 @@ export class DojoSimulation {
           };
     if (this.physicistScene.activeSkill !== 'none' && this.awakeningCutsceneTimer <= 0 && this.koSlowMoTimer <= 0) {
       this.updatePhysicistScene(dt);
+    } else if (this.awakeningCutsceneTimer <= 0) {
+      const ps = this.physicistScene;
+      ps.chromaticKick = Math.max(0, ps.chromaticKick - dt * 2.5);
+      if (ps.snapSpark.active) {
+        ps.snapSpark.life -= dt;
+        if (ps.snapSpark.life <= 0) ps.snapSpark.active = false;
+      }
+      for (let i = ps.formulas.length - 1; i >= 0; i--) {
+        const m = ps.formulas[i];
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        m.life -= dt;
+        const ratio = clamp(m.life / Math.max(0.01, m.maxLife), 0, 1);
+        m.alpha = ratio < 0.4 ? (ratio / 0.4) * (ratio / 0.4) : 1;
+        if (m.life <= 0) ps.formulas.splice(i, 1);
+      }
     }
     this.updateCombatant(this.player, this.dummy, simDt, effectivePlayerInput);
 
@@ -6792,6 +6809,13 @@ export class DojoSimulation {
   private updateTrainingDummy(dt: number): void {
     const d = this.dummy;
     const p = this.player;
+    if (this.isPhysicistControllingTarget(d)) {
+      d.action = 'hurt';
+      d.actionTime += dt;
+      d.vx = 0;
+      d.vy = 0;
+      return;
+    }
 
     if (d.suspendedTimer > 0) {
       d.action = 'hurt';
@@ -8678,7 +8702,7 @@ export class DojoSimulation {
             f.y - 68 - stepIdx * 6,
             f.facing * 45,
             -22,
-            0.48,
+            0.36,
             isFinisher ? 1.15 : 0.92
           );
           if (isFinisher) {
@@ -17720,8 +17744,40 @@ export class DojoSimulation {
     }
   }
 
+  public isPhysicistControllingTarget(f: FighterState): boolean {
+    const s = this.physicistScene;
+    return (
+      s.activeSkill !== 'none' &&
+      s.activeSkill !== 'base_s1' &&
+      s.hitLanded &&
+      !s.whiffed &&
+      s.ownerSlot !== null &&
+      s.ownerSlot !== f.slot
+    );
+  }
+
   public cleanupPhysicistAll(): void {
+    const owner = this.physicistScene.ownerSlot === 'player' ? this.player : this.physicistScene.ownerSlot === 'opponent' ? this.dummy : null;
+    const target = this.physicistScene.ownerSlot === 'player' ? this.dummy : this.physicistScene.ownerSlot === 'opponent' ? this.player : null;
     cleanupPhysicistState(this.physicistScene, this.player, this.dummy);
+    if (owner) {
+      if (owner.action === 'skill1' || owner.action === 'skill2') {
+        owner.action = owner.grounded ? 'idle' : 'fall';
+      }
+      owner.actionTime = 0;
+      owner.actionDuration = 0;
+      owner.recoveryTimer = 0;
+      owner.skillLockoutTimer = 0;
+    }
+    if (target) {
+      if (target.hitstunTimer > 0.35) target.hitstunTimer = 0;
+      target.staggerTimer = 0;
+      target.suspendedTimer = 0;
+      if (target.grounded && target.action === 'hurt' && target.hitstunTimer <= 0) {
+        target.action = 'idle';
+        target.actionTime = 0;
+      }
+    }
     if (this.koSlowMoTimer <= 0 && this.slowMoTimer <= 0) {
       this.timeScale = 1;
     }
@@ -17737,6 +17793,8 @@ export class DojoSimulation {
     s.duration = PHYSICIST_TUNING.AWAKENING_CUTSCENE_DURATION;
     s.hitLanded = true;
     s.timeScaleOverride = 1.0;
+    f.physicistSkillTag = 'awakening';
+    f.physicistHitActive = true;
     s.apple.active = true;
     s.apple.x = clamp(f.x + f.facing * 180, ARENA.LEFT_WALL + 140, ARENA.RIGHT_WALL - 140);
     s.apple.y = ARENA.FLOOR_Y - 540;
@@ -17757,8 +17815,12 @@ export class DojoSimulation {
       this.initPhysicistAwakeningScene(actor, _opp);
     }
     s.elapsed = elapsed;
+    actor.physicistSkillTag = 'awakening';
+    if (s.snapSpark.active) {
+      s.snapSpark.life -= dt;
+      if (s.snapSpark.life <= 0) s.snapSpark.active = false;
+    }
 
-    // 0.0s-4.5s: Falling Silver-White Apple tracked by camera
     if (elapsed < 4.5) {
       const p = clamp(elapsed / 4.5, 0, 1);
       const eased = p * p * 0.85 + p * 0.15;
@@ -17766,7 +17828,6 @@ export class DojoSimulation {
       s.apple.y = ARENA.FLOOR_Y - 540 + eased * (540 - 16);
       s.cameraOverride = { x: s.apple.x, y: Math.min(ARENA.FLOOR_Y - 70, s.apple.y), zoom: 1.55 - p * 0.12 };
     } else if (elapsed < 10.5) {
-      // 4.5s-10.5s: Floor impact, gravity well warp & erupting formulas
       s.apple.y = ARENA.FLOOR_Y - 12;
       if (!s.hitSet.has('apple_impact')) {
         s.hitSet.add('apple_impact');
@@ -17774,26 +17835,25 @@ export class DojoSimulation {
         this.soundQueue.push({ type: 'space_warp' });
         this.spawnShockwave(s.apple.x, ARENA.FLOOR_Y - 6, 260, '#e2e8f0', 5.2, 0.35, 0.35, false);
         this.addShake(0.42, 0, 1);
-        spawnPhysicistFormula(s, 'Fg = G·m₁m₂/r²', s.apple.x, ARENA.FLOOR_Y - 48, 0, -34, 4.2, 1.25, 0.25);
+        spawnPhysicistFormula(s, 'Fg = G·m₁m₂/r²', s.apple.x, ARENA.FLOOR_Y - 48, 0, -34, 2.0, 1.25, 0.25);
       }
       const p = clamp((elapsed - 4.5) / 6.0, 0, 1);
       s.apple.warpStrength = 0.4 + p * 0.95;
       if (elapsed > 6.0 && !s.hitSet.has('f_einstein')) {
         s.hitSet.add('f_einstein');
         this.soundQueue.push({ type: 'gravity_pull' });
-        spawnPhysicistFormula(s, 'Gμν = (8πG/c⁴)Tμν', s.apple.x - 95, ARENA.FLOOR_Y - 120, 18, -28, 3.8, 1.12, 0.35);
+        spawnPhysicistFormula(s, 'Gμν = (8πG/c⁴)Tμν', s.apple.x - 95, ARENA.FLOOR_Y - 120, 18, -28, 1.8, 1.12, 0.35);
       }
       if (elapsed > 7.6 && !s.hitSet.has('f_emc2')) {
         s.hitSet.add('f_emc2');
-        spawnPhysicistFormula(s, 'E = mc²', s.apple.x + 95, ARENA.FLOOR_Y - 145, -16, -26, 3.4, 1.28, 0.35);
+        spawnPhysicistFormula(s, 'E = mc²', s.apple.x + 95, ARENA.FLOOR_Y - 145, -16, -26, 1.7, 1.28, 0.35);
       }
       if (elapsed > 9.0 && !s.hitSet.has('f_schro')) {
         s.hitSet.add('f_schro');
-        spawnPhysicistFormula(s, 'iℏ ∂ψ/∂t = Ĥψ', s.apple.x, ARENA.FLOOR_Y - 185, 0, -22, 3.0, 1.12, 0.35);
+        spawnPhysicistFormula(s, 'iℏ ∂ψ/∂t = Ĥψ', s.apple.x, ARENA.FLOOR_Y - 185, 0, -22, 1.5, 1.12, 0.35);
       }
       s.cameraOverride = { x: s.apple.x, y: ARENA.FLOOR_Y - 105, zoom: 1.28 - p * 0.14 };
     } else if (elapsed < 13.8) {
-      // 10.5s-13.8s: Camera pans smoothly to THE PHYSICIST
       const p = clamp((elapsed - 10.5) / 3.3, 0, 1);
       const smooth = p * p * (3 - 2 * p);
       s.apple.active = false;
@@ -17804,14 +17864,15 @@ export class DojoSimulation {
         zoom: 1.14 + smooth * 0.34,
       };
     } else {
-      // 13.8s-15.0s: Finger snap + shockwave + subtle chromatic kick
       s.apple.impacted = false;
       s.cameraOverride = { x: actor.x, y: actor.y - 84, zoom: 1.48 };
       if (!s.hitSet.has('awaken_snap')) {
         s.hitSet.add('awaken_snap');
         s.chromaticKick = 1.0;
+        const actorPose = actor.slot === 'player' ? this.playerPose : this.dummyPose;
+        triggerPhysicistSnapSpark(s, actorPose.handR.x, actorPose.handR.y, 0.65);
         this.soundQueue.push({ type: 'physicist_snap' });
-        this.spawnShockwave(actor.x, actor.y - 68, 300, '#ffffff', 6.4, 0.32, 0.9, true);
+        this.spawnShockwave(actorPose.handR.x, actorPose.handR.y, 300, '#ffffff', 6.4, 0.32, 0.9, true);
         if (physicistCanTriggerFlash(s, this.worldTime)) {
           this.triggerImpactFlash('bw', 2);
         }
@@ -17824,7 +17885,8 @@ export class DojoSimulation {
       m.x += m.vx * dt;
       m.y += m.vy * dt;
       m.life -= dt;
-      m.alpha = clamp(m.life / Math.max(0.01, m.maxLife), 0, 1);
+      const ratio = clamp(m.life / Math.max(0.01, m.maxLife), 0, 1);
+      m.alpha = ratio < 0.4 ? (ratio / 0.4) * (ratio / 0.4) : 1;
       if (m.life <= 0) s.formulas.splice(i, 1);
     }
   }
@@ -17848,19 +17910,26 @@ export class DojoSimulation {
     if (!isAwakened) {
       s.activeSkill = 'base_s1';
       s.duration = PHYSICIST_TUNING.BASE_S1_DURATION;
+      f.physicistSkillTag = 'base_s1';
+      f.physicistHitActive = false;
       f.actionDuration = PHYSICIST_TUNING.BASE_S1_DURATION;
       f.skill1Cooldown = PHYSICIST_TUNING.BASE_S1_COOLDOWN;
-      this.soundQueue.push({ type: 'physicist_snap' });
-      const midX = (f.x + opp.x) * 0.5;
-      spawnPhysicistFormula(s, 'Fg = G·m₁m₂/r²', midX, f.y - 96, 0, -8, 3.2, 1.08, 0.15);
-      spawnPhysicistFormula(s, '∇·g = -4πGρ', midX, f.y - 62, 0, -5, 3.2, 0.96, 0.15);
     } else {
       s.activeSkill = 'ult_s1';
       s.duration = PHYSICIST_TUNING.ULT_S1_HIT_DURATION;
+      f.physicistSkillTag = 'ult_s1';
+      f.physicistHitActive = false;
       f.actionDuration = PHYSICIST_TUNING.ULT_S1_HIT_DURATION;
       f.skill1Cooldown = PHYSICIST_TUNING.ULT_S1_COOLDOWN;
       this.soundQueue.push({ type: 'space_warp' });
-      spawnPhysicistFormula(s, 'rs = 2GM/c²', f.x + f.facing * 86, f.y - 72, f.facing * 35, -14, 1.4, 1.05, 0.25);
+      const pose = f.slot === 'player' ? this.playerPose : this.dummyPose;
+      s.lanceBeam.active = true;
+      s.lanceBeam.x1 = pose.handR.x;
+      s.lanceBeam.y1 = pose.handR.y;
+      s.lanceBeam.x2 = clamp(f.x + f.facing * PHYSICIST_TUNING.ULT_S1_PROBE_RANGE, ARENA.LEFT_WALL + 20, ARENA.RIGHT_WALL - 20);
+      s.lanceBeam.y2 = pose.handR.y;
+      s.lanceBeam.alpha = 1;
+      spawnPhysicistFormula(s, 'rs = 2GM/c²', f.x + f.facing * 120, f.y - 84, f.facing * 45, -10, 0.9, 1.05, 0.2);
     }
   }
 
@@ -17887,24 +17956,28 @@ export class DojoSimulation {
     if (!isAwakened) {
       s.activeSkill = 'base_s2';
       s.duration = PHYSICIST_TUNING.BASE_S2_HIT_DURATION;
+      f.physicistSkillTag = 'base_s2';
+      f.physicistHitActive = false;
       f.actionDuration = PHYSICIST_TUNING.BASE_S2_HIT_DURATION;
       f.skill2Cooldown = PHYSICIST_TUNING.BASE_S2_COOLDOWN;
       s.vectorRail.active = true;
-      s.vectorRail.x1 = f.x + f.facing * 26;
-      s.vectorRail.x2 = clamp(f.x + f.facing * 560, ARENA.LEFT_WALL + 24, ARENA.RIGHT_WALL - 24);
-      s.vectorRail.y = ARENA.FLOOR_Y - 46;
+      s.vectorRail.x1 = f.x + f.facing * 36;
+      s.vectorRail.x2 = clamp(f.x + f.facing * 580, ARENA.LEFT_WALL + 24, ARENA.RIGHT_WALL - 24);
+      s.vectorRail.y = ARENA.FLOOR_Y - 56;
       s.vectorRail.facing = f.facing;
       s.vectorRail.alpha = 1;
       this.soundQueue.push({ type: 'space_warp' });
-      spawnPhysicistFormula(s, 'v = Δx/Δt', f.x + f.facing * 120, ARENA.FLOOR_Y - 76, f.facing * 45, 0, 1.5, 0.96, 0.1);
-      spawnPhysicistFormula(s, 'a = dv/dt', f.x + f.facing * 240, ARENA.FLOOR_Y - 52, f.facing * 55, 0, 1.5, 0.92, 0.1);
+      spawnPhysicistFormula(s, 'v = Δx/Δt', f.x + f.facing * 145, ARENA.FLOOR_Y - 82, f.facing * 45, 0, 0.95, 0.96, 0.1);
+      spawnPhysicistFormula(s, 'a = dv/dt', f.x + f.facing * 280, ARENA.FLOOR_Y - 62, f.facing * 55, 0, 0.95, 0.92, 0.1);
     } else {
       s.activeSkill = 'ult_s2';
       s.duration = PHYSICIST_TUNING.ULT_S2_HIT_DURATION;
+      f.physicistSkillTag = 'ult_s2';
+      f.physicistHitActive = false;
       f.actionDuration = PHYSICIST_TUNING.ULT_S2_HIT_DURATION;
       f.skill2Cooldown = PHYSICIST_TUNING.ULT_S2_COOLDOWN;
       this.soundQueue.push({ type: 'gravity_pull' });
-      spawnPhysicistFormula(s, 'F = -∇U', f.x + f.facing * 92, f.y - 68, f.facing * 24, -8, 1.4, 1.1, 0.2);
+      spawnPhysicistFormula(s, 'F = -∇U', f.x + f.facing * 110, f.y - 78, f.facing * 28, -8, 0.95, 1.1, 0.2);
     }
   }
 
@@ -17921,12 +17994,15 @@ export class DojoSimulation {
     s.blocked = false;
     s.hitLanded = true;
     s.branchWindowOpen = false;
+    s.countdownNumber = 0;
     s.hitSet.clear();
     s.timeScaleOverride = 1.0;
+    f.physicistSkillTag = 'ult_chain_12';
+    f.physicistHitActive = true;
     s.sphere.active = true;
     s.sphere.x = clamp(prevSphereX, ARENA.LEFT_WALL + 220, ARENA.RIGHT_WALL - 220);
     s.sphere.y = Math.min(prevSphereY, ARENA.FLOOR_Y - 260);
-    s.sphere.radius = Math.max(52, s.sphere.radius);
+    s.sphere.radius = Math.max(56, s.sphere.radius);
     s.sphere.burning = false;
     s.sphere.fractured = false;
     s.sphere.crackProgress = 0;
@@ -17937,7 +18013,7 @@ export class DojoSimulation {
     s.blackHole.vanishPop = 0;
     s.blackHole.x = s.sphere.x;
     s.blackHole.y = s.sphere.y;
-    s.blackHole.radius = 26;
+    s.blackHole.radius = 28;
     s.blackHole.intensity = 1;
     f.action = 'skill2';
     f.actionTime = 0;
@@ -17950,8 +18026,8 @@ export class DojoSimulation {
     opp.vy = 0;
     opp.grounded = false;
     this.soundQueue.push({ type: 'black_hole_hum' });
-    spawnPhysicistFormula(s, 'E = mc²', s.sphere.x - 110, s.sphere.y - 80, 12, 4, 6.0, 1.25, 0.3);
-    spawnPhysicistFormula(s, 'Gμν = (8πG/c⁴)Tμν', s.sphere.x + 110, s.sphere.y - 80, -12, 4, 6.0, 1.15, 0.3);
+    spawnPhysicistFormula(s, 'E = mc²', s.sphere.x - 110, s.sphere.y - 80, 12, 4, 2.0, 1.25, 0.3);
+    spawnPhysicistFormula(s, 'Gμν = (8πG/c⁴)Tμν', s.sphere.x + 110, s.sphere.y - 80, -12, 4, 2.0, 1.15, 0.3);
   }
 
   private updatePhysicistScene(dt: number): void {
@@ -17965,15 +18041,20 @@ export class DojoSimulation {
 
     s.elapsed += dt;
     s.chromaticKick = Math.max(0, s.chromaticKick - dt * 2.5);
+    if (s.snapSpark.active) {
+      s.snapSpark.life -= dt;
+      if (s.snapSpark.life <= 0) s.snapSpark.active = false;
+    }
     f.actionTime = s.elapsed;
+    const fPose = f.slot === 'player' ? this.playerPose : this.dummyPose;
 
-    // Tick pooled formulas and debris cleanly
     for (let i = s.formulas.length - 1; i >= 0; i--) {
       const m = s.formulas[i];
       m.x += m.vx * dt;
       m.y += m.vy * dt;
       m.life -= dt;
-      m.alpha = clamp(m.life / Math.max(0.01, m.maxLife), 0, 1);
+      const ratio = clamp(m.life / Math.max(0.01, m.maxLife), 0, 1);
+      m.alpha = ratio < 0.4 ? (ratio / 0.4) * (ratio / 0.4) : 1;
       if (m.life <= 0) s.formulas.splice(i, 1);
     }
     for (let i = s.debris.length - 1; i >= 0; i--) {
@@ -17999,47 +18080,74 @@ export class DojoSimulation {
 
     const t = s.elapsed;
 
-    // ─── BASE S1: > GRAVITY SNAP & WARP PUNCH (Exact 8.0s | Blockable) ───
+    // ─── BASE S1: > GRAVITY SNAP & WARP PUNCH (Exact 8.0s | Wide 580px Pull | Crisp Finger Snap!) ───
     if (s.activeSkill === 'base_s1') {
+      f.physicistSkillTag = 'base_s1';
       f.vx = approach(f.vx, 0, 1800 * dt);
+
+      if (t >= 0.35 && !s.hitSet.has('s1_snap_star')) {
+        s.hitSet.add('s1_snap_star');
+        this.soundQueue.push({ type: 'physicist_snap' });
+        triggerPhysicistSnapSpark(s, fPose.handR.x, fPose.handR.y, 0.55);
+        this.spawnShockwave(fPose.handR.x, fPose.handR.y, 95, '#FFFFFF', 3.4, 0.24, 0.85, false);
+        const midX = (f.x + opp.x) * 0.5;
+        spawnPhysicistFormula(s, 'Fg = G·m₁m₂/r²', midX, f.y - 102, 0, -6, 1.5, 1.08, 0.15);
+        spawnPhysicistFormula(s, '∇·g = -4πGρ', midX, f.y - 70, 0, -4, 1.5, 0.96, 0.15);
+      }
+
       if (t >= 1.2 && t < 3.6) {
         if (!s.hitSet.has('s1_pull_sfx')) {
           s.hitSet.add('s1_pull_sfx');
           this.soundQueue.push({ type: 'gravity_pull' });
         }
-        const targetX = clamp(f.x + f.facing * 72, ARENA.LEFT_WALL + 24, ARENA.RIGHT_WALL - 24);
-        const dx = targetX - opp.x;
-        if (Math.abs(dx) > 12) {
-          const isBlocking = opp.action === 'block';
-          const pullSpeed = isBlocking ? 115 : 390;
-          const dir = Math.sign(dx);
-          opp.vx = approach(opp.vx, dir * pullSpeed, 1800 * dt);
-          opp.x = clamp(opp.x + opp.vx * dt, ARENA.LEFT_WALL + 14, ARENA.RIGHT_WALL - 14);
+        const distToOpp = Math.abs(opp.x - f.x);
+        const inPullRange = distToOpp <= PHYSICIST_TUNING.BASE_S1_PULL_RANGE;
+        s.gravityPull.active = inPullRange;
+        s.gravityPull.originX = fPose.handR.x;
+        s.gravityPull.originY = fPose.handR.y;
+        s.gravityPull.targetX = opp.x;
+        s.gravityPull.targetY = opp.y - 54;
+        s.gravityPull.strength = 1;
+
+        if (inPullRange) {
+          const targetX = clamp(f.x + f.facing * 74, ARENA.LEFT_WALL + 24, ARENA.RIGHT_WALL - 24);
+          const dx = targetX - opp.x;
+          if (Math.abs(dx) > 10) {
+            const isBlocking = opp.action === 'block';
+            const pullSpeed = isBlocking ? 140 : 480;
+            const dir = Math.sign(dx);
+            opp.vx = approach(opp.vx, dir * pullSpeed, 2400 * dt);
+            opp.x = clamp(opp.x + opp.vx * dt, ARENA.LEFT_WALL + 14, ARENA.RIGHT_WALL - 14);
+          }
         }
-      } else if (t >= 3.6 && t < 5.8) {
+      } else {
+        s.gravityPull.active = false;
+      }
+
+      if (t >= 3.6 && t < 5.8) {
         if (!s.hitSet.has('s1_charge')) {
           s.hitSet.add('s1_charge');
           this.soundQueue.push({ type: 'space_warp' });
-          const fx = f.x - f.facing * 24;
-          const fy = f.y - 58;
-          spawnPhysicistFormula(s, 'F = ma', fx - 28, fy - 18, 12, 8, 2.2, 0.95, 0.25);
-          spawnPhysicistFormula(s, 'p = mv', fx + 28, fy - 18, -12, 8, 2.2, 0.92, 0.25);
-          spawnPhysicistFormula(s, 'Δp = F·Δt', fx, fy + 16, 0, -8, 2.2, 0.9, 0.25);
+          const hx = fPose.handR.x;
+          const hy = fPose.handR.y;
+          spawnPhysicistFormula(s, 'F = ma', hx - 22, hy - 22, 10, 6, 1.35, 0.92, 0.2);
+          spawnPhysicistFormula(s, 'p = mv', hx + 22, hy - 20, -10, 6, 1.35, 0.9, 0.2);
+          spawnPhysicistFormula(s, 'Δp = F·Δt', hx, hy + 18, 0, -6, 1.35, 0.88, 0.2);
         }
       } else if (t >= 5.8 && t < 6.5) {
         if (!s.hitSet.has('s1_punch')) {
           s.hitSet.add('s1_punch');
           f.vx = f.facing * 260;
           this.soundQueue.push({ type: 'supersonic_boom' });
-          this.spawnShockwave(f.x + f.facing * 52, f.y - 58, 175, '#f8fafc', 5.2, 0.28, 0.9, false);
-          if (this.isTargetInMeleeRange(f, opp, 155, 110)) {
+          this.spawnShockwave(fPose.handR.x + f.facing * 12, fPose.handR.y, 175, '#f8fafc', 5.2, 0.28, 0.9, false);
+          if (this.isTargetInMeleeRange(f, opp, 165, 110)) {
             const isBlocking = opp.action === 'block';
             s.hitLanded = !isBlocking;
             s.blocked = isBlocking;
             this.applyHit(f, opp, {
               damage: isBlocking ? 4 : 18,
-              knockbackX: f.facing * (isBlocking ? 230 : 420),
-              knockbackY: isBlocking ? 0 : -175,
+              knockbackX: f.facing * (isBlocking ? 220 : 410),
+              knockbackY: isBlocking ? 0 : -170,
               energyGain: COMBAT_TUNING.ENERGY_SKILL1_HIT,
               hitstop: isBlocking ? 0.045 : 0.08,
               isHeavy: !isBlocking,
@@ -18054,39 +18162,43 @@ export class DojoSimulation {
           }
         }
       }
+
       f.x = clamp(f.x + f.vx * dt, ARENA.LEFT_WALL + 14, ARENA.RIGHT_WALL - 14);
       if (t >= s.duration) {
         this.cleanupPhysicistAll();
-        f.action = f.grounded ? 'idle' : 'fall';
-        f.actionTime = 0;
-        f.actionDuration = 0;
       }
       return;
     }
 
-    // ─── BASE S2: > VECTOR OVERDRIVE (Exact 8.0s on hit | Double-Jump Dodgeable & Blockable) ───
+    // ─── BASE S2: > VECTOR OVERDRIVE (Exact 8.0s on hit | Hand-Aligned Rail & Palm-on-Stomach!) ───
     if (s.activeSkill === 'base_s2') {
+      f.physicistSkillTag = 'base_s2';
+      f.physicistHitActive = s.hitLanded;
+
       if (s.whiffed || s.blocked) {
         s.vectorRail.active = false;
         f.vx = approach(f.vx, 0, 2200 * dt);
         f.x = clamp(f.x + f.vx * dt, ARENA.LEFT_WALL + 14, ARENA.RIGHT_WALL - 14);
         if (t >= s.duration) {
           this.cleanupPhysicistAll();
-          f.action = f.grounded ? 'idle' : 'fall';
-          f.actionTime = 0;
-          f.actionDuration = 0;
         }
         return;
       }
 
       if (!s.hitLanded) {
-        if (t >= 1.3 && t < 2.1) {
+        if (t < 1.3) {
+          // Anchor rail start directly to extended handR (strictly <= 88px off floor!)
+          s.vectorRail.active = true;
+          s.vectorRail.x1 = fPose.handR.x;
+          s.vectorRail.y = clamp(fPose.handR.y, ARENA.FLOOR_Y - 76, ARENA.FLOOR_Y - 46);
+          s.vectorRail.x2 = clamp(f.x + f.facing * 580, ARENA.LEFT_WALL + 24, ARENA.RIGHT_WALL - 24);
+        } else if (t >= 1.3 && t < 2.1) {
           if (!s.hitSet.has('s2_dash_sfx')) {
             s.hitSet.add('s2_dash_sfx');
             this.soundQueue.push({ type: 'supersonic_boom' });
             this.spawnShockwave(f.x, f.y - 54, 140, '#e2e8f0', 4.4, 0.22, 0.75, false);
           }
-          const dashSpeed = 940;
+          const dashSpeed = 960;
           f.vx = f.facing * dashSpeed;
           const prevX = f.x;
           f.x = clamp(f.x + f.vx * dt, ARENA.LEFT_WALL + 18, ARENA.RIGHT_WALL - 18);
@@ -18095,7 +18207,6 @@ export class DojoSimulation {
             (f.facing === 1 && prevX - 34 <= opp.x && f.x + 42 >= opp.x) ||
             (f.facing === -1 && prevX + 34 >= opp.x && f.x - 42 <= opp.x) ||
             Math.abs(f.x - opp.x) <= 58;
-          // STRICT ALTITUDE BAND (<= 88px): double-jump (>= 115px) clears cleanly!
           if (crossedX && oppHeightOffFloor <= PHYSICIST_TUNING.BASE_S2_RAIL_MAX_HEIGHT && !s.hitSet.has('s2_contact')) {
             s.hitSet.add('s2_contact');
             s.vectorRail.active = false;
@@ -18122,15 +18233,17 @@ export class DojoSimulation {
               return;
             }
             s.hitLanded = true;
+            f.physicistHitActive = true;
             s.elapsed = 2.1;
             f.vx = 0;
             opp.vx = 0;
             opp.vy = 0;
-            f.x = clamp(opp.x - f.facing * 42, ARENA.LEFT_WALL + 24, ARENA.RIGHT_WALL - 24);
+            // Position planted right in front of opponent so extended handR presses flat into stomach!
+            f.x = clamp(opp.x - f.facing * 52, ARENA.LEFT_WALL + 24, ARENA.RIGHT_WALL - 24);
             s.timeScaleOverride = 0.2;
-            s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: opp.y - 68, zoom: 1.45 };
-            spawnPhysicistFormula(s, 'Ek = ½mv²', (f.x + opp.x) * 0.5, opp.y - 56, 0, -6, 3.6, 1.12, 0.2);
-            spawnPhysicistFormula(s, 'J = ∫F dt', (f.x + opp.x) * 0.5, opp.y - 34, 0, 4, 3.6, 0.96, 0.2);
+            s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: opp.y - 64, zoom: 1.45 };
+            spawnPhysicistFormula(s, 'Ek = ½mv²', (f.x + opp.x) * 0.5, opp.y - 68, 0, -4, 1.65, 1.08, 0.18);
+            spawnPhysicistFormula(s, 'J = ∫F dt', (f.x + opp.x) * 0.5, opp.y - 38, 0, 3, 1.65, 0.94, 0.18);
             this.soundQueue.push({ type: 'space_warp' });
           }
         } else if (t >= 2.1) {
@@ -18144,24 +18257,24 @@ export class DojoSimulation {
 
       if (t < 5.8) {
         s.timeScaleOverride = 0.2;
-        s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: opp.y - 68, zoom: 1.45 };
+        s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: opp.y - 64, zoom: 1.45 };
       } else if (t < 6.6) {
         s.timeScaleOverride = 1.0;
         if (!s.hitSet.has('s2_detonate')) {
           s.hitSet.add('s2_detonate');
           this.soundQueue.push({ type: 'sphere_detonate' });
-          this.spawnShockwave(opp.x, opp.y - 56, 210, '#ffffff', 5.6, 0.28, 0.95, true);
+          this.spawnShockwave(opp.x, opp.y - 54, 210, '#ffffff', 5.6, 0.28, 0.95, true);
           this.applyHit(f, opp, {
             damage: 22,
-            knockbackX: f.facing * 440,
-            knockbackY: -195,
+            knockbackX: f.facing * 430,
+            knockbackY: -190,
             energyGain: COMBAT_TUNING.ENERGY_SKILL1_HIT,
             hitstop: 0.075,
             isHeavy: true,
             isFinisher: false,
             piercesBlock: true,
             impactX: opp.x,
-            impactY: opp.y - 56,
+            impactY: opp.y - 54,
             slashAngle: 0,
             accentColor: '#f8fafc',
             hitSound: 'space_warp',
@@ -18174,37 +18287,45 @@ export class DojoSimulation {
 
       if (t >= s.duration) {
         this.cleanupPhysicistAll();
-        f.action = f.grounded ? 'idle' : 'fall';
-        f.actionTime = 0;
-        f.actionDuration = 0;
       }
       return;
     }
 
-    // ─── ULT S1: > SCHWARZSCHILD COLLAPSE (Exact 15.0s on hit | 7.5s-10.2s branch to Ult 1+2) ───
+    // ─── ULT S1: > SCHWARZSCHILD COLLAPSE (Wide 440px Lance Probe | Smooth Levitation | Sculpted Meteorite) ───
     if (s.activeSkill === 'ult_s1') {
+      f.physicistSkillTag = 'ult_s1';
+      f.physicistHitActive = s.hitLanded;
+
       if (s.whiffed) {
+        s.lanceBeam.active = false;
         f.vx = approach(f.vx, 0, 2000 * dt);
         if (t >= s.duration) {
           this.cleanupPhysicistAll();
-          f.action = f.grounded ? 'idle' : 'fall';
-          f.actionTime = 0;
-          f.actionDuration = 0;
         }
         return;
       }
 
       if (!s.hitLanded) {
-        if (t >= 0.35 && t < 0.9 && !s.hitSet.has('ult_s1_probe')) {
-          if (this.isTargetInMeleeRange(f, opp, 220, 140) && opp.action !== 'block') {
+        s.lanceBeam.x1 = fPose.handR.x;
+        s.lanceBeam.y1 = fPose.handR.y;
+        s.lanceBeam.x2 = clamp(f.x + f.facing * PHYSICIST_TUNING.ULT_S1_PROBE_RANGE, ARENA.LEFT_WALL + 20, ARENA.RIGHT_WALL - 20);
+        s.lanceBeam.y2 = fPose.handR.y;
+        s.lanceBeam.alpha = clamp(1 - t / 0.95, 0.25, 1);
+
+        if (t >= 0.25 && t < 0.9 && !s.hitSet.has('ult_s1_probe')) {
+          if (this.isTargetInMeleeRange(f, opp, PHYSICIST_TUNING.ULT_S1_PROBE_RANGE, 150) && opp.action !== 'block') {
             s.hitSet.add('ult_s1_probe');
             s.hitLanded = true;
+            f.physicistHitActive = true;
+            s.lanceBeam.active = false;
             opp.vx = 0;
             opp.vy = 0;
             this.soundQueue.push({ type: 'physicist_snap' });
+            triggerPhysicistSnapSpark(s, fPose.handR.x, fPose.handR.y, 0.55);
           }
         }
         if (t >= 0.9 && !s.hitLanded) {
+          s.lanceBeam.active = false;
           s.whiffed = true;
           s.duration = t + PHYSICIST_TUNING.ULT_S1_WHIFF_DURATION;
           f.actionDuration = s.duration;
@@ -18219,7 +18340,8 @@ export class DojoSimulation {
       if (t < 2.5) {
         if (!s.hitSet.has('ult_s1_sky')) {
           s.hitSet.add('ult_s1_sky');
-          spawnPhysicistFormula(s, 'rs = 2GM/c²', skyX, skyY, 0, 0, 3.6, 1.35, 0.35);
+          triggerPhysicistSnapSpark(s, fPose.handR.x, fPose.handR.y, 0.6);
+          spawnPhysicistFormula(s, 'rs = 2GM/c²', skyX, skyY, 0, 0, 1.8, 1.35, 0.35);
         }
         s.cameraOverride = { x: skyX, y: skyY + 90, zoom: 1.02 };
       } else if (t < 5.8) {
@@ -18233,20 +18355,22 @@ export class DojoSimulation {
           this.soundQueue.push({ type: 'black_hole_hum' });
         }
         const p = clamp((t - 2.5) / 3.3, 0, 1);
-        s.blackHole.radius = 10 + p * 34;
+        s.blackHole.radius = 12 + p * 36;
         s.cameraOverride = { x: skyX, y: skyY + 75, zoom: 1.06 - p * 0.14 };
       } else if (t < 10.2) {
         const p = clamp((t - 5.8) / 4.4, 0, 1);
         s.sphere.active = true;
         s.sphere.x = skyX;
         s.sphere.y = skyY;
-        s.sphere.radius = 28 + p * 48;
+        s.sphere.radius = 30 + p * 50;
         s.sphere.burning = false;
         opp.grounded = false;
-        opp.x = approach(opp.x, skyX, 520 * dt);
-        opp.y = approach(opp.y, skyY + 12, 460 * dt);
-        if (Math.random() < 0.45) {
-          spawnPhysicistDebris(s, skyX + (Math.random() - 0.5) * 420, ARENA.FLOOR_Y - 10, (Math.random() - 0.5) * 80, -180 - Math.random() * 140, 8 + Math.random() * 12);
+        opp.vx = 0;
+        opp.vy = 0;
+        opp.x = approach(opp.x, skyX, 540 * dt);
+        opp.y = approach(opp.y, skyY + 10, 480 * dt);
+        if (Math.random() < 0.48) {
+          spawnPhysicistDebris(s, skyX + (Math.random() - 0.5) * 440, ARENA.FLOOR_Y - 10, (Math.random() - 0.5) * 80, -190 - Math.random() * 140, 8 + Math.random() * 12);
         }
         s.cameraOverride = { x: skyX, y: skyY + 60, zoom: 0.92 };
       } else if (t < 13.0) {
@@ -18254,6 +18378,8 @@ export class DojoSimulation {
         const p = clamp((t - 10.2) / 2.8, 0, 1);
         s.sphere.y = skyY + p * (ARENA.FLOOR_Y - 56 - skyY);
         s.sphere.burning = true;
+        opp.vx = 0;
+        opp.vy = 0;
         opp.x = s.sphere.x;
         opp.y = s.sphere.y;
         s.timeScaleOverride = t >= 11.2 && t <= 12.6 ? 0.25 : 1.0;
@@ -18291,36 +18417,42 @@ export class DojoSimulation {
 
       if (t >= s.duration) {
         this.cleanupPhysicistAll();
-        f.action = f.grounded ? 'idle' : 'fall';
-        f.actionTime = 0;
-        f.actionDuration = 0;
       }
       return;
     }
 
-    // ─── ULT S2: > RELATIVISTIC SHATTER (Exact 15.0s on hit) ───
+    // ─── ULT S2: > RELATIVISTIC SHATTER (Wide 480px Pull Halfway -> Snap -> Supersonic Face Collision -> Glass Shatter!) ───
     if (s.activeSkill === 'ult_s2') {
+      f.physicistSkillTag = 'ult_s2';
+      f.physicistHitActive = s.hitLanded;
+
       if (s.whiffed) {
+        s.gravityPull.active = false;
         f.vx = approach(f.vx, 0, 2000 * dt);
         if (t >= s.duration) {
           this.cleanupPhysicistAll();
-          f.action = f.grounded ? 'idle' : 'fall';
-          f.actionTime = 0;
-          f.actionDuration = 0;
         }
         return;
       }
 
       if (!s.hitLanded) {
-        if (t >= 0.3 && t < 1.0 && !s.hitSet.has('ult_s2_probe')) {
-          if (this.isTargetInMeleeRange(f, opp, 310, 140) && opp.action !== 'block') {
+        s.gravityPull.active = true;
+        s.gravityPull.originX = fPose.handR.x;
+        s.gravityPull.originY = fPose.handR.y;
+        s.gravityPull.targetX = opp.x;
+        s.gravityPull.targetY = opp.y - 54;
+        if (t >= 0.25 && t < 1.0 && !s.hitSet.has('ult_s2_probe')) {
+          if (this.isTargetInMeleeRange(f, opp, PHYSICIST_TUNING.ULT_S2_PROBE_RANGE, 150) && opp.action !== 'block') {
             s.hitSet.add('ult_s2_probe');
             s.hitLanded = true;
+            f.physicistHitActive = true;
             opp.vx = 0;
             opp.vy = 0;
+            opp.grounded = false;
           }
         }
         if (t >= 1.0 && !s.hitLanded) {
+          s.gravityPull.active = false;
           s.whiffed = true;
           s.duration = t + PHYSICIST_TUNING.ULT_S2_WHIFF_DURATION;
           f.actionDuration = s.duration;
@@ -18329,26 +18461,42 @@ export class DojoSimulation {
       }
 
       if (t < 4.2) {
-        const targetX = clamp(f.x + f.facing * 78, ARENA.LEFT_WALL + 40, ARENA.RIGHT_WALL - 40);
-        opp.x = approach(opp.x, targetX, 340 * dt);
-        opp.y = approach(opp.y, ARENA.FLOOR_Y - 40, 260 * dt);
+        // Pull opponent smoothly halfway (~155px in front) with ZERO rabbit bounce!
+        s.gravityPull.active = true;
+        s.gravityPull.originX = fPose.handR.x;
+        s.gravityPull.originY = fPose.handR.y;
+        s.gravityPull.targetX = opp.x;
+        s.gravityPull.targetY = opp.y - 54;
+        const halfwayX = clamp(f.x + f.facing * 155, ARENA.LEFT_WALL + 60, ARENA.RIGHT_WALL - 60);
+        opp.grounded = false;
+        opp.vx = 0;
+        opp.vy = 0;
+        opp.x = approach(opp.x, halfwayX, 320 * dt);
+        opp.y = approach(opp.y, ARENA.FLOOR_Y - 28, 220 * dt);
         s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: ARENA.FLOOR_Y - 84, zoom: 1.15 };
       } else if (t < 6.5) {
+        s.gravityPull.active = false;
+        opp.vx = 0;
+        opp.vy = 0;
         if (!s.hitSet.has('ult_s2_snap')) {
           s.hitSet.add('ult_s2_snap');
           this.soundQueue.push({ type: 'physicist_snap' });
-          spawnPhysicistFormula(s, 'γ = 1/√(1-v²/c²)', (f.x + opp.x) * 0.5, ARENA.FLOOR_Y - 132, 0, -8, 2.5, 1.18, 0.3);
-          spawnPhysicistFormula(s, 'E = mc²', (f.x + opp.x) * 0.5, ARENA.FLOOR_Y - 96, 0, -4, 2.5, 1.25, 0.3);
+          triggerPhysicistSnapSpark(s, fPose.handR.x, fPose.handR.y, 0.6);
+          spawnPhysicistFormula(s, 'γ = 1/√(1-v²/c²)', (f.x + opp.x) * 0.5, ARENA.FLOOR_Y - 134, 0, -6, 1.4, 1.18, 0.3);
+          spawnPhysicistFormula(s, 'E = mc²', (f.x + opp.x) * 0.5, ARENA.FLOOR_Y - 98, 0, -4, 1.4, 1.25, 0.3);
         }
         s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: ARENA.FLOOR_Y - 92, zoom: 1.28 };
       } else if (t < 8.6) {
+        // Blast forward at supersonic speed straight into opponent's face!
+        opp.vx = 0;
+        opp.vy = 0;
         if (!s.hitSet.has('ult_s2_boom')) {
           s.hitSet.add('ult_s2_boom');
           this.soundQueue.push({ type: 'supersonic_boom' });
-          this.spawnShockwave((f.x + opp.x) * 0.5, ARENA.FLOOR_Y - 64, 195, '#ffffff', 5.2, 0.25, 0.9, false);
+          this.spawnShockwave((f.x + opp.x) * 0.5, ARENA.FLOOR_Y - 68, 200, '#ffffff', 5.4, 0.25, 0.9, false);
         }
-        f.x = approach(f.x, opp.x - f.facing * 36, 480 * dt);
-        s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: ARENA.FLOOR_Y - 82, zoom: 1.42 };
+        f.x = approach(f.x, opp.x - f.facing * 42, 720 * dt);
+        s.cameraOverride = { x: (f.x + opp.x) * 0.5, y: ARENA.FLOOR_Y - 82, zoom: 1.44 };
       } else if (t < 11.8) {
         s.timeScaleOverride = 0.2;
         const p = clamp((t - 8.6) / 3.2, 0, 1);
@@ -18361,7 +18509,7 @@ export class DojoSimulation {
           s.hitSet.add('ult_s2_glass');
           this.soundQueue.push({ type: 'glass_shatter' });
         }
-        s.cameraOverride = { x: s.shatterPocket.x, y: s.shatterPocket.y, zoom: 1.42 - p * 0.58 };
+        s.cameraOverride = { x: s.shatterPocket.x, y: s.shatterPocket.y, zoom: 1.44 - p * 0.58 };
       } else {
         s.timeScaleOverride = 1.0;
         s.shatterPocket.exploded = true;
@@ -18377,8 +18525,8 @@ export class DojoSimulation {
           this.addShake(0.82, f.facing, 0);
           this.applyHit(f, opp, {
             damage: 32,
-            knockbackX: f.facing * 480,
-            knockbackY: -240,
+            knockbackX: f.facing * 460,
+            knockbackY: -220,
             energyGain: 0,
             hitstop: 0.09,
             isHeavy: true,
@@ -18396,54 +18544,68 @@ export class DojoSimulation {
 
       if (t >= s.duration) {
         this.cleanupPhysicistAll();
-        f.action = f.grounded ? 'idle' : 'fall';
-        f.actionTime = 0;
-        f.actionDuration = 0;
       }
       return;
     }
 
-    // ─── ULT CHAIN 1+2: > ABSOLUTE EVENT HORIZON (Exact 30.0s finale | Consumes ALL Ult & Exits Awakened) ───
+    // ─── ULT CHAIN 1+2: > ABSOLUTE EVENT HORIZON (Exact 30.0s | Thermal Cracks + Countdown + True Black Hole!) ───
     if (s.activeSkill === 'ult_chain_12') {
+      f.physicistSkillTag = 'ult_chain_12';
+      f.physicistHitActive = true;
       const cx = s.sphere.x;
       const cy = s.sphere.y;
+
       if (t < 9.5) {
         const p = clamp(t / 9.5, 0, 1);
         s.sphere.active = true;
-        s.sphere.radius = 52 + p * 46;
+        s.sphere.radius = 56 + p * 46;
         s.blackHole.active = true;
         s.blackHole.trueMode = false;
         s.blackHole.radius = 24 + p * 18;
         opp.grounded = false;
+        opp.vx = 0;
+        opp.vy = 0;
         opp.x = approach(opp.x, cx, 420 * dt);
         opp.y = approach(opp.y, cy, 420 * dt);
-        if (Math.random() < 0.4) {
+        if (Math.random() < 0.45) {
           spawnPhysicistDebris(s, cx + (Math.random() - 0.5) * 520, ARENA.FLOOR_Y - 12, (Math.random() - 0.5) * 90, -220, 10 + Math.random() * 14);
         }
         s.cameraOverride = { x: cx, y: cy + 50, zoom: 0.94 - p * 0.08 };
       } else if (t < 15.0) {
         const p = clamp((t - 9.5) / 5.5, 0, 1);
+        opp.vx = 0;
+        opp.vy = 0;
         if (!s.hitSet.has('ult12_fusion')) {
           s.hitSet.add('ult12_fusion');
           this.soundQueue.push({ type: 'space_warp' });
-          spawnPhysicistFormula(s, 'E = mc²', cx - 120, cy - 20, 22, 4, 5.5, 1.35, 0.4);
-          spawnPhysicistFormula(s, 'Gμν = (8πG/c⁴)Tμν', cx + 120, cy + 20, -22, -4, 5.5, 1.22, 0.4);
+          spawnPhysicistFormula(s, 'E = mc²', cx - 120, cy - 20, 22, 4, 2.0, 1.35, 0.4);
+          spawnPhysicistFormula(s, 'Gμν = (8πG/c⁴)Tμν', cx + 120, cy + 20, -22, -4, 2.0, 1.22, 0.4);
         }
         s.sphere.burning = p > 0.35;
         s.cameraOverride = { x: cx, y: cy + 25, zoom: 0.86 + p * 0.24 };
       } else if (t < 17.0) {
         const p = clamp((t - 15.0) / 2.0, 0, 1);
+        opp.vx = 0;
+        opp.vy = 0;
+        s.countdownNumber = t < 16.0 ? 2 : 1;
         s.sphere.burning = true;
         s.sphere.fractured = true;
         s.sphere.crackProgress = p;
-        s.cameraOverride = { x: cx, y: cy + 10, zoom: 1.1 + p * 0.12 };
+        if (!s.hitSet.has('ult12_crack_sfx')) {
+          s.hitSet.add('ult12_crack_sfx');
+          this.soundQueue.push({ type: 'glass_shatter' });
+        }
+        s.cameraOverride = { x: cx, y: cy + 10, zoom: 1.1 + p * 0.14 };
       } else if (t < 18.5) {
+        s.countdownNumber = 0;
         s.sphere.shellShattered = true;
         s.sphere.active = false;
         s.blackHole.active = true;
         s.blackHole.trueMode = true;
         s.blackHole.radius = 92;
         s.blackHole.intensity = 1.4;
+        opp.vx = 0;
+        opp.vy = 0;
         if (!s.hitSet.has('ult12_shatter')) {
           s.hitSet.add('ult12_shatter');
           this.soundQueue.push({ type: 'glass_shatter' });
@@ -18462,6 +18624,8 @@ export class DojoSimulation {
         s.blackHole.active = true;
         s.blackHole.trueMode = true;
         s.blackHole.radius = 92 + Math.sin(t * 8) * 6;
+        opp.vx = 0;
+        opp.vy = 0;
         opp.x = cx + Math.cos(t * 9) * (36 * (1 - p * 0.5));
         opp.y = cy + Math.sin(t * 9) * (24 * (1 - p * 0.5));
         const tickIdx = Math.floor((t - 18.5) / 1.6);
@@ -18498,7 +18662,8 @@ export class DojoSimulation {
         if (!s.hitSet.has('ult12_hawking')) {
           s.hitSet.add('ult12_hawking');
           this.soundQueue.push({ type: 'physicist_snap' });
-          spawnPhysicistFormula(s, 'TH = ℏc³ / 8πGMkB', cx, cy - 36, 0, -14, 3.0, 1.3, 0.35);
+          triggerPhysicistSnapSpark(s, fPose.handR.x, fPose.handR.y, 0.6);
+          spawnPhysicistFormula(s, 'TH = ℏc³ / 8πGMkB', cx, cy - 36, 0, -14, 1.6, 1.3, 0.35);
         }
         if (p >= 0.72 && !s.hitSet.has('ult12_final_pop')) {
           s.hitSet.add('ult12_final_pop');
@@ -18530,9 +18695,6 @@ export class DojoSimulation {
         opp.grounded = false;
         opp.vy = Math.max(opp.vy, 180);
         this.cleanupPhysicistAll();
-        f.action = f.grounded ? 'idle' : 'fall';
-        f.actionTime = 0;
-        f.actionDuration = 0;
       }
       return;
     }
