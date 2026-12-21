@@ -332,18 +332,24 @@ const STAT_ROWS: Array<{ key: keyof FighterProfile['stats']; label: string }> = 
   { key: 'technique', label: 'Tech' },
 ];
 
+const BOT_SHORT_LABELS: Partial<Record<FighterId, string>> = {
+  crimson: 'Crimson',
+  azure: 'Azure',
+  void: 'Void',
+  tdl: 'TDL',
+  admin: 'Admin',
+  american: 'American',
+  strength: 'Strength',
+  realman: 'Real Man',
+  physicist: 'The Physicist',
+};
+
 const BOT_OPPONENT_OPTIONS: Array<{ value: BotFighterChoice; label: string }> = [
   { value: 'random', label: 'Random' },
-  { value: 'crimson', label: 'Crimson' },
-  { value: 'azure', label: 'Azure' },
-  { value: 'void', label: 'Void' },
-  { value: 'tdl', label: 'TDL' },
-  { value: 'admin', label: 'Admin' },
-  { value: 'american', label: 'American' },
-  { value: 'strength', label: 'Strength' },
-  { value: 'realman', label: 'Real Man' },
-  { value: 'horse', label: 'Horse' },
-  { value: 'physicist', label: 'The Physicist' },
+  ...FIGHTER_LIST.map((fighter) => ({
+    value: fighter.id as BotFighterChoice,
+    label: BOT_SHORT_LABELS[fighter.id] ?? fighter.name,
+  })),
 ];
 
 export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
@@ -371,6 +377,8 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const active = getFighterProfile(selectedFighterId);
   const cardRefs = useRef<Partial<Record<FighterId, HTMLButtonElement | null>>>({});
+  const botOpponentTrackRef = useRef<HTMLDivElement | null>(null);
+  const [botScrollState, setBotScrollState] = useState({ canLeft: false, canRight: false });
   const [exporting, setExporting] = useState(false);
   const [exportedFlash, setExportedFlash] = useState(false);
   const flashTimerRef = useRef<number | null>(null);
@@ -384,6 +392,32 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
       el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
   }, [selectedFighterId]);
+
+  const updateBotScrollState = () => {
+    const el = botOpponentTrackRef.current;
+    if (!el) return;
+    const canLeft = el.scrollLeft > 2;
+    const canRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setBotScrollState((prev) =>
+      prev.canLeft === canLeft && prev.canRight === canRight ? prev : { canLeft, canRight }
+    );
+  };
+
+  useEffect(() => {
+    if (gameMode !== 'bot') return;
+    const raf = window.requestAnimationFrame(updateBotScrollState);
+    window.addEventListener('resize', updateBotScrollState);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updateBotScrollState);
+    };
+  }, [gameMode]);
+
+  const handleScrollBotOpponents = (delta: -1 | 1) => {
+    const el = botOpponentTrackRef.current;
+    if (!el) return;
+    el.scrollBy({ left: delta * 180, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     return () => {
@@ -439,7 +473,7 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
   return (
     <div
       data-testid="character-select"
-      className="fixed inset-0 z-30 flex flex-col justify-between overflow-y-auto bg-gradient-to-b from-[#07080C]/90 via-[#090B12]/76 to-[#07080C]/94 px-3 py-2.5 sm:px-6 sm:py-4 [@media(max-height:520px)]:py-1.5"
+      className="fixed inset-0 z-30 flex flex-col justify-between overflow-x-hidden overflow-y-auto bg-gradient-to-b from-[#07080C]/90 via-[#090B12]/76 to-[#07080C]/94 px-3 py-2.5 sm:px-6 sm:py-4 [@media(max-height:520px)]:py-1.5"
     >
       {/* Top Header: Calligraphic Crimson Edge Crest + Mode Controls + Landscape/Audio */}
       <header className="mx-auto flex w-full max-w-6xl flex-col gap-2 [@media(max-height:520px)]:gap-1.5 shrink-0">
@@ -804,9 +838,9 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
         {gameMode === 'bot' && (
           <div
             data-testid="bot-config-bar"
-            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border border-[#252A38] bg-[#0D0F18]/92 px-3 py-1.5 sm:px-4 sm:py-2 [@media(max-height:520px)]:py-1"
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border border-[#252A38] bg-[#0D0F18]/92 px-2.5 py-1.5 sm:px-4 sm:py-2 [@media(max-height:520px)]:py-1 w-full min-w-0 overflow-hidden"
           >
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-[#94A3B8] whitespace-nowrap">
                 AI Difficulty
               </span>
@@ -840,32 +874,65 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-[#94A3B8] whitespace-nowrap">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 max-w-full">
+              <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-[#94A3B8] whitespace-nowrap shrink-0">
                 Opponent
               </span>
-              <div role="group" aria-label="Bot Opponent" className="inline-flex border border-[#2B3040]">
-                {BOT_OPPONENT_OPTIONS.map((opt, idx) => {
-                  const isActive = botFighterChoice === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      data-testid={`bot-choice-${opt.value}`}
-                      aria-pressed={isActive}
-                      onClick={() => onSetBotFighterChoice(opt.value)}
-                      className={`h-6 sm:h-7 px-2 sm:px-2.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
-                        idx > 0 ? 'border-l border-[#2B3040]' : ''
-                      } ${
-                        isActive
-                          ? 'bg-[#252C3F] text-white'
-                          : 'bg-transparent text-[#94A3B8] hover:text-white'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
+              <div className="flex items-center min-w-0 flex-1 border border-[#2B3040] bg-[#090B12]/90">
+                <button
+                  type="button"
+                  data-testid="bot-opponent-scroll-left"
+                  aria-label="Scroll bot opponents left"
+                  disabled={!botScrollState.canLeft}
+                  onClick={() => handleScrollBotOpponents(-1)}
+                  className="flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center border-r border-[#2B3040] bg-[#111420] text-[#CBD5E1] hover:bg-[#1C2233] hover:text-white disabled:opacity-30 disabled:cursor-default transition-colors cursor-pointer"
+                >
+                  <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m15 18-6-6 6-6" />
+                  </svg>
+                </button>
+                <div
+                  ref={botOpponentTrackRef}
+                  data-testid="bot-opponent-track"
+                  role="group"
+                  aria-label="Bot Opponent"
+                  onScroll={updateBotScrollState}
+                  className="flex items-center min-w-0 flex-1 overflow-x-auto scroll-smooth touch-pan-x [scrollbar-width:thin] [scrollbar-color:#334155_transparent]"
+                >
+                  {BOT_OPPONENT_OPTIONS.map((opt, idx) => {
+                    const isActive = botFighterChoice === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        data-testid={`bot-choice-${opt.value}`}
+                        aria-pressed={isActive}
+                        onClick={() => onSetBotFighterChoice(opt.value)}
+                        className={`h-6 sm:h-7 px-2.5 shrink-0 text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
+                          idx > 0 ? 'border-l border-[#2B3040]' : ''
+                        } ${
+                          isActive
+                            ? 'bg-[#252C3F] text-white'
+                            : 'bg-transparent text-[#94A3B8] hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  data-testid="bot-opponent-scroll-right"
+                  aria-label="Scroll bot opponents right"
+                  disabled={!botScrollState.canRight}
+                  onClick={() => handleScrollBotOpponents(1)}
+                  className="flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center border-l border-[#2B3040] bg-[#111420] text-[#CBD5E1] hover:bg-[#1C2233] hover:text-white disabled:opacity-30 disabled:cursor-default transition-colors cursor-pointer"
+                >
+                  <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m9 18 6-6-6-6" />
+                  </svg>
+                </button>
               </div>
             </div>
           </div>
@@ -1026,14 +1093,14 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
       <footer className="mx-auto w-full max-w-6xl border border-[#262B3A] bg-[#0E1018]/92 px-3 py-2 sm:px-5 sm:py-3.5 [@media(max-height:520px)]:px-3 [@media(max-height:520px)]:py-1.5 shrink-0">
         <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-4">
           {/* Archetype Stats */}
-          <div className="grid grid-cols-4 gap-x-2.5 gap-y-1 md:w-[25%] shrink-0">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-1.5 md:w-[24%] lg:w-[30%] shrink-0">
             {STAT_ROWS.map((stat) => {
               const val = active.stats[stat.key];
               return (
                 <div key={stat.key} className="min-w-0">
-                  <div className="flex items-baseline justify-between text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase">
-                    <span className="text-[#94A3B8]">{stat.label}</span>
-                    <span className="font-display font-bold text-[#F8FAFC] tabular-nums">
+                  <div className="flex items-baseline justify-between gap-1 text-[10px] sm:text-[11px] font-semibold tracking-wider uppercase">
+                    <span className="text-[#94A3B8] truncate">{stat.label}</span>
+                    <span className="font-display font-bold text-[#F8FAFC] tabular-nums shrink-0">
                       {val}
                     </span>
                   </div>

@@ -52,7 +52,7 @@ const manifest = {
   bundleUrl: 'https://crimson-edge.pages.dev/ota-bundle.zip',
   sha256,
   sizeBytes: zipBuffer.length,
-  notes: 'Fix đồng bộ animation & hiệu ứng PvP Online, thêm cutscene 5s vào game và tự động cập nhật OTA.',
+  notes: 'Fix thanh chọn tướng Bot cuộn ngang gọn mượt (có nút lướt trái/phải), xoá hoàn toàn Horse khỏi menu chọn Bot, và fix chồng chữ bảng chỉ số trên màn hình ngang.',
 };
 
 fs.writeFileSync(path.join(distDir, 'ota-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
