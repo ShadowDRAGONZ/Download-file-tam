@@ -4416,3 +4416,99 @@ test('Online PvP Fix Pack: 1500 HP vitals, hit_confirmed mid-skill interrupt, cu
   });
   assert.ok(smoothSim.dummy.x <= 1000.5, `Dead-reckoning must NOT yank remote backward (got x=${smoothSim.dummy.x})`);
 });
+
+test('69) Online PvP remote animation/VFX sync triggers native skill effects & OTA manifest security rejects untrusted payloads', async () => {
+  const { validateOtaManifest, compareSemver } = await import('./otaUpdater');
+
+  // A) Remote PvP skill1/attack sync MUST trigger full native animations & VFX (NOT silently overwrite remote.action!)
+  const hostSim = new DojoSimulation();
+  hostSim.startOnlinePvpMatch('crimson', 'azure', 'host');
+  hostSim.dummy.x = hostSim.player.x + 150;
+  hostSim.dummy.facing = -1;
+
+  // Simulate Guest pressing Skill 1 on their machine: sender exports act='skill1', at=0.016, b=0 (even if edge bit missed!)
+  hostSim.applyRemotePeerSync({
+    seq: 10,
+    b: 0,
+    x: hostSim.dummy.x,
+    y: hostSim.dummy.y,
+    vx: 0,
+    vy: 0,
+    fc: -1,
+    gr: true,
+    act: 'skill1',
+    at: 0.016,
+    ad: 0.72,
+    cs: 0,
+    en: 40,
+    gd: 100,
+    awk: 0,
+  });
+
+  // Before step(), remote.action must NOT have been prematurely overwritten to 'skill1'
+  assert.notEqual(hostSim.dummy.action, 'skill1', 'applyRemotePeerSync must not overwrite remote.action before step()');
+
+  let sawSkill1Action = false;
+  let sawAnyVfxOrSound = false;
+  for (let i = 0; i < 25; i++) {
+    hostSim.step(ARENA.FIXED_DT, createEmptyInput());
+    if (hostSim.dummy.action === 'skill1') sawSkill1Action = true;
+    const sounds = hostSim.drainSounds();
+    if (
+      sounds.length > 0 ||
+      hostSim.slashArcs.length > 0 ||
+      hostSim.sparks.length > 0 ||
+      hostSim.shockwaves.length > 0
+    ) {
+      sawAnyVfxOrSound = true;
+    }
+  }
+  assert.equal(sawSkill1Action, true, 'Remote opponent must execute native skill1 animation via step()');
+  assert.equal(sawAnyVfxOrSound, true, 'Remote opponent skill1 must spawn native VFX/particles/SFX on receiver screen');
+
+  // B) OTA Manifest Security Validation (web-security-defender)
+  const goodSha = 'a'.repeat(64);
+  assert.ok(
+    validateOtaManifest({
+      version: '1.3.0',
+      buildTime: '2026-12-21T00:00:00Z',
+      bundleUrl: 'https://crimson-edge.pages.dev/ota-bundle.zip',
+      sha256: goodSha,
+      sizeBytes: 1024 * 1024,
+      notes: 'Update test',
+    }),
+    'Valid HTTPS trusted manifest must pass'
+  );
+  assert.equal(
+    validateOtaManifest({
+      version: '1.3.0',
+      bundleUrl: 'https://evil.example/ota-bundle.zip',
+      sha256: goodSha,
+      sizeBytes: 1024,
+    }),
+    null,
+    'Untrusted domain must be rejected (SSRF/MITM defense)'
+  );
+  assert.equal(
+    validateOtaManifest({
+      version: '1.3.0',
+      bundleUrl: 'http://crimson-edge.pages.dev/ota-bundle.zip',
+      sha256: goodSha,
+      sizeBytes: 1024,
+    }),
+    null,
+    'Cleartext HTTP bundleUrl must be rejected'
+  );
+  assert.equal(
+    validateOtaManifest({
+      version: '1.3.0',
+      bundleUrl: 'https://crimson-edge.pages.dev/ota-bundle.zip',
+      sha256: 'short-invalid-hash',
+      sizeBytes: 1024,
+    }),
+    null,
+    'Invalid SHA-256 must be rejected'
+  );
+  assert.equal(compareSemver('1.3.0', '1.2.0'), 1);
+  assert.equal(compareSemver('1.2.0', '1.2.0'), 0);
+});

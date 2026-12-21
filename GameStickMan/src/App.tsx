@@ -4,7 +4,10 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppIntroCutscene } from './components/AppIntroCutscene';
 import { CharacterSelectOverlay } from './components/CharacterSelectOverlay';
+import { OtaUpdateBanner } from './components/OtaUpdateBanner';
+import { APP_VERSION, checkForOtaUpdate, type OtaCheckResult } from './game/otaUpdater';
 import { GameHud } from './components/GameHud';
 import { OrientationOverlay, useOrientationLock } from './components/OrientationGuard';
 import { TouchControls, type TouchInputCallbacks } from './components/TouchControls';
@@ -288,6 +291,25 @@ export default function App() {
   const hudRef = useRef<HudSnapshot>(hud);
   const [muted, setMuted] = useState(false);
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
+  const [introDone, setIntroDone] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    // Allow automated screenshot/test query ?skipIntro=1, otherwise show 5s boot loading + cutscene!
+    return new URLSearchParams(window.location.search).get('skipIntro') === '1';
+  });
+  const [otaUpdate, setOtaUpdate] = useState<OtaCheckResult | null>(null);
+  const [otaDismissed, setOtaDismissed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void checkForOtaUpdate().then((res) => {
+      if (active && res.available && res.manifest) {
+        setOtaUpdate(res);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const orientation = useOrientationLock();
 
@@ -1012,10 +1034,28 @@ export default function App() {
 
       {/* Mobile Portrait Orientation Prompt (Fullscreen & Lock Landscape + Continue in Portrait) */}
       <OrientationOverlay
-        visible={orientation.isPortraitMobile && !orientation.portraitDismissed}
+        visible={introDone && orientation.isPortraitMobile && !orientation.portraitDismissed}
         onLockLandscape={orientation.toggleLandscapeFullscreen}
         onContinuePortrait={orientation.dismissPortrait}
       />
+
+      {/* 5-Second App Boot Loading & Cinematic Cutscene */}
+      {!introDone && (
+        <AppIntroCutscene
+          appVersion={otaUpdate?.currentVersion || APP_VERSION}
+          onComplete={() => setIntroDone(true)}
+        />
+      )}
+
+      {/* Secure Self-Extracting OTA Update Notification */}
+      {introDone && otaUpdate?.available && otaUpdate.manifest && !otaDismissed && (
+        <OtaUpdateBanner
+          currentVersion={otaUpdate.currentVersion}
+          manifest={otaUpdate.manifest}
+          isNativeAndroid={otaUpdate.isNativeAndroid}
+          onDismiss={() => setOtaDismissed(true)}
+        />
+      )}
     </main>
   );
 }
