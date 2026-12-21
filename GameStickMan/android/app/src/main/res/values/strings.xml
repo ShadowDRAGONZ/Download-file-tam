@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CRIMSON EDGE</string>
+    <string name="title_activity_main">CRIMSON EDGE</string>
+    <string name="package_name">com.crimsonedge.game</string>
+    <string name="custom_url_scheme">com.crimsonedge.game</string>
+</resources>
