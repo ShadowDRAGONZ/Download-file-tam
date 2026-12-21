@@ -44,8 +44,13 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ hud, callbacks }) 
     const rect = base.getBoundingClientRect();
     const cx = rect.left + rect.width * 0.5;
     const cy = rect.top + rect.height * 0.5;
-    const dx = clientX - cx;
-    const dy = clientY - cy;
+    const isCssLandscape =
+      typeof document !== 'undefined' && document.documentElement.dataset.cssLandscape === 'true';
+    const sdx = clientX - cx;
+    const sdy = clientY - cy;
+    // Under rotate(90deg) CSS Force-Landscape, screen +Y maps to local +X and screen -X maps to local +Y
+    const dx = isCssLandscape ? sdy : sdx;
+    const dy = isCssLandscape ? -sdx : sdy;
     const dist = Math.hypot(dx, dy);
     const clamped = Math.min(dist, MAX_RADIUS);
     const angle = Math.atan2(dy, dx);
