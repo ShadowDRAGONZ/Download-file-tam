@@ -12,7 +12,7 @@ import {
   isPhysicistActionLocked,
   canPhysicistBranchUlt12,
 } from './physicist';
-import { decodeInputBits, type GuestStateSync, type NetFighterSnapshot, type PvpSlot, type PvpStateSnapshot , type HitClaimPacket, type PeerSyncPacket, type VitalsSyncPacket } from './netPvp';
+import { decodeInputBits, type GuestStateSync, type NetFighterSnapshot, type PvpSlot, type PvpStateSnapshot, type HitClaimPacket, type HitConfirmedPacket, type CutsceneSyncPacket, type PeerSyncPacket, type VitalsSyncPacket } from './netPvp';
 import {
   blendSkeletonPoses,
   computeSkeletonPose,
@@ -172,6 +172,25 @@ export class DojoSimulation {
   private lastRemotePeerSeq = -1;
   private localHitClaimSeq = 0;
   private pendingHitClaims: HitClaimPacket[] = [];
+  private pendingCutsceneStarts: CutsceneSyncPacket[] = [];
+  private pendingHitMeta: {
+    kbx: number;
+    kby: number;
+    stun: number;
+    heavy: boolean;
+    pierce: boolean;
+    blocked: boolean;
+  } | null = null;
+  public pvpPingMs = 60;
+  private remoteSyncTarget = {
+    active: false,
+    x: 1200,
+    y: ARENA.FLOOR_Y as number,
+    vx: 0,
+    vy: 0,
+    facing: -1 as 1 | -1,
+    grounded: true,
+  };
   public botDifficulty: BotDifficulty = 'normal';
   public botFighterChoice: BotFighterChoice = 'random';
 
@@ -1976,6 +1995,9 @@ export class DojoSimulation {
     this.lastRemotePeerSeq = -1;
     this.localHitClaimSeq = 0;
     this.pendingHitClaims.length = 0;
+    this.pendingCutsceneStarts.length = 0;
+    this.pendingHitMeta = null;
+    this.remoteSyncTarget.active = false;
     this.resetAndRefill(false);
     this.phase = 'playing';
   }
@@ -2194,24 +2216,27 @@ export class DojoSimulation {
       this.setRemoteHostInput(p.b);
     }
 
-    // Roblox Client Ownership: ONLY update the REMOTE fighter; NEVER pull or teleport our own local fighter!
+    // Roblox Client Ownership + Latency-Compensated Dead-Reckoning (ZERO backward slow-mo yank!)
     const remote = this.pvpRole === 'host' ? this.dummy : this.player;
     if (remote.suspendedTimer <= 0 && remote.adminFloatTimer <= 0) {
-      const clampedX = clamp(p.x, ARENA.LEFT_WALL + 8, ARENA.RIGHT_WALL - 8);
-      const clampedY = clamp(p.y, 120, ARENA.FLOOR_Y);
-      const dx = clampedX - remote.x;
-      const dy = clampedY - remote.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 140) {
-        remote.x = clampedX;
-        remote.y = clampedY;
+      const leadSec = clamp((this.pvpPingMs || 50) / 2000, 0.016, 0.075);
+      const targetX = clamp(p.x + p.vx * leadSec, ARENA.LEFT_WALL + 8, ARENA.RIGHT_WALL - 8);
+      const targetY = clamp(p.y + (p.gr ? 0 : p.vy * leadSec), 120, ARENA.FLOOR_Y);
+      const dist = Math.hypot(targetX - remote.x, targetY - remote.y);
+      if (dist > 220) {
+        remote.x = targetX;
+        remote.y = targetY;
         remote.vx = p.vx;
         remote.vy = p.vy;
-      } else if (dist > 6) {
-        remote.x += dx * 0.45;
-        remote.y += dy * 0.45;
-        remote.vx = remote.vx * 0.55 + p.vx * 0.45;
-        remote.vy = remote.vy * 0.55 + p.vy * 0.45;
+        this.remoteSyncTarget.active = false;
+      } else {
+        this.remoteSyncTarget.active = true;
+        this.remoteSyncTarget.x = targetX;
+        this.remoteSyncTarget.y = targetY;
+        this.remoteSyncTarget.vx = p.vx;
+        this.remoteSyncTarget.vy = p.vy;
+        this.remoteSyncTarget.facing = p.fc === 1 ? 1 : -1;
+        this.remoteSyncTarget.grounded = p.gr;
       }
       remote.facing = p.fc === 1 ? 1 : -1;
       remote.grounded = p.gr;
@@ -2221,12 +2246,109 @@ export class DojoSimulation {
     remote.energy = clamp(p.en, 0, remote.maxEnergy);
     remote.guardStamina = clamp(p.gd, 0, remote.maxGuardStamina);
     remote.awakeningTimer = Math.max(0, p.awk);
-    if (remote.action !== p.act && Math.abs(remote.actionTime - p.at) > 0.22) {
+    const isMajorAction =
+      p.act === 'skill1' || p.act === 'skill2' || p.act === 'awaken' || p.act === 'hurt' || p.act === 'block';
+    if (remote.action !== p.act && (isMajorAction || Math.abs(remote.actionTime - p.at) > 0.32)) {
       remote.action = p.act;
       remote.actionTime = p.at;
       remote.actionDuration = p.ad;
       remote.comboStep = p.cs === 1 || p.cs === 2 || p.cs === 3 || p.cs === 4 ? p.cs : 0;
     }
+  }
+
+  private reconcileRemotePeer(dt: number): void {
+    if (this.gameMode !== 'pvp' || !this.pvpRole || !this.remoteSyncTarget.active) return;
+    if (this.awakeningCutsceneTimer > 0 || this.koSlowMoTimer > 0) return;
+    const remote = this.pvpRole === 'host' ? this.dummy : this.player;
+    if (remote.suspendedTimer > 0 || remote.adminFloatTimer > 0) return;
+    // Advance target smoothly with its velocity so we never pull remote backwards
+    this.remoteSyncTarget.x = clamp(
+      this.remoteSyncTarget.x + this.remoteSyncTarget.vx * dt,
+      ARENA.LEFT_WALL + 8,
+      ARENA.RIGHT_WALL - 8
+    );
+    const dx = this.remoteSyncTarget.x - remote.x;
+    const dy = this.remoteSyncTarget.y - remote.y;
+    const sameDir = Math.sign(remote.vx) === Math.sign(this.remoteSyncTarget.vx) && Math.abs(remote.vx) > 20;
+    const deadzoneX = sameDir ? 16 : 6;
+    const alpha = Math.min(1, 9 * dt);
+    if (Math.abs(dx) > deadzoneX) {
+      remote.x = clamp(remote.x + dx * alpha, ARENA.LEFT_WALL + 8, ARENA.RIGHT_WALL - 8);
+    }
+    if (Math.abs(dy) > 8) {
+      remote.y = clamp(remote.y + dy * alpha, 120, ARENA.FLOOR_Y);
+    }
+  }
+
+  public drainPendingCutsceneStarts(): CutsceneSyncPacket[] {
+    if (this.pendingCutsceneStarts.length === 0) return [];
+    const out = this.pendingCutsceneStarts.slice();
+    this.pendingCutsceneStarts.length = 0;
+    return out;
+  }
+
+  public applyRemoteCutsceneStart(pkt: CutsceneSyncPacket): void {
+    if (this.gameMode !== 'pvp' || !this.pvpRole) return;
+    if (this.awakeningCutsceneTimer > 0) return;
+    const actor = pkt.owner === 'guest' ? this.dummy : this.player;
+    const opp = pkt.owner === 'guest' ? this.player : this.dummy;
+    this.cancelActiveSkillState(opp, actor);
+    this.startAwakening(actor, opp, true);
+  }
+
+  public applyRemoteHitConfirmed(pkt: HitConfirmedPacket): void {
+    if (this.gameMode !== 'pvp' || !this.pvpRole) return;
+    if (this.awakeningCutsceneTimer > 0 || this.koSlowMoTimer > 0) return;
+    const victim = this.pvpRole === 'host' ? this.player : this.dummy;
+    const attacker = this.pvpRole === 'host' ? this.dummy : this.player;
+    if (pkt.blocked) {
+      victim.guardStamina = Math.max(0, victim.guardStamina - Math.max(6, Math.round(pkt.dmg * 1.1)));
+      victim.vx = Math.sign(pkt.kbx || attacker.facing) * 140;
+      this.soundQueue.push({ type: 'block_clang' });
+      this.spawnSparkBurst(victim.x, victim.y - 54, 10, '#fde68a', 320, 0, Math.PI * 2);
+      return;
+    }
+    if (victim.invulnTimer > 0 && !pkt.pierce) return;
+    if (victim.superArmorTimer > 0 && !pkt.heavy && !pkt.pierce) {
+      victim.hitFlashTimer = 0.06;
+      this.soundQueue.push({ type: 'heavy_thud' });
+      return;
+    }
+    // Authoritative interrupt-on-hit: immediately cancel any active skill/grab/VFX & enter hurt!
+    this.cancelActiveSkillState(victim, attacker);
+    const stunDur = clamp(pkt.stun || 0.36, 0.16, 1.4);
+    victim.action = 'hurt';
+    victim.actionTime = 0;
+    victim.actionDuration = Math.min(1.6, Math.max(stunDur, pkt.heavy ? 0.38 : 0.34));
+    victim.hitstunTimer = Math.max(victim.hitstunTimer, stunDur);
+    victim.hitApplied = true;
+    victim.strikeLungeApplied = true;
+    victim.dashBurstLaunched = false;
+    victim.diveKickLaunched = false;
+    victim.attackBufferTimer = 0;
+    victim.dashBufferTimer = 0;
+    victim.jumpBufferTimer = 0;
+    if (victim === this.player) {
+      this.playerSkill1BufferTimer = 0;
+      this.playerSkill2BufferTimer = 0;
+    } else {
+      this.dummySkill1BufferTimer = 0;
+      this.dummySkill2BufferTimer = 0;
+    }
+    victim.recoveryTimer = 0;
+    victim.finisherRecoveryActive = false;
+    victim.parryWindowTimer = 0;
+    victim.hitFlashTimer = pkt.heavy ? 0.085 : 0.055;
+    victim.hitFlashCrimsonTimer = pkt.heavy ? 0.2 : 0.12;
+    victim.vx = clamp(pkt.kbx, -1400, 1400);
+    victim.vy = clamp(pkt.kby, -900, 400);
+    if (victim.vy < -110) {
+      victim.grounded = false;
+    }
+    this.hitstopTimer = Math.max(this.hitstopTimer, pkt.heavy ? 0.055 : 0.03);
+    this.addShake(pkt.heavy ? 0.45 : 0.22, Math.sign(pkt.kbx || attacker.facing), 0);
+    this.soundQueue.push({ type: pkt.heavy ? 'heavy_thud' : 'punch_light' });
+    this.spawnSparkBurst(victim.x, victim.y - 54, pkt.heavy ? 14 : 8, '#ffffff', 320, 0, Math.PI * 2);
   }
 
   public drainPendingHitClaims(): HitClaimPacket[] {
@@ -2894,7 +3016,8 @@ export class DojoSimulation {
           dt
         );
       }
-      this.updateCamera(dt);
+      this.reconcileRemotePeer(dt);
+    this.updateCamera(dt);
       return;
     }
 
@@ -8481,7 +8604,7 @@ export class DojoSimulation {
     this.spawnCrackleCluster(f.x + f.facing * 56, f.y - 90, 4, '#fef08a');
   }
 
-  private startAwakening(f: FighterState, opp: FighterState): void {
+  private startAwakening(f: FighterState, opp: FighterState, fromRemote = false): void {
     const profile = getFighterProfile(f.fighterId);
     const cutsceneDur =
       f.fighterId === 'tdl'
@@ -8565,6 +8688,14 @@ export class DojoSimulation {
     this.awakeningCutsceneElapsed = 0;
     this.awakeningCutsceneStage = 1;
     this.awakeningCutsceneSlot = f.slot;
+    if (this.gameMode === 'pvp' && !fromRemote && this.pvpRole) {
+      const isLocalActor =
+        (this.pvpRole === 'host' && f === this.player) ||
+        (this.pvpRole === 'guest' && f === this.dummy);
+      if (isLocalActor) {
+        this.pendingCutsceneStarts.push({ duration: cutsceneDur, fighterId: f.fighterId });
+      }
+    }
     this.awakeningCutsceneFighterId = f.fighterId;
     this.cutsceneBeatsTriggered = 0;
     this.cutsceneCamZoom =
@@ -14411,7 +14542,17 @@ export class DojoSimulation {
         (this.pvpRole === 'guest' && target === this.player);
       if (localAttackedRemote) {
         this.localHitClaimSeq += 1;
-        this.pendingHitClaims.push({ hitId: this.localHitClaimSeq, dmg: Math.max(1, Math.round(rawDamage)) });
+        const meta = this.pendingHitMeta;
+        this.pendingHitClaims.push({
+          hitId: this.localHitClaimSeq,
+          dmg: Math.max(1, Math.round(rawDamage)),
+          kbx: meta?.kbx ?? 0,
+          kby: meta?.kby ?? 0,
+          stun: meta?.stun ?? 0.36,
+          heavy: meta?.heavy ?? false,
+          pierce: meta?.pierce ?? false,
+          blocked: meta?.blocked ?? false,
+        });
       }
     }
     const nextHp = target.hp - rawDamage;
@@ -14717,7 +14858,16 @@ export class DojoSimulation {
           (this.pvpRole === 'guest' && defender === this.player);
         if (localAttackedRemote) {
           this.localHitClaimSeq += 1;
-          this.pendingHitClaims.push({ hitId: this.localHitClaimSeq, dmg: chip });
+          this.pendingHitClaims.push({
+            hitId: this.localHitClaimSeq,
+            dmg: chip,
+            kbx: opts.knockbackX,
+            kby: 0,
+            stun: 0.16,
+            heavy: Boolean(opts.isHeavy),
+            pierce: false,
+            blocked: true,
+          });
         }
       }
       defender.hp = Math.max(1, defender.hp - chip);
@@ -14833,7 +14983,21 @@ export class DojoSimulation {
     const cancelledZDmgMult =
       attacker.cancelledZDebuffTimer > 0 ? COMBAT_TUNING.REALMAN_Z_DMG_MULT : 1;
     const effectiveDamage = Math.max(1, Math.round(opts.damage * auraDmgMult * cancelledZDmgMult));
+    const estStun = opts.isFinisher
+      ? COMBAT_TUNING.HITSTUN_HEAVY
+      : opts.isHeavy
+        ? COMBAT_TUNING.HITSTUN_MEDIUM
+        : COMBAT_TUNING.HITSTUN_LIGHT;
+    this.pendingHitMeta = {
+      kbx: opts.knockbackX,
+      kby: opts.knockbackY,
+      stun: estStun,
+      heavy: Boolean(opts.isHeavy || opts.isFinisher),
+      pierce: Boolean(opts.piercesBlock),
+      blocked: false,
+    };
     this.applyLethalSafeDamage(defender, effectiveDamage);
+    this.pendingHitMeta = null;
     defender.healDelayTimer = COMBAT_TUNING.DUMMY_HEAL_DELAY;
     defender.isHealing = false;
     defender.hitFlashTimer = opts.isHeavy ? 0.085 : 0.055;

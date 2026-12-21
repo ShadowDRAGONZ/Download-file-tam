@@ -243,6 +243,12 @@ export default function App() {
       onVitalsSync: (v) => {
         simRef.current?.applyServerVitals(v);
       },
+      onHitConfirmed: (hit) => {
+        simRef.current?.applyRemoteHitConfirmed(hit);
+      },
+      onCutsceneStart: (cs) => {
+        simRef.current?.applyRemoteCutsceneStart(cs);
+      },
       onStateSnapshot: (snap) => {
         const sim = simRef.current;
         if (sim && sim.gameMode === 'pvp' && sim.pvpRole === 'guest') {
@@ -884,9 +890,14 @@ export default function App() {
             inputHeartbeatTick = 0;
             pvpRef.current?.sendPeerSync(sim.exportLocalPeerSync(pvpBits));
           }
+          sim.pvpPingMs = pvpRef.current?.state.pingMs ?? 60;
           const claims = sim.drainPendingHitClaims();
           for (let i = 0; i < claims.length; i++) {
             pvpRef.current?.sendHitClaim(claims[i]);
+          }
+          const cutscenes = sim.drainPendingCutsceneStarts();
+          for (let i = 0; i < cutscenes.length; i++) {
+            pvpRef.current?.sendCutsceneStart(cutscenes[i]);
           }
         }
 

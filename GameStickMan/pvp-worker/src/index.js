@@ -69,9 +69,10 @@ export class MatchRoom {
 
   createFreshMatchState() {
     return {
-      p1Hp: 100,
-      p2Hp: 100,
+      p1Hp: 1500,
+      p2Hp: 1500,
       winner: null,
+      cutsceneUntilMs: 0,
       seenHits: new Set(),
     };
   }
@@ -131,6 +132,7 @@ export class MatchRoom {
       lastGuestStateSeq: -1,
       lastSyncSeq: -1,
       lastHitMs: 0,
+      lastCutsceneMs: 0,
     };
     this.clients.set(server, meta);
 
@@ -254,12 +256,18 @@ export class MatchRoom {
         if (lobby.host && lobby.guest && lobby.host.ready && lobby.guest.ready && !this.started) {
           this.started = true;
           this.matchState = this.createFreshMatchState();
-          for (const info of this.clients.values()) { info.rematch = false; info.lastGuestStateSeq = -1; info.lastSyncSeq = -1; info.lastHitMs = 0; }
+          for (const info of this.clients.values()) { info.rematch = false; info.lastGuestStateSeq = -1; info.lastSyncSeq = -1; info.lastHitMs = 0; info.lastCutsceneMs = 0; }
           this.broadcast({
             type: 'match_start',
             hostFighter: lobby.host.fighterId,
             guestFighter: lobby.guest.fighterId,
             startTime: now + 600,
+          });
+          this.broadcast({
+            type: 'vitals_sync',
+            p1Hp: this.matchState.p1Hp,
+            p2Hp: this.matchState.p2Hp,
+            winner: null,
           });
         }
         break;
@@ -270,13 +278,19 @@ export class MatchRoom {
         this.broadcast({ type: 'lobby_update', players: lobby });
         if (lobby.host && lobby.guest && lobby.host.rematch && lobby.guest.rematch) {
           this.matchState = this.createFreshMatchState();
-          for (const info of this.clients.values()) { info.rematch = false; info.lastGuestStateSeq = -1; info.lastSyncSeq = -1; info.lastHitMs = 0; }
+          for (const info of this.clients.values()) { info.rematch = false; info.lastGuestStateSeq = -1; info.lastSyncSeq = -1; info.lastHitMs = 0; info.lastCutsceneMs = 0; }
           this.started = true;
           this.broadcast({
             type: 'match_start',
             hostFighter: lobby.host.fighterId,
             guestFighter: lobby.guest.fighterId,
             startTime: now + 400,
+          });
+          this.broadcast({
+            type: 'vitals_sync',
+            p1Hp: this.matchState.p1Hp,
+            p2Hp: this.matchState.p2Hp,
+            winner: null,
           });
         }
         break;
@@ -348,16 +362,40 @@ export class MatchRoom {
         );
         break;
       }
-      case 'hit_claim': {
-        // Neutral Server-Authoritative HP & KO arbitration (anti-one-shot, anti-spam, anti-self-damage)
+      case 'cutscene_start': {
+        // Server-authoritative Awakening/Ult cutscene sync + hit immunity window (anti-abuse 8s cooldown)
         if (!this.started || this.matchState.winner) return;
+        if (now - meta.lastCutsceneMs < 8000) return;
+        const duration = typeof msg.duration === 'number' && Number.isFinite(msg.duration)
+          ? Math.max(1.0, Math.min(16.0, msg.duration))
+          : 4.5;
+        const fighterId = typeof msg.fighterId === 'string' && ALLOWED_FIGHTERS.has(msg.fighterId)
+          ? msg.fighterId
+          : meta.fighterId;
+        meta.lastCutsceneMs = now;
+        this.matchState.cutsceneUntilMs = Math.max(this.matchState.cutsceneUntilMs, now + Math.round(duration * 1000));
+        this.broadcast({ type: 'cutscene_start', owner: meta.slot, duration, fighterId }, ws);
+        break;
+      }
+      case 'hit_claim': {
+        // Neutral Server-Authoritative HP, KO & Interrupt arbitration (anti-one-shot, anti-spam, cutscene-immune)
+        if (!this.started || this.matchState.winner) return;
+        if (now < this.matchState.cutsceneUntilMs) return; // Block all hits during active Awakening cutscene
         const hitId = typeof msg.hitId === 'number' && Number.isFinite(msg.hitId) ? (msg.hitId | 0) : 0;
         const dedupKey = meta.slot + ':' + hitId;
         if (hitId > 0 && this.matchState.seenHits.has(dedupKey)) return;
         if (now - meta.lastHitMs < 35) return; // Anti-spam cooldown (max ~28 hits/sec)
         const rawDmg = typeof msg.dmg === 'number' && Number.isFinite(msg.dmg) ? msg.dmg : 0;
         if (rawDmg <= 0) return;
-        const dmg = Math.max(1, Math.min(45, Math.round(rawDmg)));
+        const dmg = Math.max(1, Math.min(220, Math.round(rawDmg)));
+        const clampNum = (v, min, max, fallback) =>
+          typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+        const kbx = clampNum(msg.kbx, -1400, 1400, 0);
+        const kby = clampNum(msg.kby, -900, 400, 0);
+        const stun = clampNum(msg.stun, 0.12, 1.4, 0.36);
+        const heavy = Boolean(msg.heavy);
+        const pierce = Boolean(msg.pierce);
+        const blocked = Boolean(msg.blocked);
         meta.lastHitMs = now;
         if (hitId > 0) {
           this.matchState.seenHits.add(dedupKey);
@@ -376,6 +414,11 @@ export class MatchRoom {
           p2Hp: this.matchState.p2Hp,
           winner: this.matchState.winner,
         });
+        // Relay authoritative hit interrupt + knockback + hitstun to the victim client so skills cancel cleanly!
+        this.broadcast(
+          { type: 'hit_confirmed', attackerSlot: meta.slot, hitId, dmg, kbx, kby, stun, heavy, pierce, blocked },
+          ws
+        );
         break;
       }
       default:

@@ -4343,3 +4343,76 @@ test('THE PHYSICIST (Anti-Bug #6): Interrupt-on-Hit cancels skill immediately, C
   assert.ok(distAtPunch > 0 && distAtPunch <= 95, `Far S1 must punch opponent at <=95px (got ${distAtPunch.toFixed(1)}px)`);
   assert.ok(hpBeforeFarS1 - sim.dummy.hp >= 80, `Far S1 pull+punch must deal full damage >= 80 (got ${hpBeforeFarS1 - sim.dummy.hp})`);
 });
+
+test('Online PvP Fix Pack: 1500 HP vitals, hit_confirmed mid-skill interrupt, cutscene_start lockstep & smooth dead-reckoning', () => {
+  // 1. hit_confirmed cancels an active skill on the victim immediately
+  const guestSim = new DojoSimulation();
+  guestSim.startOnlinePvpMatch('crimson', 'physicist', 'guest');
+  guestSim.player.x = 700;
+  guestSim.dummy.x = 800;
+  stepFrames(guestSim, 1, {});
+  // Guest (dummy slot) starts Physicist Base S1
+  guestSim.step(1 / 60, { ...createEmptyInput(), skill1JustPressed: true });
+  stepFrames(guestSim, 4, {});
+  assert.equal(guestSim.physicistScene.activeSkill, 'base_s1', 'Guest Physicist should be mid-Base S1');
+
+  // Server relays hit_confirmed from Host -> Guest's skill MUST cancel immediately and enter hurt!
+  guestSim.applyRemoteHitConfirmed({
+    attackerSlot: 'host',
+    hitId: 1,
+    dmg: 22,
+    kbx: 320,
+    kby: -120,
+    stun: 0.42,
+    heavy: true,
+    pierce: false,
+    blocked: false,
+  });
+  assert.equal(guestSim.physicistScene.activeSkill, 'none', 'hit_confirmed MUST cancel active Physicist skill');
+  assert.equal(guestSim.dummy.action, 'hurt', 'hit_confirmed MUST put victim in hurt state');
+  assert.ok(guestSim.dummy.hitstunTimer >= 0.4, 'hit_confirmed MUST apply hitstun');
+  assert.equal(guestSim.dummy.vx, 320, 'hit_confirmed MUST apply knockback X');
+
+  // 2. cutscene_start forces remote client into Awakening cutscene lockstep
+  const hostSim = new DojoSimulation();
+  hostSim.startOnlinePvpMatch('crimson', 'physicist', 'host');
+  hostSim.player.energy = 100;
+  hostSim.step(1 / 60, { ...createEmptyInput(), ultimateJustPressed: true });
+  const csPackets = hostSim.drainPendingCutsceneStarts();
+  assert.equal(csPackets.length, 1, 'Host triggering Awakening MUST emit cutscene_start packet');
+  assert.equal(guestSim.awakeningCutsceneTimer, 0);
+  guestSim.applyRemoteCutsceneStart({ owner: 'host', duration: csPackets[0].duration, fighterId: csPackets[0].fighterId });
+  assert.ok(guestSim.awakeningCutsceneTimer > 1.0, 'Guest MUST enter Awakening cutscene when receiving cutscene_start');
+
+  // 3. Server vitals_sync at 1500 HP keeps full health bar (never 1-dot 100/1500)
+  hostSim.applyServerVitals({ p1Hp: 1500, p2Hp: 1478, winner: null });
+  assert.equal(hostSim.player.hp, 1500);
+  assert.equal(hostSim.dummy.hp, 1478);
+
+  // 4. Latency-compensated dead-reckoning never yanks moving remote opponent backwards
+  const smoothSim = new DojoSimulation();
+  smoothSim.startOnlinePvpMatch('crimson', 'azure', 'host');
+  smoothSim.pvpPingMs = 80;
+  smoothSim.dummy.x = 1000;
+  smoothSim.dummy.vx = -320;
+  // Incoming packet from 40ms ago reports x=1012, vx=-320 -> extrapolated target is ~999.2, NOT yanking backwards to 1012!
+  smoothSim.applyRemotePeerSync({
+    slot: 'guest',
+    seq: 1,
+    b: 1, // LEFT
+    x: 1012,
+    y: 560,
+    vx: -320,
+    vy: 0,
+    fc: -1,
+    gr: true,
+    act: 'run',
+    at: 0.1,
+    ad: 0.5,
+    cs: 0,
+    en: 20,
+    gd: 100,
+    awk: 0,
+  });
+  assert.ok(smoothSim.dummy.x <= 1000.5, `Dead-reckoning must NOT yank remote backward (got x=${smoothSim.dummy.x})`);
+});

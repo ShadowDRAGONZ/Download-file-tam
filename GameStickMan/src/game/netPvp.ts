@@ -78,6 +78,30 @@ export interface PeerSyncPacket {
 export interface HitClaimPacket {
   hitId: number;
   dmg: number;
+  kbx?: number;
+  kby?: number;
+  stun?: number;
+  heavy?: boolean;
+  pierce?: boolean;
+  blocked?: boolean;
+}
+
+export interface HitConfirmedPacket {
+  attackerSlot: PvpSlot;
+  hitId: number;
+  dmg: number;
+  kbx: number;
+  kby: number;
+  stun: number;
+  heavy: boolean;
+  pierce: boolean;
+  blocked: boolean;
+}
+
+export interface CutsceneSyncPacket {
+  owner?: PvpSlot;
+  duration: number;
+  fighterId: FighterId;
 }
 
 export interface VitalsSyncPacket {
@@ -182,6 +206,8 @@ export interface PvpClientCallbacks {
   onGuestState?: (state: GuestStateSync) => void;
   onPeerSync?: (packet: PeerSyncPacket) => void;
   onVitalsSync?: (vitals: VitalsSyncPacket) => void;
+  onHitConfirmed?: (hit: HitConfirmedPacket) => void;
+  onCutsceneStart?: (cutscene: CutsceneSyncPacket) => void;
   onStateSnapshot: (snap: PvpStateSnapshot) => void;
 }
 
@@ -388,6 +414,34 @@ export class PvpClient {
               });
             }
             break;
+          case 'hit_confirmed':
+            if (typeof msg.dmg === 'number' && Number.isFinite(msg.dmg)) {
+              this.callbacks.onHitConfirmed?.({
+                attackerSlot: msg.attackerSlot === 'guest' ? 'guest' : 'host',
+                hitId: typeof msg.hitId === 'number' ? (msg.hitId | 0) : 0,
+                dmg: msg.dmg,
+                kbx: typeof msg.kbx === 'number' && Number.isFinite(msg.kbx) ? msg.kbx : 0,
+                kby: typeof msg.kby === 'number' && Number.isFinite(msg.kby) ? msg.kby : 0,
+                stun: typeof msg.stun === 'number' && Number.isFinite(msg.stun) ? msg.stun : 0.36,
+                heavy: Boolean(msg.heavy),
+                pierce: Boolean(msg.pierce),
+                blocked: Boolean(msg.blocked),
+              });
+            }
+            break;
+          case 'cutscene_start':
+            if (typeof msg.duration === 'number' && Number.isFinite(msg.duration)) {
+              const fid =
+                typeof msg.fighterId === 'string' && ALLOWED_PVP_FIGHTERS.has(msg.fighterId)
+                  ? (msg.fighterId as FighterId)
+                  : 'crimson';
+              this.callbacks.onCutsceneStart?.({
+                owner: msg.owner === 'guest' ? 'guest' : 'host',
+                duration: msg.duration,
+                fighterId: fid,
+              });
+            }
+            break;
           case 'state_snapshot':
             if (msg.s && typeof msg.s === 'object') {
               this.callbacks.onStateSnapshot(msg.s as PvpStateSnapshot);
@@ -477,7 +531,25 @@ export class PvpClient {
   }
 
   public sendHitClaim(claim: HitClaimPacket): void {
-    this.send({ type: 'hit_claim', hitId: claim.hitId, dmg: claim.dmg });
+    this.send({
+      type: 'hit_claim',
+      hitId: claim.hitId,
+      dmg: claim.dmg,
+      kbx: claim.kbx ?? 0,
+      kby: claim.kby ?? 0,
+      stun: claim.stun ?? 0.36,
+      heavy: Boolean(claim.heavy),
+      pierce: Boolean(claim.pierce),
+      blocked: Boolean(claim.blocked),
+    });
+  }
+
+  public sendCutsceneStart(pkt: CutsceneSyncPacket): void {
+    this.send({
+      type: 'cutscene_start',
+      duration: pkt.duration,
+      fighterId: pkt.fighterId,
+    });
   }
 
   public disconnect(): void {
