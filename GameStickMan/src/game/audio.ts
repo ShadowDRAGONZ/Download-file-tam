@@ -52,6 +52,13 @@ export class ProceduralAudio {
   private impactBus: GainNode | null = null;
   private uiBus: GainNode | null = null;
   private ambienceBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private musicDuckBus: GainNode | null = null;
+  private musicVolume = 0.55;
+  private musicActive = false;
+  private musicIntensity: 'idle' | 'normal' | 'intense' = 'idle';
+  private musicStep = 0;
+  private musicTimerId: number | null = null;
   private ambienceStarted = false;
   private currentBus: AudioNode | null = null;
   private activeVoices = 0;
@@ -113,6 +120,12 @@ export class ProceduralAudio {
         this.ambienceBus = this.ctx.createGain();
         this.ambienceBus.gain.value = 0.045;
 
+        // Package 3: Dedicated Music Bus -> Sidechain MusicDuck Bus -> Master Compressor
+        this.musicBus = this.ctx.createGain();
+        this.musicBus.gain.value = this.getTargetMusicGain();
+        this.musicDuckBus = this.ctx.createGain();
+        this.musicDuckBus.gain.value = 1.0;
+
         this.analyser = this.ctx.createAnalyser();
         this.analyser.fftSize = 256;
         this.analyserData = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4));
@@ -120,6 +133,8 @@ export class ProceduralAudio {
         this.sfxBus.connect(this.masterCompressor);
         this.uiBus.connect(this.masterCompressor);
         this.ambienceBus.connect(this.masterCompressor);
+        this.musicBus.connect(this.musicDuckBus);
+        this.musicDuckBus.connect(this.masterCompressor);
         this.impactBus.connect(impactShaper);
         impactShaper.connect(this.masterCompressor);
         this.masterCompressor.connect(this.masterGain);
@@ -149,6 +164,137 @@ export class ProceduralAudio {
     this.masterVolume = Math.max(0, Math.min(1, volume01));
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.getTargetMasterGain(), this.ctx.currentTime, 0.015);
+    }
+  }
+
+  private getTargetMusicGain(): number {
+    if (this.muted || this.musicVolume <= 0) return 0;
+    // Perceptual quadratic dB curve with clean headroom under SFX/Impacts
+    return this.musicVolume * this.musicVolume * 0.24;
+  }
+
+  public setMusicVolume(volume01: number): void {
+    this.musicVolume = Math.max(0, Math.min(1, volume01));
+    if (this.musicBus && this.ctx) {
+      this.musicBus.gain.setTargetAtTime(this.getTargetMusicGain(), this.ctx.currentTime, 0.03);
+    }
+  }
+
+  public updateMusicState(inCombat: boolean, intense: boolean): void {
+    const nextIntensity: 'idle' | 'normal' | 'intense' = !inCombat
+      ? 'idle'
+      : intense
+        ? 'intense'
+        : 'normal';
+    this.musicIntensity = nextIntensity;
+    this.musicActive = inCombat;
+    if (typeof window === 'undefined') return;
+
+    if (inCombat && !this.muted) {
+      if (this.musicTimerId === null) {
+        // 132 BPM 16th-note procedural battle pulse (~113.6ms per step)
+        this.musicTimerId = window.setInterval(() => this.tickAdaptiveMusic(), 114);
+      }
+    } else if (this.musicTimerId !== null) {
+      window.clearInterval(this.musicTimerId);
+      this.musicTimerId = null;
+    }
+  }
+
+  private tickAdaptiveMusic(): void {
+    if (!this.musicActive || this.muted || !this.ctx || !this.musicBus || this.ctx.state !== 'running') {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const step = this.musicStep % 16;
+    this.musicStep++;
+    const intense = this.musicIntensity === 'intense';
+
+    // D Hirajoshi Japanese battle scale (Hz): D2=73.42, Eb2=77.78, G2=98.0, A2=110.0, Bb2=116.54
+    const bassNotes = [73.42, 0, 73.42, 0, 77.78, 0, 98.0, 0, 110.0, 0, 98.0, 0, 77.78, 0, 73.42, 110.0];
+    const leadNotes = [293.66, 0, 311.13, 392.0, 440.0, 0, 466.16, 440.0, 392.0, 0, 311.13, 293.66, 440.0, 0, 587.33, 0];
+
+    // 1. Deep Taiko Kick on downbeats (0, 6, 8, 14)
+    if (step === 0 || step === 6 || step === 8 || (intense && (step === 3 || step === 14))) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(step === 0 ? 108 : 92, now);
+      osc.frequency.exponentialRampToValueAtTime(36, now + 0.13);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(step === 0 ? 0.55 : 0.36, now + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+      osc.connect(g);
+      g.connect(this.musicBus);
+      osc.onended = () => {
+        try { osc.disconnect(); g.disconnect(); } catch { /* ignore */ }
+      };
+      osc.start(now);
+      osc.stop(now + 0.17);
+    }
+
+    // 2. Shamisen-style plucked pentatonic bass pulse
+    const bassFreq = bassNotes[step];
+    if (bassFreq > 0) {
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(bassFreq, now);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(intense ? 780 : 480, now);
+      filter.frequency.exponentialRampToValueAtTime(160, now + 0.14);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(intense ? 0.24 : 0.17, now + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.15);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(this.musicBus);
+      osc.onended = () => {
+        try { osc.disconnect(); filter.disconnect(); g.disconnect(); } catch { /* ignore */ }
+      };
+      osc.start(now);
+      osc.stop(now + 0.16);
+    }
+
+    // 3. High-Intensity Layer (HP < 30% or Awakened): Urgent koto/flute arpeggio + crisp percussion tick
+    if (intense) {
+      const leadFreq = leadNotes[step];
+      if (leadFreq > 0) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(leadFreq, now);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.14, now + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.13);
+        osc.connect(g);
+        g.connect(this.musicBus);
+        osc.onended = () => {
+          try { osc.disconnect(); g.disconnect(); } catch { /* ignore */ }
+        };
+        osc.start(now);
+        osc.stop(now + 0.14);
+      }
+      if (this.noiseBuffer && (step % 2 === 1)) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const hp = this.ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 6800;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.08, now + 0.003);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + 0.045);
+        src.connect(hp);
+        hp.connect(g);
+        g.connect(this.musicBus);
+        src.onended = () => {
+          try { src.disconnect(); hp.disconnect(); g.disconnect(); } catch { /* ignore */ }
+        };
+        src.start(now);
+        src.stop(now + 0.05);
+      }
     }
   }
 
@@ -186,6 +332,8 @@ export class ProceduralAudio {
       activeVoices: this.activeVoices,
       totalCuesPlayed: this.totalCuesPlayed,
       signalPeak: this.getSignalPeak(),
+      musicVolume: this.musicVolume,
+      musicIntensity: this.musicIntensity,
     };
   }
 
@@ -276,6 +424,11 @@ export class ProceduralAudio {
         this.ambienceBus.gain.cancelScheduledValues(t);
         this.ambienceBus.gain.setTargetAtTime(0.012, t, 0.01);
         this.ambienceBus.gain.setTargetAtTime(0.045, t + holdSec + 0.12, 0.18);
+      }
+      if (this.musicDuckBus) {
+        this.musicDuckBus.gain.cancelScheduledValues(t);
+        this.musicDuckBus.gain.setTargetAtTime(isCritical ? 0.24 : 0.46, t, 0.012);
+        this.musicDuckBus.gain.setTargetAtTime(1.0, t + holdSec + 0.08, 0.24);
       }
     } else {
       this.currentBus = this.sfxBus;

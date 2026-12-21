@@ -461,9 +461,10 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
       handLTarget = { x: Math.sin(p) * 26 * f, y: 6 - Math.cos(p) * 8 };
       headWhip = -0.05 * f;
     } else {
-      handRTarget = { x: -22 * f, y: 15 + Math.sin(p) * 3.5 };
-      handLTarget = { x: 22 * f, y: 7 - Math.sin(p) * 6 };
-      swordAngle = f === 1 ? Math.PI - 0.26 : 0.26;
+      // Crimson katana forward-low sprint grip: blade points naturally forward in movement direction (never backwards!)
+      handRTarget = { x: 14 * f, y: 13 + Math.sin(p) * 3.5 };
+      handLTarget = { x: -16 * f, y: 10 - Math.sin(p) * 5 };
+      swordAngle = f === 1 ? 0.28 : Math.PI - 0.28;
     }
   } else if (fighter.action === 'jump' || fighter.action === 'fall') {
     const rising = fighter.vy < 0;

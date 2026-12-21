@@ -6199,8 +6199,8 @@ export class DojoRenderer {
 
     if (proj.kind === 'crimson_crescent' || proj.kind === 'code_crescent') {
       // Asura X-Cross Blitz crimson crescent OR Admin > thread_slash emerald code-crescent
+      // proj.angle = Math.atan2(vy, vx) already encodes true 360deg flight direction; never double-flip with ctx.scale(proj.facing, 1)!
       const isCode = proj.kind === 'code_crescent';
-      ctx.scale(proj.facing, 1);
       ctx.rotate(proj.angle);
       ctx.globalAlpha = alpha * 0.5;
       ctx.fillStyle = isCode ? '#059669' : '#DC2626';
@@ -6852,8 +6852,9 @@ export class DojoRenderer {
       }
       const ux = dx / len;
       const uy = dy / len;
-      const px = -uy;
-      const py = ux;
+      const curveSign = ux < 0 ? -1 : 1;
+      const px = -uy * curveSign;
+      const py = ux * curveSign;
       const mx = (ax + bx) * 0.5 + px * bendScale;
       const my = (ay + by) * 0.5 + py * bendScale;
       const rMid = (rStart + rEnd) * 0.54;
