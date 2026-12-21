@@ -516,6 +516,7 @@ export const AppIntroCutscene: React.FC<AppIntroCutsceneProps> = ({ onComplete, 
       {canSkip && (
         <button
           type="button"
+          data-testid="intro-skip-btn"
           onClick={finish}
           className="fixed bottom-5 right-5 z-[110] px-4 py-1.5 rounded-full text-xs font-bold tracking-wider uppercase bg-black/55 hover:bg-[#ff2a4b]/80 text-zinc-200 border border-white/15 backdrop-blur-sm transition-colors cursor-pointer"
         >

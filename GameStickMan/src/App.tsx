@@ -136,6 +136,17 @@ export default function App() {
   const pvpRef = useRef<PvpClient | null>(null);
   const pvpSeqRef = useRef<number>(0);
   const pvpTickRef = useRef<number>(0);
+  const pvpLobbyRef = useRef<PvpLobbyState>({
+    connected: false,
+    connecting: false,
+    roomCode: '',
+    slot: null,
+    pingMs: null,
+    error: null,
+    opponentLeft: false,
+    players: { host: null, guest: null },
+  });
+  const introDoneRef = useRef(false);
   const [pvpLobby, setPvpLobby] = useState<PvpLobbyState>({
     connected: false,
     connecting: false,
@@ -221,7 +232,10 @@ export default function App() {
 
   useEffect(() => {
     const client = new PvpClient({
-      onLobbyChange: (next) => setPvpLobby(next),
+      onLobbyChange: (next) => {
+        pvpLobbyRef.current = next;
+        setPvpLobby(next);
+      },
       onMatchStart: (hostFighter, guestFighter, mySlot) => {
         const sim = simRef.current;
         if (!sim) return;
@@ -312,6 +326,57 @@ export default function App() {
   }, []);
 
   const orientation = useOrientationLock();
+
+  useEffect(() => {
+    introDoneRef.current = introDone;
+  }, [introDone]);
+
+  useEffect(() => {
+    if (hud.phase === 'playing') {
+      canvasRef.current?.focus?.();
+    }
+  }, [hud.phase]);
+
+  // Strictly read-only AI Work Mode telemetry bridge (~280B JSON, zero mutation hooks)
+  useEffect(() => {
+    const win = window as unknown as {
+      __CRIMSON_AI_STATE__?: () => Record<string, unknown> | null;
+    };
+    win.__CRIMSON_AI_STATE__ = () => {
+      const sim = simRef.current;
+      if (!sim) return null;
+      const base = sim.exportAiTelemetry();
+      const lobby = pvpLobbyRef.current;
+      const mySlot = lobby.slot;
+      const myReady =
+        mySlot === 'host'
+          ? Boolean(lobby.players.host?.ready)
+          : mySlot === 'guest'
+            ? Boolean(lobby.players.guest?.ready)
+            : false;
+      const oppReady =
+        mySlot === 'host'
+          ? Boolean(lobby.players.guest?.ready)
+          : mySlot === 'guest'
+            ? Boolean(lobby.players.host?.ready)
+            : false;
+      return {
+        ...base,
+        phase: introDoneRef.current ? base.phase : 'intro',
+        pvp: {
+          connected: lobby.connected,
+          roomCode: lobby.roomCode,
+          slot: mySlot,
+          myReady,
+          oppReady,
+          pingMs: lobby.pingMs,
+        },
+      };
+    };
+    return () => {
+      delete win.__CRIMSON_AI_STATE__;
+    };
+  }, []);
 
   const clearInputs = useCallback(() => {
     keysHeldRef.current.clear();
@@ -963,6 +1028,7 @@ export default function App() {
       >
         <canvas
           ref={canvasRef}
+          tabIndex={-1}
           data-testid="dojo-canvas"
           className="block h-full w-full"
           style={{ touchAction: 'none' }}

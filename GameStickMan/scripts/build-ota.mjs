@@ -52,7 +52,7 @@ const manifest = {
   bundleUrl: 'https://crimson-edge.pages.dev/ota-bundle.zip',
   sha256,
   sizeBytes: zipBuffer.length,
-  notes: 'Fix nút xoay ngang iPhone (CSS Force-Landscape 90° + tự chỉnh trục joystick), và đợi tải xong 100% hết lag rồi mới phát cắt cảnh 5s mượt 60fps.',
+  notes: 'Thêm cổng telemetry chỉ đọc window.__CRIMSON_AI_STATE__() hỗ trợ AI Work Mode chơi thật qua trình duyệt, tự focus canvas khi vào trận.',
 };
 
 fs.writeFileSync(path.join(distDir, 'ota-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');

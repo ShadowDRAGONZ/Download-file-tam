@@ -4512,3 +4512,23 @@ test('69) Online PvP remote animation/VFX sync triggers native skill effects & O
   assert.equal(compareSemver('1.3.0', '1.2.0'), 1);
   assert.equal(compareSemver('1.2.0', '1.2.0'), 0);
 });
+
+test('70. Read-only AI telemetry accurately reports host and guest PvP slots, distance, and cooldowns', () => {
+  const sim = new DojoSimulation();
+  sim.startOnlinePvpMatch('crimson', 'void', 'host');
+  const hostSnap = sim.exportAiTelemetry();
+  assert.equal(hostSnap.phase, 'playing');
+  assert.equal(hostSnap.mode, 'pvp');
+  assert.equal(hostSnap.me.fighter, 'crimson');
+  assert.equal(hostSnap.opponent.fighter, 'void');
+  assert.equal(hostSnap.relative.dir, 'right');
+  assert.ok(hostSnap.relative.distance > 0);
+  assert.equal(typeof hostSnap.me.cd.s1, 'number');
+
+  sim.startOnlinePvpMatch('crimson', 'void', 'guest');
+  const guestSnap = sim.exportAiTelemetry();
+  assert.equal(guestSnap.me.fighter, 'void');
+  assert.equal(guestSnap.opponent.fighter, 'crimson');
+  assert.equal(guestSnap.relative.dir, 'left');
+  assert.equal(guestSnap.relative.distance, hostSnap.relative.distance);
+});
