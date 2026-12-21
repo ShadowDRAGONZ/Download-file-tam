@@ -4532,3 +4532,82 @@ test('70. Read-only AI telemetry accurately reports host and guest PvP slots, di
   assert.equal(guestSnap.relative.dir, 'left');
   assert.equal(guestSnap.relative.distance, hostSnap.relative.distance);
 });
+
+
+test('71. Package 1+2 Game Feel: 3-tier feedback, overlapping hitstop deadline survival, real-time post-FX decay & idempotent reset', () => {
+  const sim = new DojoSimulation();
+  sim.setGameMode('training');
+  sim.selectFighter('crimson', false);
+  sim.setPhase('playing');
+
+  // Fire a large hit, then a medium hit 30ms later -> hitstop deadline must NOT be shortened
+  sim.triggerFeedbackTier('large', 900, 500, 1, 0, '#ff2a4b');
+  assert.ok(sim.hitstopTimer >= 0.1, 'large tier should set >= 100ms hitstop');
+  assert.ok(sim.chromaKick >= 0.8, 'large tier should kick chromatic aberration');
+  assert.ok(sim.cameraZoomKick >= 0.08, 'large tier should layer camera zoom kick');
+  assert.ok(sim.screenRipples.some((r) => r.active), 'large tier should spawn screen ripple');
+  assert.ok(sim.groundScorches.some((g) => g.active), 'large tier should spawn cooling ground scorch');
+
+  // Step 30ms real time during hitstop freeze -> shake & post-FX must decay on real dt
+  const traumaBefore = sim.shakeTrauma;
+  const chromaBefore = sim.chromaKick;
+  sim.step(0.03, createEmptyInput());
+  assert.ok(sim.shakeTrauma < traumaBefore, 'trauma must decay on real dt during hitstop');
+  assert.ok(sim.chromaKick < chromaBefore, 'chromaKick must decay on real dt during hitstop');
+
+  // Firing a lighter medium hit while 75ms remains must NOT shorten hitstop below remaining deadline
+  const remainingBefore = sim.hitstopTimer;
+  sim.triggerFeedbackTier('medium', 920, 500, 1, 0, '#38bdf8');
+  assert.ok(sim.hitstopTimer >= remainingBefore, 'overlapping medium hit must not shorten active large hitstop');
+
+  // Advance 1.2s real time -> hitstop, trauma, chromaKick, zoomKick, and screen ripples return cleanly to rest
+  for (let i = 0; i < 72; i++) {
+    sim.step(1 / 60, createEmptyInput());
+  }
+  assert.equal(sim.hitstopTimer, 0, 'hitstop must return to 0');
+  assert.equal(sim.timeScale, 1, 'timeScale must return to 1.0');
+  assert.equal(sim.shakeTrauma, 0, 'trauma must reach 0');
+  assert.equal(sim.chromaKick, 0, 'chromaKick must decay to 0');
+  assert.equal(sim.cameraZoomKick, 0, 'cameraZoomKick must decay to 0');
+  assert.ok(!sim.screenRipples.some((r) => r.active), 'screen ripples must expire cleanly');
+
+  // Idempotent reset cleanup clears lingering scorches & camera kick
+  sim.triggerFeedbackTier('large', 800, 500, 1, 0, '#f97316');
+  assert.ok(sim.groundScorches.some((g) => g.active));
+  sim.resetAndRefill();
+  assert.ok(!sim.groundScorches.some((g) => g.active), 'resetAndRefill must clear all ground scorches');
+  assert.ok(!sim.screenRipples.some((r) => r.active), 'resetAndRefill must clear all screen ripples');
+  assert.equal(sim.chromaKick, 0, 'resetAndRefill must clear chromaKick');
+  assert.equal(sim.cameraZoomKick, 0, 'resetAndRefill must clear cameraZoomKick');
+});
+
+test('72. Package 1+2 Camera Rig & Arena Stages: framerate-independent follow (30fps vs 144fps), view-rect clamping & stage switching', () => {
+  const runCamSim = (fps: number) => {
+    const sim = new DojoSimulation();
+    sim.setGameMode('training');
+    sim.selectFighter('crimson', false);
+    sim.setPhase('playing');
+    // Place both fighters near far-right arena wall to test clamping + exponential follow parity
+    sim.player.x = ARENA.RIGHT_WALL - 40;
+    sim.dummy.x = ARENA.RIGHT_WALL - 10;
+    const steps = Math.round(fps * 0.5);
+    const dt = 1 / fps;
+    for (let i = 0; i < steps; i++) {
+      sim.step(dt, createEmptyInput());
+    }
+    return { camX: sim.cameraX, camZoom: sim.cameraZoom };
+  };
+
+  const r30 = runCamSim(30);
+  const r144 = runCamSim(144);
+  assert.ok(Math.abs(r30.camX - r144.camX) < 12, `30fps (${r30.camX}) and 144fps (${r144.camX}) cameraX should match closely`);
+  assert.ok(r144.camX <= ARENA.WIDTH - 220, 'cameraX must stay clamped inside arena bounds');
+
+  // Verify selectable stages reflect in HUD snapshot
+  const sim = new DojoSimulation();
+  assert.equal(sim.getHudSnapshot().stageId, 'dojo');
+  sim.setStage('pagoda');
+  assert.equal(sim.getHudSnapshot().stageId, 'pagoda');
+  sim.setStage('lava');
+  assert.equal(sim.getHudSnapshot().stageId, 'lava');
+});

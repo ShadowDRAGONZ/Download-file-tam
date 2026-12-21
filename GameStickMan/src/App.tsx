@@ -22,6 +22,7 @@ import { createEmptyInput, DojoSimulation } from './game/simulation';
 import {
   ARENA,
   FIGHTER_LIST,
+  type ArenaStageId,
   type BotDifficulty,
   type BotFighterChoice,
   type DummyBehavior,
@@ -34,6 +35,7 @@ import {
 function hudChanged(a: HudSnapshot, b: HudSnapshot): boolean {
   return (
     a.phase !== b.phase ||
+    a.stageId !== b.stageId ||
     a.gameMode !== b.gameMode ||
     a.botDifficulty !== b.botDifficulty ||
     a.botFighterChoice !== b.botFighterChoice ||
@@ -177,6 +179,14 @@ export default function App() {
   // Lazily construct simulation once (lands directly on Character Select unless ?autostart=1)
   if (!simRef.current) {
     const initialSim = new DojoSimulation();
+    try {
+      const savedStage = window.localStorage.getItem('crimson_edge_stage');
+      if (savedStage === 'dojo' || savedStage === 'pagoda' || savedStage === 'lava') {
+        initialSim.setStage(savedStage);
+      }
+    } catch {
+      // Ignore storage access restrictions
+    }
     const params =
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const requestedFighter = parseFighterParam(params?.get('fighter') ?? null);
@@ -412,6 +422,23 @@ export default function App() {
       sim.selectFighter(id, false);
       if (pvpRef.current?.state.connected) {
         pvpRef.current.selectFighter(id);
+      }
+      audioRef.current?.play({ type: 'ui_select' });
+      syncHudImmediate();
+    },
+    [syncHudImmediate]
+  );
+
+  const handleSelectStage = useCallback(
+    (stage: ArenaStageId) => {
+      const sim = simRef.current;
+      if (!sim) return;
+      audioRef.current?.unlock();
+      sim.setStage(stage);
+      try {
+        window.localStorage.setItem('crimson_edge_stage', stage);
+      } catch {
+        // Ignore storage errors
       }
       audioRef.current?.play({ type: 'ui_select' });
       syncHudImmediate();
@@ -1039,12 +1066,14 @@ export default function App() {
       {hud.phase === 'select' && (
         <CharacterSelectOverlay
           selectedFighterId={hud.fighterId}
+          stageId={hud.stageId}
           gameMode={hud.gameMode}
           botDifficulty={hud.botDifficulty}
           botFighterChoice={hud.botFighterChoice}
           muted={muted}
           isFullscreen={orientation.isFullscreen}
           onSelectFighter={handleSelectFighter}
+          onSelectStage={handleSelectStage}
           onSetGameMode={handleSetGameMode}
           onSetBotDifficulty={handleSetBotDifficulty}
           onSetBotFighterChoice={handleSetBotFighterChoice}
@@ -1096,7 +1125,7 @@ export default function App() {
             !hud.realManZCutsceneFullscreen && (
               <TrainingAdminDrawer hud={hud} callbacks={trainingAdminCallbacks} />
             )}
-          {hud.phase === 'playing' && (
+          {hud.phase === 'playing' && !hud.koBannerActive && (
             <TouchControls hud={hud} callbacks={touchCallbacks} />
           )}
         </>

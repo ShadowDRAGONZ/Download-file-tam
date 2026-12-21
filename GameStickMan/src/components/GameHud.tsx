@@ -89,7 +89,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         )
       : null;
 
-  const hideHud = hud.awakeningCutsceneActive || hud.realManZCutsceneFullscreen;
+  const hideHud = hud.awakeningCutsceneActive || hud.realManZCutsceneFullscreen || hud.koBannerActive;
 
   const toolbarButtons = (
     <div

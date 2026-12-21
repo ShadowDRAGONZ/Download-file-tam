@@ -20,7 +20,9 @@ import {
   type AmericanNukeVfx,
   type AmericanShieldVfx,
   type AmericanSuplexCraterVfx,
+  type ArenaStageId,
   type BloodStainDecal,
+  type GroundScorchDecal,
   type CrackleBoltVfx,
   type EnergyBeamVfx,
   type FallingBladeVfx,
@@ -152,6 +154,9 @@ export class DojoRenderer {
     return c;
   }
   private bgCanvas: HTMLCanvasElement | null = null;
+  private bgCacheStage: ArenaStageId | null = null;
+  private rainDrops: Array<{ x: number; y: number; len: number; speed: number; alpha: number }> = [];
+  private lavaEmbers: Array<{ x: number; y: number; vx: number; vy: number; size: number; phase: number; alpha: number }> = [];
   private mistSprite: HTMLCanvasElement | null = null;
   private realManAuraSprite: HTMLCanvasElement | null = null;
   private dustMotes: DustMote[] = [];
@@ -200,6 +205,26 @@ export class DojoRenderer {
         alpha: 0.12 + (i % 4) * 0.06,
       });
     }
+    for (let i = 0; i < 64; i++) {
+      this.rainDrops.push({
+        x: ((i * 173) % (ARENA.WIDTH + 600)) - 300,
+        y: (i * 67) % ARENA.FLOOR_Y,
+        len: 16 + (i % 4) * 7,
+        speed: 780 + (i % 5) * 95,
+        alpha: 0.16 + (i % 4) * 0.07,
+      });
+    }
+    for (let i = 0; i < 42; i++) {
+      this.lavaEmbers.push({
+        x: (i * 151) % ARENA.WIDTH,
+        y: ARENA.FLOOR_Y - ((i * 43) % 420),
+        vx: (i % 2 === 0 ? 1 : -1) * (10 + (i % 5) * 5),
+        vy: -(38 + (i % 6) * 14),
+        size: 1.6 + (i % 3) * 1.1,
+        phase: i * 0.7,
+        alpha: 0.35 + (i % 4) * 0.14,
+      });
+    }
   }
 
   private ensureMistSprite(): HTMLCanvasElement {
@@ -218,8 +243,18 @@ export class DojoRenderer {
     return c;
   }
 
-  private ensureBackgroundCache(): HTMLCanvasElement {
-    if (this.bgCanvas) return this.bgCanvas;
+  private ensureBackgroundCache(stageId: ArenaStageId): HTMLCanvasElement {
+    if (this.bgCanvas && this.bgCacheStage === stageId) return this.bgCanvas;
+    if (stageId === 'pagoda') {
+      this.bgCanvas = this.buildPagodaBackground();
+      this.bgCacheStage = stageId;
+      return this.bgCanvas;
+    }
+    if (stageId === 'lava') {
+      this.bgCanvas = this.buildLavaBackground();
+      this.bgCacheStage = stageId;
+      return this.bgCanvas;
+    }
     const padX = this.bgPadX;
     const totalW = ARENA.WIDTH + padX * 2;
     const totalH = 920;
@@ -449,6 +484,254 @@ export class DojoRenderer {
 
     ctx.restore();
     this.bgCanvas = c;
+    this.bgCacheStage = 'dojo';
+    return c;
+  }
+
+  private buildPagodaBackground(): HTMLCanvasElement {
+    const padX = this.bgPadX;
+    const totalW = ARENA.WIDTH + padX * 2;
+    const totalH = 920;
+    const c = document.createElement('canvas');
+    c.width = totalW;
+    c.height = totalH;
+    const ctx = c.getContext('2d')!;
+    ctx.save();
+    ctx.translate(padX, 0);
+
+    // Deep stormy indigo night sky
+    const sky = ctx.createLinearGradient(0, -160, 0, ARENA.FLOOR_Y);
+    sky.addColorStop(0, '#090F1E');
+    sky.addColorStop(0.5, '#15223B');
+    sky.addColorStop(0.85, '#243554');
+    sky.addColorStop(1, '#314568');
+    ctx.fillStyle = sky;
+    ctx.fillRect(-padX, -160, totalW, ARENA.FLOOR_Y + 160);
+
+    // Storm moon veiled behind clouds
+    const moonX = 420;
+    const moonY = 155;
+    const halo = ctx.createRadialGradient(moonX, moonY, 18, moonX, moonY, 260);
+    halo.addColorStop(0, 'rgba(191, 219, 254, 0.34)');
+    halo.addColorStop(0.5, 'rgba(96, 165, 250, 0.11)');
+    halo.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(moonX - 270, moonY - 270, 540, 540);
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.8)';
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 44, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Distant pine hills
+    ctx.fillStyle = '#0F182B';
+    ctx.beginPath();
+    ctx.moveTo(-padX, ARENA.FLOOR_Y);
+    ctx.lineTo(-padX, 390);
+    ctx.lineTo(140, 340);
+    ctx.lineTo(480, 388);
+    ctx.lineTo(860, 325);
+    ctx.lineTo(1260, 382);
+    ctx.lineTo(1640, 336);
+    ctx.lineTo(ARENA.WIDTH + padX, 395);
+    ctx.lineTo(ARENA.WIDTH + padX, ARENA.FLOOR_Y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Iconic 3-Tiered Pagoda Silhouette in Center Background
+    const pagX = ARENA.WIDTH * 0.5;
+    const tiers = [
+      { y: ARENA.FLOOR_Y - 120, w: 320, h: 120, roofW: 410 },
+      { y: ARENA.FLOOR_Y - 220, w: 240, h: 100, roofW: 330 },
+      { y: ARENA.FLOOR_Y - 305, w: 168, h: 85, roofW: 245 },
+    ];
+    for (const tier of tiers) {
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(pagX - tier.w * 0.5, tier.y, tier.w, tier.h);
+      // Warm backlit interior window slits
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.32)';
+      const winCount = 3;
+      const winSpan = tier.w * 0.64;
+      for (let wi = 0; wi < winCount; wi++) {
+        const wx = pagX - winSpan * 0.5 + (winSpan / (winCount - 1)) * wi - 10;
+        ctx.fillRect(wx, tier.y + tier.h * 0.32, 20, tier.h * 0.42);
+      }
+      // Curved upturned pagoda eaves
+      ctx.fillStyle = '#1E1B2E';
+      ctx.beginPath();
+      ctx.moveTo(pagX - tier.roofW * 0.5, tier.y + 8);
+      ctx.quadraticCurveTo(pagX - tier.w * 0.45, tier.y + 18, pagX - tier.w * 0.38, tier.y - 18);
+      ctx.lineTo(pagX + tier.w * 0.38, tier.y - 18);
+      ctx.quadraticCurveTo(pagX + tier.w * 0.45, tier.y + 18, pagX + tier.roofW * 0.5, tier.y + 8);
+      ctx.lineTo(pagX + tier.roofW * 0.44, tier.y + 22);
+      ctx.lineTo(pagX - tier.roofW * 0.44, tier.y + 22);
+      ctx.closePath();
+      ctx.fill();
+      // Crimson trim under roof
+      ctx.fillStyle = 'rgba(185, 28, 28, 0.62)';
+      ctx.fillRect(pagX - tier.w * 0.52, tier.y + 18, tier.w * 1.04, 4);
+    }
+    // Spire
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(pagX - 4, ARENA.FLOOR_Y - 375, 8, 70);
+
+    // Warm Hanging Paper Lanterns along courtyard posts
+    const lanternXs = [180, 560, 1240, 1620];
+    for (const lx of lanternXs) {
+      // Wooden torii-style post
+      ctx.fillStyle = '#171C28';
+      ctx.fillRect(lx - 6, ARENA.FLOOR_Y - 210, 12, 210);
+      ctx.fillRect(lx - 26, ARENA.FLOOR_Y - 210, 52, 8);
+      // Warm radial lantern glow
+      const ly = ARENA.FLOOR_Y - 178;
+      const lg = ctx.createRadialGradient(lx, ly, 4, lx, ly, 92);
+      lg.addColorStop(0, 'rgba(251, 191, 36, 0.65)');
+      lg.addColorStop(0.4, 'rgba(245, 158, 11, 0.22)');
+      lg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(lx - 96, ly - 96, 192, 192);
+      // Lantern body
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, 11, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FEF3C7';
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, 5, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Wet Dark Slate Temple Floor with Lantern Reflections
+    const floorGrad = ctx.createLinearGradient(0, ARENA.FLOOR_Y, 0, totalH);
+    floorGrad.addColorStop(0, '#263449');
+    floorGrad.addColorStop(0.18, '#162030');
+    floorGrad.addColorStop(1, '#0B101A');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(-padX, ARENA.FLOOR_Y, totalW, totalH - ARENA.FLOOR_Y);
+
+    // Subtle specular wet reflections under each lantern
+    for (const lx of lanternXs) {
+      const refl = ctx.createLinearGradient(lx, ARENA.FLOOR_Y, lx, ARENA.FLOOR_Y + 130);
+      refl.addColorStop(0, 'rgba(251, 191, 36, 0.26)');
+      refl.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = refl;
+      ctx.fillRect(lx - 22, ARENA.FLOOR_Y + 3, 44, 126);
+    }
+
+    // Crisp wet horizon rim
+    const rimGrad = ctx.createLinearGradient(-padX, 0, ARENA.WIDTH + padX, 0);
+    rimGrad.addColorStop(0, 'rgba(148, 163, 184, 0.18)');
+    rimGrad.addColorStop(0.5, 'rgba(226, 232, 240, 0.62)');
+    rimGrad.addColorStop(1, 'rgba(148, 163, 184, 0.18)');
+    ctx.fillStyle = rimGrad;
+    ctx.fillRect(-padX, ARENA.FLOOR_Y, totalW, 3);
+
+    // Stone slab perspective grid
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+    ctx.lineWidth = 1.5;
+    const center = ARENA.WIDTH * 0.5;
+    for (let i = -18; i <= 18; i++) {
+      ctx.beginPath();
+      ctx.moveTo(center + i * 96, ARENA.FLOOR_Y + 2);
+      ctx.lineTo(center + i * 172, totalH);
+      ctx.stroke();
+    }
+
+    // Wall bounce markers
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.78)';
+    ctx.fillRect(ARENA.LEFT_WALL - 3, ARENA.FLOOR_Y - 18, 6, 18);
+    ctx.fillRect(ARENA.RIGHT_WALL - 3, ARENA.FLOOR_Y - 18, 6, 18);
+
+    ctx.restore();
+    return c;
+  }
+
+  private buildLavaBackground(): HTMLCanvasElement {
+    const padX = this.bgPadX;
+    const totalW = ARENA.WIDTH + padX * 2;
+    const totalH = 920;
+    const c = document.createElement('canvas');
+    c.width = totalW;
+    c.height = totalH;
+    const ctx = c.getContext('2d')!;
+    ctx.save();
+    ctx.translate(padX, 0);
+
+    // Smoky volcanic sky with warm orange horizon underglow (high contrast for dark stickmen)
+    const sky = ctx.createLinearGradient(0, -160, 0, ARENA.FLOOR_Y);
+    sky.addColorStop(0, '#1A0B0B');
+    sky.addColorStop(0.45, '#3B1512');
+    sky.addColorStop(0.82, '#7C2D12');
+    sky.addColorStop(1, '#C2410C');
+    ctx.fillStyle = sky;
+    ctx.fillRect(-padX, -160, totalW, ARENA.FLOOR_Y + 160);
+
+    // Volcanic calderas & jagged obsidian mountain spires
+    ctx.fillStyle = '#240E0C';
+    ctx.beginPath();
+    ctx.moveTo(-padX, ARENA.FLOOR_Y);
+    ctx.lineTo(-padX, 340);
+    ctx.lineTo(-80, 230);
+    ctx.lineTo(190, 370);
+    ctx.lineTo(440, 215);
+    ctx.lineTo(710, 360);
+    ctx.lineTo(960, 260);
+    ctx.lineTo(1230, 355);
+    ctx.lineTo(1490, 205);
+    ctx.lineTo(1760, 345);
+    ctx.lineTo(ARENA.WIDTH + padX, 275);
+    ctx.lineTo(ARENA.WIDTH + padX, ARENA.FLOOR_Y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing magma waterfalls / lava veins in distant cliffs
+    ctx.strokeStyle = 'rgba(251, 146, 60, 0.52)';
+    ctx.lineWidth = 4;
+    const veins = [440, 960, 1490];
+    for (const vx of veins) {
+      ctx.beginPath();
+      ctx.moveTo(vx, 255);
+      ctx.quadraticCurveTo(vx + 18, 360, vx - 12, ARENA.FLOOR_Y);
+      ctx.stroke();
+    }
+
+    // Obsidian Stone Bridge Floor over Molten Chasm
+    const floorGrad = ctx.createLinearGradient(0, ARENA.FLOOR_Y, 0, totalH);
+    floorGrad.addColorStop(0, '#3F2723');
+    floorGrad.addColorStop(0.16, '#241513');
+    floorGrad.addColorStop(0.62, '#160B0A');
+    floorGrad.addColorStop(1, '#431407');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(-padX, ARENA.FLOOR_Y, totalW, totalH - ARENA.FLOOR_Y);
+
+    // Glowing molten magma rim along bridge edge
+    const rimGrad = ctx.createLinearGradient(-padX, 0, ARENA.WIDTH + padX, 0);
+    rimGrad.addColorStop(0, 'rgba(251, 146, 60, 0.35)');
+    rimGrad.addColorStop(0.5, 'rgba(254, 215, 170, 0.85)');
+    rimGrad.addColorStop(1, 'rgba(251, 146, 60, 0.35)');
+    ctx.fillStyle = rimGrad;
+    ctx.fillRect(-padX, ARENA.FLOOR_Y, totalW, 3);
+
+    // Glowing magma fissures across obsidian floor
+    ctx.strokeStyle = 'rgba(249, 115, 22, 0.32)';
+    ctx.lineWidth = 2;
+    const center = ARENA.WIDTH * 0.5;
+    for (let i = -10; i <= 10; i++) {
+      if (i % 2 !== 0) continue;
+      const topX = center + i * 115;
+      const botX = center + i * 190;
+      ctx.beginPath();
+      ctx.moveTo(topX, ARENA.FLOOR_Y + 4);
+      ctx.lineTo((topX + botX) * 0.5 + 14, ARENA.FLOOR_Y + 90);
+      ctx.lineTo(botX, totalH);
+      ctx.stroke();
+    }
+
+    // Wall bounce markers
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.85)';
+    ctx.fillRect(ARENA.LEFT_WALL - 3, ARENA.FLOOR_Y - 18, 6, 18);
+    ctx.fillRect(ARENA.RIGHT_WALL - 3, ARENA.FLOOR_Y - 18, 6, 18);
+
+    ctx.restore();
     return c;
   }
 
@@ -459,7 +742,7 @@ export class DojoRenderer {
     viewH: number,
     dt: number
   ): void {
-    const bg = this.ensureBackgroundCache();
+    const bg = this.ensureBackgroundCache(sim.stageId);
 
     for (const m of this.dustMotes) {
       m.x += m.vx * dt;
@@ -503,7 +786,7 @@ export class DojoRenderer {
 
     const baseScale = Math.max(viewW / 1280, viewH / 720);
     const mobileAdjust = viewW < 640 ? 0.72 : 1;
-    const scale = baseScale * sim.cameraZoom * mobileAdjust;
+    const scale = baseScale * (sim.cameraZoom + sim.cameraZoomKick) * mobileAdjust;
 
     const screenCenterX = viewW * 0.5;
     const floorAnchorRatio = viewW < 640 ? 0.54 : 0.62;
@@ -541,23 +824,20 @@ export class DojoRenderer {
         this.drawMoltenScar(ctx, scar, sim.worldTime);
       }
 
+      // 4a. Cooling Ground Impact Scorch Marks (Package 1+2)
+      for (const gs of sim.groundScorches) {
+        if (!gs.active) continue;
+        this.drawGroundScorch(ctx, gs);
+      }
+
       // 4b. Persistent Horse Mud/Splat Decals (capped <= 30 total persistent decals)
       for (const sd of sim.horseSplatDecals) {
         if (!sd.active) continue;
         this.drawHorseSplatDecal(ctx, sd);
       }
 
-      // Ambient drifting dust motes (HIGH quality only for zero-overdraw under load)
-      if (this.qualityTier === 'HIGH') {
-        ctx.fillStyle = 'rgba(226, 232, 240, 0.25)';
-        for (const m of this.dustMotes) {
-          ctx.globalAlpha = m.alpha;
-          ctx.beginPath();
-          ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-      }
+      // Dynamic per-stage atmospheric layer (Dojo dust / Pagoda storm rain + soft distant lightning / Lava rising embers)
+      this.drawStageAtmosphere(ctx, sim, dt);
 
       // Subtle slow-motion cinematic edge tint, 4.5s 3-act Awakening backdrop & Ultimate darken
       if (sim.awakeningCutsceneTimer > 0 && sim.awakeningCutsceneFighterId) {
@@ -13306,6 +13586,119 @@ export class DojoRenderer {
     ctx.restore();
   }
 
+  private drawGroundScorch(ctx: CanvasRenderingContext2D, gs: GroundScorchDecal): void {
+    const t = gs.life / gs.maxLife;
+    if (t <= 0.01) return;
+    // Hot glow cools rapidly over first 1.5s, leaving a dark charred crater scar
+    const heat = Math.max(0, (gs.life - (gs.maxLife - 1.5)) / 1.5);
+    const fade = Math.min(1, t * 3.5);
+    ctx.save();
+    ctx.translate(gs.x, gs.y + 2);
+    // Dark charred crater oval
+    ctx.globalAlpha = 0.62 * fade;
+    ctx.fillStyle = '#09090b';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, gs.radius, gs.radius * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Cooling molten/accent inner embers
+    if (heat > 0.02) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = heat * 0.72;
+      ctx.fillStyle = gs.hotColor;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, gs.radius * 0.66 * (0.65 + heat * 0.35), gs.radius * 0.13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = heat * 0.85;
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, gs.radius * 0.28 * heat, gs.radius * 0.06, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawStageAtmosphere(
+    ctx: CanvasRenderingContext2D,
+    sim: DojoSimulation,
+    dt: number
+  ): void {
+    if (this.qualityTier === 'LOW') return;
+
+    if (sim.stageId === 'pagoda') {
+      // Safe periodic distant storm lightning glow (<= 1 soft flash every 6.5s, strictly within photosensitivity limits)
+      const cycle = sim.worldTime % 6.5;
+      if (cycle < 0.22) {
+        const boltAlpha = Math.sin((cycle / 0.22) * Math.PI) * 0.14;
+        ctx.fillStyle = `rgba(191, 219, 254, ${boltAlpha.toFixed(3)})`;
+        ctx.fillRect(-this.bgPadX, -180, ARENA.WIDTH + this.bgPadX * 2, ARENA.FLOOR_Y + 180);
+      }
+
+      // Diagonal animated storm rain streaks + ground splash ticks
+      ctx.save();
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.34)';
+      ctx.lineWidth = 1.25;
+      const count = this.qualityTier === 'HIGH' ? this.rainDrops.length : 30;
+      for (let i = 0; i < count; i++) {
+        const rd = this.rainDrops[i];
+        rd.y += rd.speed * dt;
+        rd.x -= rd.speed * 0.22 * dt;
+        if (rd.y >= ARENA.FLOOR_Y) {
+          // Subtle splash tick on wet slate floor
+          ctx.globalAlpha = rd.alpha * 0.9;
+          ctx.beginPath();
+          ctx.ellipse(rd.x, ARENA.FLOOR_Y + 2, 5, 1.4, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          rd.y = -20 - ((i * 19) % 120);
+          rd.x = ((i * 173 + sim.worldTime * 40) % (ARENA.WIDTH + 500)) - 200;
+          continue;
+        }
+        ctx.globalAlpha = rd.alpha;
+        ctx.beginPath();
+        ctx.moveTo(rd.x, rd.y);
+        ctx.lineTo(rd.x - rd.len * 0.22, rd.y + rd.len);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (sim.stageId === 'lava') {
+      // Buoyant curl-drifting volcanic embers rising from magma chasm
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const count = this.qualityTier === 'HIGH' ? this.lavaEmbers.length : 20;
+      for (let i = 0; i < count; i++) {
+        const em = this.lavaEmbers[i];
+        em.y += em.vy * dt;
+        em.x += (em.vx + Math.sin(sim.worldTime * 2.4 + em.phase) * 18) * dt;
+        if (em.y < 40) {
+          em.y = ARENA.FLOOR_Y + 8;
+          em.x = ((i * 151 + sim.worldTime * 35) % ARENA.WIDTH);
+        }
+        const heightFade = Math.min(1, (em.y - 40) / 160);
+        ctx.globalAlpha = em.alpha * heightFade;
+        ctx.fillStyle = i % 3 === 0 ? '#fde047' : '#fb923c';
+        ctx.beginPath();
+        ctx.arc(em.x, em.y, em.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Default 'dojo': gentle drifting twilight dust motes
+    if (this.qualityTier === 'HIGH') {
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.25)';
+      for (const m of this.dustMotes) {
+        ctx.globalAlpha = m.alpha;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
   private drawCinematicPostProcess(
     ctx: CanvasRenderingContext2D,
     viewW: number,
@@ -13338,12 +13731,13 @@ export class DojoRenderer {
     // 2. Event-driven Chromatic Aberration Edge Kick on heavy hits / ultimates (HUD remains 100% crisp)
     const chromaKick = Math.max(
       0,
+      sim.chromaKick,
       (sim.shakeTrauma - 0.34) * 1.25,
       sim.slowMoTimer > 0 ? 0.38 : 0
     );
     if (this.qualityTier !== 'LOW' && chromaKick > 0.04) {
-      const edgeW = Math.max(14, viewW * 0.045 * Math.min(1, chromaKick));
-      const a = Math.min(0.22, chromaKick * 0.16);
+      const edgeW = Math.max(16, viewW * 0.055 * Math.min(1, chromaKick));
+      const a = Math.min(0.28, chromaKick * 0.21);
       ctx.globalCompositeOperation = 'lighter';
       const leftGrad = ctx.createLinearGradient(0, 0, edgeW, 0);
       leftGrad.addColorStop(0, `rgba(239, 68, 68, ${a.toFixed(3)})`);
@@ -13356,6 +13750,59 @@ export class DojoRenderer {
       rightGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
       ctx.fillStyle = rightGrad;
       ctx.fillRect(viewW - edgeW, 0, edgeW, viewH);
+    }
+
+    // 2.5 Overlapping Screen-Space Refractive Shockwave Ripples (HUD-isolated, bypassed on LOW quality)
+    if (this.qualityTier !== 'LOW') {
+      const baseScale = Math.max(viewW / 1280, viewH / 720);
+      const mobileAdjust = viewW < 640 ? 0.72 : 1;
+      const camScale = baseScale * (sim.cameraZoom + sim.cameraZoomKick) * mobileAdjust;
+      const screenCenterX = viewW * 0.5 + sim.shakeOffsetX;
+      const screenCenterY = viewH * (viewW < 640 ? 0.54 : 0.62) + sim.shakeOffsetY;
+
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < sim.screenRipples.length; i++) {
+        const sr = sim.screenRipples[i];
+        if (!sr.active) continue;
+        const t = sr.life / sr.maxLife;
+        if (t <= 0.01) continue;
+        const sx = screenCenterX + (sr.x - sim.cameraX) * camScale;
+        const sy = screenCenterY + (sr.y - sim.cameraY) * camScale;
+        const r = sr.radius * camScale;
+        const chromaShift = Math.max(2, 7 * t * sr.strength);
+
+        // Outer crimson shifted refractive ring
+        ctx.globalAlpha = t * 0.34 * sr.strength;
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = Math.max(1.5, 4.5 * t);
+        ctx.beginPath();
+        ctx.arc(sx - chromaShift, sy, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Outer cyan shifted refractive ring
+        ctx.strokeStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(sx + chromaShift, sy, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crisp inner hot shockwave core
+        ctx.globalAlpha = t * 0.48 * sr.strength;
+        ctx.strokeStyle = sr.color;
+        ctx.lineWidth = Math.max(1.2, 2.8 * t);
+        ctx.beginPath();
+        ctx.arc(sx, sy, r * 0.94, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // 2.8 Cinematic KO Finisher Letterbox Bars (smoothly frames the lethal slow-motion blow)
+    if (sim.koSlowMoTimer > 0) {
+      ctx.globalCompositeOperation = 'source-over';
+      const barH = Math.round(viewH * 0.085);
+      ctx.fillStyle = 'rgba(4, 5, 10, 0.92)';
+      ctx.fillRect(0, 0, viewW, barH);
+      ctx.fillRect(0, viewH - barH, viewW, barH);
     }
 
     // 3. Event-driven outer-edge anime radial speed lines (strictly off center playfield, isolated from HUD)
