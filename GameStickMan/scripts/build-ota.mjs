@@ -52,7 +52,7 @@ const manifest = {
   bundleUrl: 'https://crimson-edge.pages.dev/ota-bundle.zip',
   sha256,
   sizeBytes: zipBuffer.length,
-  notes: 'Fix thanh chọn tướng Bot cuộn ngang gọn mượt (có nút lướt trái/phải), xoá hoàn toàn Horse khỏi menu chọn Bot, và fix chồng chữ bảng chỉ số trên màn hình ngang.',
+  notes: 'Fix nút xoay ngang iPhone (CSS Force-Landscape 90° + tự chỉnh trục joystick), và đợi tải xong 100% hết lag rồi mới phát cắt cảnh 5s mượt 60fps.',
 };
 
 fs.writeFileSync(path.join(distDir, 'ota-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');

@@ -53,14 +53,49 @@ export const AppIntroCutscene: React.FC<AppIntroCutsceneProps> = ({ onComplete, 
     if (!ctx) return;
 
     let raf = 0;
-    const startTs = performance.now();
+    const mountTs = performance.now();
     const embers: Ember[] = [];
     let slashBurstSpawned = false;
 
+    // Wait until ALL resources (window load + fonts) AND WebView/GPU frame stability settle
+    // BEFORE starting the 5.0s cutscene clock — prevents initial load lag from swallowing the cutscene!
+    let assetsReady = false;
+    let bootReady = false;
+    let smoothFrames = 0;
+    let bootWaitElapsed = 0;
+    let cutsceneElapsed = 0;
+
+    const waitAssets = async () => {
+      if (document.readyState !== 'complete') {
+        await new Promise<void>((resolve) => {
+          const onLoad = () => {
+            window.removeEventListener('load', onLoad);
+            resolve();
+          };
+          window.addEventListener('load', onLoad, { once: true });
+          window.setTimeout(resolve, 2200);
+        });
+      }
+      if (document.fonts && typeof document.fonts.ready?.then === 'function') {
+        await Promise.race([
+          document.fonts.ready.then(() => undefined),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
+        ]);
+      }
+      assetsReady = true;
+    };
+    void waitAssets();
+
+    const getViewSize = () => ({
+      w: Math.max(320, canvas.parentElement?.clientWidth || window.innerWidth),
+      h: Math.max(200, canvas.parentElement?.clientHeight || window.innerHeight),
+    });
+
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(320, Math.floor(window.innerWidth * dpr));
-      canvas.height = Math.max(200, Math.floor(window.innerHeight * dpr));
+      const { w, h } = getViewSize();
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
@@ -81,7 +116,7 @@ export const AppIntroCutscene: React.FC<AppIntroCutsceneProps> = ({ onComplete, 
       });
     }
 
-    let lastTs = startTs;
+    let lastTs = mountTs;
 
     const drawStickmanSamurai = (
       cx: number,
@@ -184,25 +219,50 @@ export const AppIntroCutscene: React.FC<AppIntroCutsceneProps> = ({ onComplete, 
     };
 
     const frame = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      const rawFrameMs = Math.max(0, now - lastTs);
+      const dt = Math.min(0.05, rawFrameMs / 1000);
       lastTs = now;
-      const elapsed = (now - startTs) / 1000;
 
-      if (elapsed >= 1.5 && !canSkip) {
+      const { w, h } = getViewSize();
+
+      // Stage 1: Wait until all assets finish loading AND WebView stops lagging (4 smooth frames < 45ms)
+      if (!bootReady) {
+        bootWaitElapsed += dt;
+        if (assetsReady && rawFrameMs > 0 && rawFrameMs <= 45) {
+          smoothFrames += 1;
+        } else if (rawFrameMs > 45) {
+          smoothFrames = 0;
+        }
+
+        const readyPct = Math.min(92, Math.round(easeInOutQuad(Math.min(1, bootWaitElapsed / 1.4)) * 92));
+        setLoadPercent(readyPct);
+        if (!assetsReady) {
+          setPhaseLabel('ĐANG TẢI TÀI NGUYÊN VÕ ĐÀI...');
+        } else {
+          setPhaseLabel('ỔN ĐỊNH KHUNG HÌNH 60FPS...');
+        }
+
+        const totalWaitSec = (now - mountTs) / 1000;
+        if ((assetsReady && smoothFrames >= 4 && bootWaitElapsed >= 0.45) || totalWaitSec >= 4.5) {
+          bootReady = true;
+          cutsceneElapsed = 0;
+          setLoadPercent(100);
+          setPhaseLabel('SẴN SÀNG VÀO TRẬN!');
+        }
+      } else {
+        // Stage 2: Clamped dt accumulation so lag NEVER skips the 5.0s cutscene!
+        cutsceneElapsed += dt;
+      }
+
+      // Shift cutscene timeline cleanly: during Stage 1 elapsed stays < 1.8 (loading visuals only),
+      // once bootReady is true, cutscene runs 0.45s at 100% then full 3.2s slash cutscene + fade!
+      const elapsed = bootReady ? 1.35 + cutsceneElapsed : Math.min(1.25, bootWaitElapsed * 0.8);
+
+      if (bootReady && cutsceneElapsed >= 0.9 && !canSkip) {
         setCanSkip(true);
       }
 
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-
-      // Update loading UI state in Phase 1 (0.0s - 1.8s)
-      if (elapsed <= 1.85) {
-        const pct = Math.min(100, Math.round(easeInOutQuad(elapsed / 1.75) * 100));
-        setLoadPercent(pct);
-        if (elapsed < 0.6) setPhaseLabel('KHỞI TẠO ĐỘNG CƠ VÕ ĐÀI...');
-        else if (elapsed < 1.2) setPhaseLabel('ĐỒNG BỘ VẬT LÝ & VFX 60FPS...');
-        else setPhaseLabel('SẴN SÀNG VÀO TRẬN...');
-      } else if (showHudLoading) {
+      if (bootReady && elapsed > 1.8 && showHudLoading) {
         setShowHudLoading(false);
       }
 

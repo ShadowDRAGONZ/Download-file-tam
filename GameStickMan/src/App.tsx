@@ -950,7 +950,11 @@ export default function App() {
   }, []);
 
   return (
-    <main className="relative h-full w-full overflow-hidden bg-[#090A0E] select-none">
+    <main
+      className={`${
+        orientation.isCssLandscape ? 'css-force-landscape' : 'relative h-full w-full'
+      } overflow-hidden bg-[#090A0E] select-none`}
+    >
       {/* Isolated Full-Viewport Canvas Layer */}
       <div
         ref={containerRef}
@@ -1034,7 +1038,7 @@ export default function App() {
 
       {/* Mobile Portrait Orientation Prompt (Fullscreen & Lock Landscape + Continue in Portrait) */}
       <OrientationOverlay
-        visible={introDone && orientation.isPortraitMobile && !orientation.portraitDismissed}
+        visible={introDone && orientation.isPortraitMobile && !orientation.portraitDismissed && !orientation.isCssLandscape}
         onLockLandscape={orientation.toggleLandscapeFullscreen}
         onContinuePortrait={orientation.dismissPortrait}
       />

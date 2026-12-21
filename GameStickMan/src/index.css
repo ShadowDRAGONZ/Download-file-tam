@@ -56,3 +56,14 @@
   animation: comboPop 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* iOS / iPhone CSS Force-Landscape 90deg fallback when ScreenOrientation.lock is blocked */
+.css-force-landscape {
+  position: fixed !important;
+  top: 0 !important;
+  left: 100vw !important;
+  width: 100dvh !important;
+  height: 100vw !important;
+  transform: rotate(90deg) !important;
+  transform-origin: top left !important;
+  overflow: hidden !important;
+}

@@ -7,6 +7,7 @@ type ScreenOrientationLike = {
 
 export interface OrientationLockState {
   isFullscreen: boolean;
+  isCssLandscape: boolean;
   isPortraitMobile: boolean;
   portraitDismissed: boolean;
   dismissPortrait: () => void;
@@ -19,24 +20,34 @@ function checkIsPortraitMobile(): boolean {
 }
 
 export function useOrientationLock(): OrientationLockState {
-  const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState<boolean>(() =>
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
   );
+  const [isCssLandscape, setIsCssLandscape] = useState<boolean>(false);
   const [isPortraitMobile, setIsPortraitMobile] = useState<boolean>(checkIsPortraitMobile);
   const [portraitDismissed, setPortraitDismissed] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.cssLandscape = isCssLandscape ? 'true' : 'false';
+    }
+    // Notify layout/canvas observers cleanly when toggling CSS landscape
+    window.dispatchEvent(new Event('resize'));
+  }, [isCssLandscape]);
 
   useEffect(() => {
     const handleResize = () => {
       const portrait = checkIsPortraitMobile();
       setIsPortraitMobile(portrait);
-      // Reset dismiss flag if user rotates to landscape so prompt works cleanly next time
+      // Reset dismiss & CSS-rotated fallback if device physically rotates to landscape
       if (!portrait) {
         setPortraitDismissed(false);
+        setIsCssLandscape(false);
       }
     };
 
     const handleFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      setIsNativeFullscreen(Boolean(document.fullscreenElement));
     };
 
     window.addEventListener('resize', handleResize);
@@ -55,10 +66,18 @@ export function useOrientationLock(): OrientationLockState {
   }, []);
 
   const toggleLandscapeFullscreen = useCallback(async () => {
+    // Exit CSS Force-Landscape mode if active (iPhone/iOS fallback)
+    if (isCssLandscape) {
+      setIsCssLandscape(false);
+      return;
+    }
+
     const orientation =
       typeof screen !== 'undefined'
         ? (screen.orientation as unknown as ScreenOrientationLike | undefined)
         : undefined;
+
+    let lockedNatively = false;
 
     try {
       if (document.fullscreenElement) {
@@ -68,31 +87,44 @@ export function useOrientationLock(): OrientationLockState {
           // Ignore unsupported orientation unlock
         }
         await document.exitFullscreen();
-        setIsFullscreen(false);
+        setIsNativeFullscreen(false);
         return;
       }
 
       const root = document.documentElement;
-      if (root.requestFullscreen) {
-        await root.requestFullscreen();
-        setIsFullscreen(true);
+      if (typeof root.requestFullscreen === 'function') {
+        try {
+          await root.requestFullscreen();
+          setIsNativeFullscreen(true);
+        } catch {
+          // iPhone Safari/iOS WebKit blocks requestFullscreen
+        }
       }
 
       if (orientation && typeof orientation.lock === 'function') {
         try {
           await orientation.lock('landscape');
+          lockedNatively = true;
         } catch {
-          // Graceful fallback on browsers/desktop that block orientation.lock
+          // iPhone Safari & some mobile browsers block screen.orientation.lock
+          lockedNatively = false;
         }
       }
     } catch {
-      // Safe fallback when fullscreen is unavailable or blocked by iframe policy
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      setIsNativeFullscreen(Boolean(document.fullscreenElement));
     }
-  }, []);
+
+    // If native landscape lock failed/unsupported while in portrait mobile (e.g. iPhone),
+    // immediately activate CSS 90deg Force-Landscape so the button ALWAYS rotates the game!
+    if (!lockedNatively && checkIsPortraitMobile()) {
+      setIsCssLandscape(true);
+      setPortraitDismissed(true);
+    }
+  }, [isCssLandscape]);
 
   return {
-    isFullscreen,
+    isFullscreen: isNativeFullscreen || isCssLandscape,
+    isCssLandscape,
     isPortraitMobile,
     portraitDismissed,
     dismissPortrait,
