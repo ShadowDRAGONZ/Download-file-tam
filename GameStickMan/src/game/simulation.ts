@@ -170,6 +170,8 @@ export class DojoSimulation {
   private guestStateSeqCounter = 0;
   private localPeerSeqCounter = 0;
   private lastRemotePeerSeq = -1;
+  private lastRemotePeerAction: string = 'idle';
+  private lastRemotePeerComboStep = 0;
   private localHitClaimSeq = 0;
   private pendingHitClaims: HitClaimPacket[] = [];
   private pendingCutsceneStarts: CutsceneSyncPacket[] = [];
@@ -1993,6 +1995,8 @@ export class DojoSimulation {
     this.guestStateSeqCounter = 0;
     this.localPeerSeqCounter = 0;
     this.lastRemotePeerSeq = -1;
+    this.lastRemotePeerAction = 'idle';
+    this.lastRemotePeerComboStep = 0;
     this.localHitClaimSeq = 0;
     this.pendingHitClaims.length = 0;
     this.pendingCutsceneStarts.length = 0;
@@ -2246,14 +2250,62 @@ export class DojoSimulation {
     remote.energy = clamp(p.en, 0, remote.maxEnergy);
     remote.guardStamina = clamp(p.gd, 0, remote.maxGuardStamina);
     remote.awakeningTimer = Math.max(0, p.awk);
-    const isMajorAction =
-      p.act === 'skill1' || p.act === 'skill2' || p.act === 'awaken' || p.act === 'hurt' || p.act === 'block';
-    if (remote.action !== p.act && (isMajorAction || Math.abs(remote.actionTime - p.at) > 0.32)) {
-      remote.action = p.act;
+
+    // CRITICAL PvP Animation & VFX Sync Fix:
+    // NEVER directly overwrite remote.action for active combat moves (attack/skill1/skill2/dash/ultimate/awaken),
+    // because doing so prevents step() from running startSkill/startAttack and skips ALL slash arcs, beams,
+    // portals, projectiles, particles, and SFX on the opponent's screen!
+    // Instead, inject native edge triggers into remoteIn on action transitions so the receiver simulates
+    // 100% of the fighter's real animations & VFX locally.
+    const remoteIn = this.pvpRole === 'host' ? this.remoteGuestInput : this.remoteHostInput;
+    const actionChanged = p.act !== this.lastRemotePeerAction;
+    const isAttackAct =
+      p.act === 'attack1' || p.act === 'attack2' || p.act === 'attack3' || p.act === 'attack4';
+    const comboChanged = isAttackAct && p.cs !== this.lastRemotePeerComboStep;
+    const isFreshStart = p.at <= 0.14;
+
+    if (p.act === 'skill1' && (actionChanged || (isFreshStart && remote.action !== 'skill1'))) {
+      if (remote.action !== 'skill1') {
+        remote.skill1Cooldown = 0;
+        remoteIn.skill1JustPressed = true;
+      }
+    } else if (p.act === 'skill2' && (actionChanged || (isFreshStart && remote.action !== 'skill2'))) {
+      if (remote.action !== 'skill2') {
+        remote.skill2Cooldown = 0;
+        remoteIn.skill2JustPressed = true;
+      }
+    } else if (p.act === 'subskill' && (actionChanged || (isFreshStart && remote.action !== 'subskill'))) {
+      if (remote.action !== 'subskill') {
+        remoteIn.subSkillJustPressed = true;
+      }
+    } else if (p.act === 'dash' && (actionChanged || (isFreshStart && remote.action !== 'dash'))) {
+      if (remote.action !== 'dash') {
+        remote.dashCooldown = 0;
+        remoteIn.dashJustPressed = true;
+      }
+    } else if (isAttackAct && (actionChanged || comboChanged || (isFreshStart && remote.action !== p.act))) {
+      remoteIn.attackJustPressed = true;
+    } else if (p.act === 'ultimate' && (actionChanged || (isFreshStart && remote.action !== 'ultimate'))) {
+      if (remote.action !== 'ultimate') {
+        remote.energy = Math.max(remote.energy, remote.maxEnergy);
+        remoteIn.ultimateJustPressed = true;
+      }
+    } else if (p.act === 'awaken' && actionChanged && this.awakeningCutsceneTimer <= 0) {
+      this.applyRemoteCutsceneStart({
+        owner: this.pvpRole === 'host' ? 'guest' : 'host',
+        duration: 4.5,
+        fighterId: remote.fighterId,
+      });
+    } else if (p.act === 'block') {
+      remoteIn.blockHeld = true;
+    } else if (p.act === 'hurt' && (remote.action === 'idle' || remote.action === 'run')) {
+      remote.action = 'hurt';
       remote.actionTime = p.at;
-      remote.actionDuration = p.ad;
-      remote.comboStep = p.cs === 1 || p.cs === 2 || p.cs === 3 || p.cs === 4 ? p.cs : 0;
+      remote.actionDuration = Math.max(0.24, p.ad);
     }
+
+    this.lastRemotePeerAction = p.act;
+    this.lastRemotePeerComboStep = p.cs;
   }
 
   private reconcileRemotePeer(dt: number): void {
@@ -3016,8 +3068,7 @@ export class DojoSimulation {
           dt
         );
       }
-      this.reconcileRemotePeer(dt);
-    this.updateCamera(dt);
+      this.updateCamera(dt);
       return;
     }
 
@@ -5670,6 +5721,7 @@ export class DojoSimulation {
       this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0, dt * 3.8);
     }
 
+    this.reconcileRemotePeer(dt);
     this.updateCamera(dt);
   }
 
