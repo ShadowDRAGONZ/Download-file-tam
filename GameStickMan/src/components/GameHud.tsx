@@ -19,6 +19,7 @@ interface GameHudProps {
   onToggleDummyMode: () => void;
   onResetRefill: () => void;
   onRematch: () => void;
+  onNextArcadeStage?: () => void;
   onSwitchFighter: () => void;
   onToggleFullscreen: () => void;
   onToggleMute: () => void;
@@ -37,6 +38,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleDummyMode,
   onResetRefill,
   onRematch,
+  onNextArcadeStage,
   onSwitchFighter,
   onToggleFullscreen,
   onToggleMute,
@@ -380,6 +382,20 @@ export const GameHud: React.FC<GameHudProps> = ({
                   {hud.playerHp}
                 </span>
               </div>
+              {hud.gameMode === 'bot' && hud.bestOfRounds === 3 && (
+                <div className="mb-0.5 flex items-center gap-1" data-testid="player-round-pips" aria-label={`Player rounds won: ${hud.playerRoundWins}`}>
+                  {[0, 1].map((idx) => (
+                    <span
+                      key={idx}
+                      className={`h-1.5 w-3 border transition-colors ${
+                        idx < hud.playerRoundWins
+                          ? 'border-[#FBBF24] bg-[#FBBF24]'
+                          : 'border-[#334155] bg-[#11131B]'
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
 
               {/* Slanted Dynamic-Accent Player HP Bar (Compact Corner) */}
               <div className="relative h-2 sm:h-2.5 w-full bg-[#11131B] border border-[#2C3140] blade-clip-left overflow-hidden">
@@ -691,6 +707,22 @@ export const GameHud: React.FC<GameHudProps> = ({
               data-testid="top-center-toolbar"
               className="flex items-center justify-center flex-wrap gap-0.5 min-w-0 px-0.5"
             >
+              {hud.gameMode === 'arcade' && (
+                <span
+                  data-testid="arcade-stage-pill"
+                  className="h-5 sm:h-6 inline-flex items-center px-1.5 bg-[#2A1D08] border border-[#F59E0B]/60 text-[9px] sm:text-[10px] font-mono font-extrabold text-[#FDE68A] uppercase tracking-wider whitespace-nowrap"
+                >
+                  STG {hud.arcadeStage}/{hud.arcadeTotalStages}
+                </span>
+              )}
+              {hud.gameMode === 'survival' && (
+                <span
+                  data-testid="survival-wave-pill"
+                  className="h-5 sm:h-6 inline-flex items-center px-1.5 bg-[#2A0E16] border border-[#F43F5E]/60 text-[9px] sm:text-[10px] font-mono font-extrabold text-[#FECDD3] uppercase tracking-wider whitespace-nowrap"
+                >
+                  WAVE {hud.survivalWave}
+                </span>
+              )}
               {toolbarButtons}
             </div>
 
@@ -713,6 +745,20 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </span>
               </div>
 
+              {hud.gameMode === 'bot' && hud.bestOfRounds === 3 && (
+                <div className="mb-0.5 flex items-center justify-end gap-1" data-testid="opponent-round-pips" aria-label={`Opponent rounds won: ${hud.opponentRoundWins}`}>
+                  {[0, 1].map((idx) => (
+                    <span
+                      key={idx}
+                      className={`h-1.5 w-3 border transition-colors ${
+                        idx < hud.opponentRoundWins
+                          ? 'border-[#F87171] bg-[#EF4444]'
+                          : 'border-[#334155] bg-[#11131B]'
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
               {/* Slanted Opponent HP Bar (Compact Corner) */}
               <div className="relative h-2 sm:h-2.5 w-full bg-[#11131B] border border-[#2C3140] blade-clip-right overflow-hidden">
                 <div
@@ -1061,89 +1107,200 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
-      {/* KO Victory / Defeat Overlay */}
-      {hud.phase === 'ko' && (
+      {/* Non-blocking Round / Stage / Wave Callout Banner */}
+      {hud.phase === 'playing' && hud.roundBannerText && !hud.awakeningCutsceneActive && !hud.koBannerActive && (
         <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={hud.winner === 'player' ? 'Victory' : 'Defeat'}
-          data-testid="ko-overlay"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-[#06070B]/82 p-4"
+          data-testid="round-banner"
+          className="pointer-events-none fixed inset-x-0 top-16 sm:top-20 z-30 flex justify-center"
         >
-          <div className="w-full max-w-md border border-[#2C3140] bg-[#10121B]/96 p-6 sm:p-8 shadow-2xl">
-            <div
-              className="h-[3px] w-16 mb-3"
-              style={{
-                backgroundColor: hud.winner === 'player' ? profile.theme.glow : '#EF4444',
-              }}
-            />
-            <h2
-              data-testid="ko-heading"
-              className="font-display italic text-5xl sm:text-6xl font-extrabold tracking-wider uppercase leading-none"
-              style={{
-                color: hud.winner === 'player' ? profile.theme.bright : '#F87171',
-              }}
-            >
-              {hud.winner === 'player' ? 'Victory' : 'Defeat'}
-            </h2>
-            <p className="mt-1.5 text-xs sm:text-sm font-semibold uppercase tracking-wider text-[#94A3B8]">
-              {profile.name} vs {opponentProfile.name} ·{' '}
-              {hud.botDifficulty === 'aggressive' ? 'Aggressive' : 'Normal'} CPU
-            </p>
-
-            {/* Clean Tabular Match Stats */}
-            <div className="mt-5 grid grid-cols-3 gap-3 border-y border-[#232735] py-4 text-center">
-              <div>
-                <div className="text-[10px] font-bold uppercase tracking-widest text-[#94A3B8]">
-                  HP Left
-                </div>
-                <div className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
-                  {hud.winner === 'player' ? hud.playerHp : hud.dummyHp}
-                </div>
-              </div>
-              <div className="border-x border-[#232735]">
-                <div className="text-[10px] font-bold uppercase tracking-widest text-[#94A3B8]">
-                  Max Combo
-                </div>
-                <div className="mt-1 font-display text-2xl font-extrabold text-white tabular-nums">
-                  {hud.playerMaxCombo}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase tracking-widest text-[#94A3B8]">
-                  Parries
-                </div>
-                <div className="mt-1 font-display text-2xl font-extrabold text-[#FBBF24] tabular-nums">
-                  {hud.playerParries}
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-6 flex flex-col gap-2.5">
-              <button
-                type="button"
-                data-testid="rematch-btn"
-                onClick={onRematch}
-                className="w-full text-white font-display italic font-extrabold text-xl tracking-widest uppercase py-3 transition-transform active:scale-[0.98] cursor-pointer whitespace-nowrap"
-                style={{
-                  backgroundColor: profile.theme.primary,
-                  boxShadow: `0 0 24px ${profile.theme.primary}55`,
-                }}
-              >
-                Rematch
-              </button>
-              <button
-                type="button"
-                data-testid="back-to-select-btn"
-                onClick={onSwitchFighter}
-                className="w-full bg-[#191D28] hover:bg-[#232938] border border-[#2E3445] text-[#E2E8F0] font-semibold text-sm py-2.5 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Back to Character Select
-              </button>
-            </div>
+          <div className="border border-[#FBBF24]/50 bg-[#0B0D14]/88 px-5 py-1.5 backdrop-blur-sm shadow-2xl">
+            <span className="font-display italic text-xl sm:text-3xl font-extrabold tracking-[0.2em] uppercase text-[#FEF08A]">
+              {hud.roundBannerText}
+            </span>
           </div>
         </div>
       )}
+
+      {/* KO / Post-Match Stats & Grade Overlay */}
+      {hud.phase === 'ko' && (() => {
+        const isArcadeMidClear =
+          hud.gameMode === 'arcade' &&
+          hud.winner === 'player' &&
+          hud.arcadeStage < hud.arcadeTotalStages;
+        const isArcadeClear =
+          hud.gameMode === 'arcade' &&
+          hud.winner === 'player' &&
+          hud.arcadeStage >= hud.arcadeTotalStages;
+        const headingText = isArcadeClear
+          ? 'Tower Cleared'
+          : isArcadeMidClear
+            ? `Stage ${hud.arcadeStage} Clear`
+            : hud.gameMode === 'survival'
+              ? `Wave ${hud.survivalWave} Ended`
+              : hud.winner === 'player'
+                ? 'Victory'
+                : 'Defeat';
+        const rankColor =
+          hud.matchRank === 'S'
+            ? '#FACC15'
+            : hud.matchRank === 'A'
+              ? '#38BDF8'
+              : hud.matchRank === 'B'
+                ? '#4ADE80'
+                : '#94A3B8';
+        const mins = Math.floor(hud.matchElapsedSec / 60);
+        const secs = String(hud.matchElapsedSec % 60).padStart(2, '0');
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={headingText}
+            data-testid="ko-overlay"
+            className="fixed inset-0 z-40 flex items-center justify-center bg-[#06070B]/82 p-3 sm:p-4"
+          >
+            <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto border border-[#2C3140] bg-[#10121B]/96 p-4 sm:p-6 shadow-2xl">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div
+                    className="h-[3px] w-14 mb-2"
+                    style={{
+                      backgroundColor: hud.winner === 'player' ? profile.theme.glow : '#EF4444',
+                    }}
+                  />
+                  <h2
+                    data-testid="ko-heading"
+                    className="font-display italic text-3xl sm:text-5xl font-extrabold tracking-wider uppercase leading-none"
+                    style={{
+                      color: hud.winner === 'player' ? profile.theme.bright : '#F87171',
+                    }}
+                  >
+                    {headingText}
+                  </h2>
+                  <p className="mt-1 text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
+                    {profile.name} vs {opponentProfile.name}
+                    {hud.gameMode === 'bot' && hud.bestOfRounds === 3
+                      ? ` · BO3 (${hud.playerRoundWins}-${hud.opponentRoundWins})`
+                      : hud.gameMode === 'arcade'
+                        ? ` · Arcade ${hud.arcadeStage}/${hud.arcadeTotalStages}`
+                        : hud.gameMode === 'survival'
+                          ? ` · Survival Wave ${hud.survivalWave}`
+                          : ''}
+                  </p>
+                </div>
+                <div
+                  data-testid="match-rank-badge"
+                  className="shrink-0 flex flex-col items-center justify-center h-14 w-14 border-2 bg-[#0A0C12]"
+                  style={{ borderColor: rankColor }}
+                >
+                  <span className="text-[9px] font-mono font-bold uppercase tracking-widest text-[#94A3B8]">
+                    RANK
+                  </span>
+                  <span
+                    className="font-display italic text-3xl font-black leading-none"
+                    style={{ color: rankColor }}
+                  >
+                    {hud.matchRank}
+                  </span>
+                </div>
+              </div>
+
+              {/* 6-Metric Post-Match Telemetry Grid */}
+              <div className="mt-4 grid grid-cols-3 gap-2 border-y border-[#232735] py-3 text-center">
+                <div>
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-[#94A3B8]">
+                    Damage
+                  </div>
+                  <div className="mt-0.5 font-display text-lg sm:text-xl font-extrabold text-white tabular-nums">
+                    {hud.playerTotalDamage}
+                  </div>
+                </div>
+                <div className="border-x border-[#232735]">
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-[#94A3B8]">
+                    Max Combo
+                  </div>
+                  <div className="mt-0.5 font-display text-lg sm:text-xl font-extrabold text-white tabular-nums">
+                    {hud.playerMaxCombo}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-[#94A3B8]">
+                    Parries
+                  </div>
+                  <div className="mt-0.5 font-display text-lg sm:text-xl font-extrabold text-[#FBBF24] tabular-nums">
+                    {hud.playerParries}
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-[#232735]/70">
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-[#94A3B8]">
+                    Guard Breaks
+                  </div>
+                  <div className="mt-0.5 font-display text-lg sm:text-xl font-extrabold text-[#FB923C] tabular-nums">
+                    {hud.playerGuardBreaks}
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-x border-[#232735]/70">
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-[#94A3B8]">
+                    Time
+                  </div>
+                  <div className="mt-0.5 font-display text-lg sm:text-xl font-extrabold text-white tabular-nums">
+                    {mins}:{secs}
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-[#232735]/70">
+                  <div className="text-[9px] font-bold uppercase tracking-widest text-[#94A3B8]">
+                    {hud.gameMode === 'survival' ? 'Wave' : 'HP Left'}
+                  </div>
+                  <div className="mt-0.5 font-display text-lg sm:text-xl font-extrabold text-[#4ADE80] tabular-nums">
+                    {hud.gameMode === 'survival'
+                      ? hud.survivalWave
+                      : hud.winner === 'player'
+                        ? hud.playerHp
+                        : hud.dummyHp}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-col gap-2">
+                {isArcadeMidClear && onNextArcadeStage ? (
+                  <button
+                    type="button"
+                    data-testid="next-arcade-stage-btn"
+                    onClick={onNextArcadeStage}
+                    className="w-full text-white font-display italic font-extrabold text-lg sm:text-xl tracking-widest uppercase py-2.5 transition-transform active:scale-[0.98] cursor-pointer whitespace-nowrap"
+                    style={{
+                      backgroundColor: profile.theme.primary,
+                      boxShadow: `0 0 24px ${profile.theme.primary}55`,
+                    }}
+                  >
+                    Next Stage ({hud.arcadeStage + 1}/{hud.arcadeTotalStages})
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="rematch-btn"
+                    onClick={onRematch}
+                    className="w-full text-white font-display italic font-extrabold text-lg sm:text-xl tracking-widest uppercase py-2.5 transition-transform active:scale-[0.98] cursor-pointer whitespace-nowrap"
+                    style={{
+                      backgroundColor: profile.theme.primary,
+                      boxShadow: `0 0 24px ${profile.theme.primary}55`,
+                    }}
+                  >
+                    {hud.gameMode === 'arcade' || hud.gameMode === 'survival' ? 'Play Again' : 'Rematch'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="back-to-select-btn"
+                  onClick={onSwitchFighter}
+                  className="w-full bg-[#191D28] hover:bg-[#232938] border border-[#2E3445] text-[#E2E8F0] font-semibold text-xs sm:text-sm py-2 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Back to Character Select
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Compact Never-Softlock Pause Modal with Package 4 Settings & Touch HUD Editor */}
       {hud.phase === 'paused' && (

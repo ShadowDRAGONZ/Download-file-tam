@@ -22,7 +22,9 @@ import { createEmptyInput, DojoSimulation } from './game/simulation';
 import {
   ARENA,
   FIGHTER_LIST,
+  DEFAULT_CAREER_RECORDS,
   DEFAULT_GAME_PREFS,
+  type CareerRecords,
   type ArenaStageId,
   type UserGamePrefs,
   type BotDifficulty,
@@ -78,6 +80,17 @@ function hudChanged(a: HudSnapshot, b: HudSnapshot): boolean {
     a.koBannerActive !== b.koBannerActive ||
     a.playerMaxCombo !== b.playerMaxCombo ||
     a.playerParries !== b.playerParries ||
+    a.bestOfRounds !== b.bestOfRounds ||
+    a.currentRound !== b.currentRound ||
+    a.playerRoundWins !== b.playerRoundWins ||
+    a.opponentRoundWins !== b.opponentRoundWins ||
+    a.roundBannerText !== b.roundBannerText ||
+    a.arcadeStage !== b.arcadeStage ||
+    a.survivalWave !== b.survivalWave ||
+    a.playerTotalDamage !== b.playerTotalDamage ||
+    a.playerGuardBreaks !== b.playerGuardBreaks ||
+    a.matchElapsedSec !== b.matchElapsedSec ||
+    a.matchRank !== b.matchRank ||
     a.playerLockoutReady !== b.playerLockoutReady ||
     a.playerLockoutWindowTimer !== b.playerLockoutWindowTimer ||
     a.playerSkillLockoutTimer !== b.playerSkillLockoutTimer ||
@@ -318,6 +331,45 @@ export default function App() {
   const [muted, setMuted] = useState(false);
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
   const [touchEditMode, setTouchEditMode] = useState(false);
+  const [careerRecords, setCareerRecords] = useState<CareerRecords>(() => {
+    try {
+      const raw = window.localStorage.getItem('crimson_edge_records');
+      if (!raw) return DEFAULT_CAREER_RECORDS;
+      const p = JSON.parse(raw) as Partial<CareerRecords>;
+      const clampInt = (v: unknown, max: number) =>
+        typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v))) : 0;
+      return {
+        arcadeBestFloor: clampInt(p.arcadeBestFloor, 5),
+        arcadeClears: clampInt(p.arcadeClears, 9999),
+        survivalBestWave: clampInt(p.survivalBestWave, 9999),
+      };
+    } catch {
+      return DEFAULT_CAREER_RECORDS;
+    }
+  });
+
+  useEffect(() => {
+    setCareerRecords((prev) => {
+      let next = prev;
+      if (hud.gameMode === 'arcade' && hud.phase === 'ko' && hud.winner === 'player') {
+        const bestFloor = Math.max(prev.arcadeBestFloor, hud.arcadeStage);
+        const clears = hud.arcadeStage >= hud.arcadeTotalStages ? prev.arcadeClears + 1 : prev.arcadeClears;
+        if (bestFloor !== prev.arcadeBestFloor || clears !== prev.arcadeClears) {
+          next = { ...prev, arcadeBestFloor: bestFloor, arcadeClears: clears };
+        }
+      } else if (hud.gameMode === 'survival' && hud.survivalWave > prev.survivalBestWave) {
+        next = { ...prev, survivalBestWave: hud.survivalWave };
+      }
+      if (next !== prev) {
+        try {
+          window.localStorage.setItem('crimson_edge_records', JSON.stringify(next));
+        } catch {
+          // ignore storage quota
+        }
+      }
+      return next;
+    });
+  }, [hud.gameMode, hud.phase, hud.winner, hud.arcadeStage, hud.arcadeTotalStages, hud.survivalWave]);
   const [gamePrefs, setGamePrefs] = useState<UserGamePrefs>(() => {
     try {
       const raw = window.localStorage.getItem('crimson_edge_prefs');
@@ -526,6 +578,20 @@ export default function App() {
     },
     [syncHudImmediate]
   );
+
+  const handleSetBestOfRounds = useCallback((rounds: 1 | 3) => {
+    const sim = simRef.current;
+    if (!sim) return;
+    sim.setBestOfRounds(rounds);
+    syncHudImmediate();
+  }, [syncHudImmediate]);
+
+  const handleNextArcadeStage = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim) return;
+    sim.advanceArcadeStage();
+    syncHudImmediate();
+  }, [syncHudImmediate]);
 
   const handleSetBotDifficulty = useCallback(
     (difficulty: BotDifficulty) => {
@@ -1136,6 +1202,9 @@ export default function App() {
           gameMode={hud.gameMode}
           botDifficulty={hud.botDifficulty}
           botFighterChoice={hud.botFighterChoice}
+          bestOfRounds={hud.bestOfRounds}
+          careerRecords={careerRecords}
+          onSetBestOfRounds={handleSetBestOfRounds}
           muted={muted}
           isFullscreen={orientation.isFullscreen}
           onSelectFighter={handleSelectFighter}
@@ -1179,6 +1248,7 @@ export default function App() {
             onToggleDummyMode={handleToggleDummyMode}
             onResetRefill={handleResetRefill}
             onRematch={handleRematch}
+            onNextArcadeStage={handleNextArcadeStage}
             onSwitchFighter={handleSwitchFighter}
             onToggleFullscreen={orientation.toggleLandscapeFullscreen}
             onToggleMute={handleToggleMute}

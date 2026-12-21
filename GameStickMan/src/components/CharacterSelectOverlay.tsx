@@ -12,6 +12,7 @@ import {
   type FighterId,
   type FighterProfile,
   type FighterState,
+  type CareerRecords,
   type GameMode,
 } from '../game/types';
 import { exportSelectedFighterZip } from '../utils/fighterExport';
@@ -311,6 +312,9 @@ interface CharacterSelectOverlayProps {
   gameMode: GameMode;
   botDifficulty: BotDifficulty;
   botFighterChoice: BotFighterChoice;
+  bestOfRounds: 1 | 3;
+  careerRecords: CareerRecords;
+  onSetBestOfRounds: (rounds: 1 | 3) => void;
   muted: boolean;
   isFullscreen: boolean;
   onSelectFighter: (id: FighterId) => void;
@@ -362,6 +366,9 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
   gameMode,
   botDifficulty,
   botFighterChoice,
+  bestOfRounds,
+  careerRecords,
+  onSetBestOfRounds,
   muted,
   isFullscreen,
   onSelectFighter,
@@ -557,6 +564,38 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
                 }
               >
                 1v1 Bot
+              </button>
+              <button
+                type="button"
+                data-testid="mode-arcade"
+                aria-pressed={gameMode === 'arcade'}
+                onClick={() => onSetGameMode('arcade')}
+                className={`h-8 sm:h-9 [@media(max-height:520px)]:h-7 px-2 sm:px-3 text-[10px] sm:text-xs font-bold uppercase tracking-wider border-l border-[#2B3040] transition-colors whitespace-nowrap cursor-pointer ${
+                  gameMode === 'arcade' ? 'text-white' : 'text-[#94A3B8] hover:text-[#E2E8F0]'
+                }`}
+                style={
+                  gameMode === 'arcade'
+                    ? { backgroundColor: active.theme.primary }
+                    : undefined
+                }
+              >
+                Arcade
+              </button>
+              <button
+                type="button"
+                data-testid="mode-survival"
+                aria-pressed={gameMode === 'survival'}
+                onClick={() => onSetGameMode('survival')}
+                className={`h-8 sm:h-9 [@media(max-height:520px)]:h-7 px-2 sm:px-3 text-[10px] sm:text-xs font-bold uppercase tracking-wider border-l border-[#2B3040] transition-colors whitespace-nowrap cursor-pointer ${
+                  gameMode === 'survival' ? 'text-white' : 'text-[#94A3B8] hover:text-[#E2E8F0]'
+                }`}
+                style={
+                  gameMode === 'survival'
+                    ? { backgroundColor: active.theme.primary }
+                    : undefined
+                }
+              >
+                Survival
               </button>
               <button
                 type="button"
@@ -895,6 +934,28 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
         </div>
 
         {/* 1v1 Bot Options Bar (Difficulty + Opponent Fighter) */}
+        {(gameMode === 'arcade' || gameMode === 'survival') && (
+          <div
+            data-testid="mode-info-bar"
+            className="flex flex-wrap items-center justify-between gap-2 border border-[#252A38] bg-[#0D0F18]/92 px-3 py-1.5 sm:px-4 sm:py-2 w-full"
+          >
+            <div className="text-[11px] sm:text-xs font-semibold text-[#CBD5E1]">
+              {gameMode === 'arcade'
+                ? '5-Stage Escalating Ladder · Dojo → Pagoda → Lava · +45% HP heal between floors'
+                : 'Infinite Escalating Waves · +32% HP heal per wave · Survive as long as possible'}
+            </div>
+            <div className="flex items-center gap-3 text-[10px] sm:text-xs font-mono font-bold uppercase tracking-wider text-[#FBBF24]">
+              {gameMode === 'arcade' ? (
+                <>
+                  <span>Best Floor: {careerRecords.arcadeBestFloor}/5</span>
+                  <span>Clears: {careerRecords.arcadeClears}</span>
+                </>
+              ) : (
+                <span>Best Wave: {careerRecords.survivalBestWave}</span>
+              )}
+            </div>
+          </div>
+        )}
         {gameMode === 'bot' && (
           <div
             data-testid="bot-config-bar"
@@ -930,6 +991,30 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
                   }`}
                 >
                   Aggressive
+                </button>
+              </div>
+              <div role="group" aria-label="Match format" className="inline-flex border border-[#2B3040]">
+                <button
+                  type="button"
+                  data-testid="format-bo1"
+                  aria-pressed={bestOfRounds === 1}
+                  onClick={() => onSetBestOfRounds(1)}
+                  className={`h-6 sm:h-7 px-2 text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
+                    bestOfRounds === 1 ? 'bg-[#252C3F] text-white' : 'bg-transparent text-[#94A3B8] hover:text-white'
+                  }`}
+                >
+                  BO1
+                </button>
+                <button
+                  type="button"
+                  data-testid="format-bo3"
+                  aria-pressed={bestOfRounds === 3}
+                  onClick={() => onSetBestOfRounds(3)}
+                  className={`h-6 sm:h-7 px-2 text-[10px] sm:text-xs font-bold uppercase tracking-wider border-l border-[#2B3040] transition-colors whitespace-nowrap cursor-pointer ${
+                    bestOfRounds === 3 ? 'bg-[#B45309] text-white' : 'bg-transparent text-[#94A3B8] hover:text-white'
+                  }`}
+                >
+                  BO3
                 </button>
               </div>
             </div>
@@ -1239,9 +1324,13 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
                       ? 'Waiting...'
                       : 'Ready Up'
                     : 'Quick Match'
-                  : gameMode === 'bot'
-                    ? 'Fight Bot'
-                    : 'Enter Arena'}
+                  : gameMode === 'arcade'
+                    ? 'Start Tower'
+                    : gameMode === 'survival'
+                      ? 'Start Survival'
+                      : gameMode === 'bot'
+                        ? 'Fight Bot'
+                        : 'Enter Arena'}
               </span>
               <svg
                 viewBox="0 0 24 24"
