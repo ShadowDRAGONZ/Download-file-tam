@@ -22,7 +22,9 @@ import { createEmptyInput, DojoSimulation } from './game/simulation';
 import {
   ARENA,
   FIGHTER_LIST,
+  DEFAULT_GAME_PREFS,
   type ArenaStageId,
+  type UserGamePrefs,
   type BotDifficulty,
   type BotFighterChoice,
   type DummyBehavior,
@@ -315,6 +317,48 @@ export default function App() {
   const hudRef = useRef<HudSnapshot>(hud);
   const [muted, setMuted] = useState(false);
   const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
+  const [touchEditMode, setTouchEditMode] = useState(false);
+  const [gamePrefs, setGamePrefs] = useState<UserGamePrefs>(() => {
+    try {
+      const raw = window.localStorage.getItem('crimson_edge_prefs');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<UserGamePrefs>;
+        return {
+          shakeScale: typeof parsed.shakeScale === 'number' ? Math.max(0, Math.min(1, parsed.shakeScale)) : DEFAULT_GAME_PREFS.shakeScale,
+          reduceFlashing: Boolean(parsed.reduceFlashing),
+          musicVolume: typeof parsed.musicVolume === 'number' ? Math.max(0, Math.min(1, parsed.musicVolume)) : DEFAULT_GAME_PREFS.musicVolume,
+          sfxVolume: typeof parsed.sfxVolume === 'number' ? Math.max(0, Math.min(1, parsed.sfxVolume)) : DEFAULT_GAME_PREFS.sfxVolume,
+          touchScale: typeof parsed.touchScale === 'number' ? Math.max(0.75, Math.min(1.3, parsed.touchScale)) : DEFAULT_GAME_PREFS.touchScale,
+          touchOpacity: typeof parsed.touchOpacity === 'number' ? Math.max(0.35, Math.min(1, parsed.touchOpacity)) : DEFAULT_GAME_PREFS.touchOpacity,
+          touchJoyOffsetX: typeof parsed.touchJoyOffsetX === 'number' ? Math.max(-160, Math.min(160, parsed.touchJoyOffsetX)) : 0,
+          touchJoyOffsetY: typeof parsed.touchJoyOffsetY === 'number' ? Math.max(-140, Math.min(40, parsed.touchJoyOffsetY)) : 0,
+          touchBtnOffsetX: typeof parsed.touchBtnOffsetX === 'number' ? Math.max(-160, Math.min(160, parsed.touchBtnOffsetX)) : 0,
+          touchBtnOffsetY: typeof parsed.touchBtnOffsetY === 'number' ? Math.max(-140, Math.min(40, parsed.touchBtnOffsetY)) : 0,
+        };
+      }
+    } catch {
+      // Ignore malformed storage
+    }
+    return DEFAULT_GAME_PREFS;
+  });
+
+  const handleUpdatePrefs = useCallback((patch: Partial<UserGamePrefs>) => {
+    setGamePrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        window.localStorage.setItem('crimson_edge_prefs', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    simRef.current?.setAccessibility(gamePrefs.shakeScale, gamePrefs.reduceFlashing);
+    audioRef.current?.setMusicVolume(gamePrefs.musicVolume);
+    audioRef.current?.setVolume(gamePrefs.sfxVolume);
+  }, [gamePrefs.shakeScale, gamePrefs.reduceFlashing, gamePrefs.musicVolume, gamePrefs.sfxVolume]);
   const [introDone, setIntroDone] = useState(() => {
     if (typeof window === 'undefined') return true;
     // Allow automated screenshot/test query ?skipIntro=1, otherwise show 5s boot loading + cutscene!
@@ -1139,6 +1183,12 @@ export default function App() {
             onToggleFullscreen={orientation.toggleLandscapeFullscreen}
             onToggleMute={handleToggleMute}
             onTogglePause={handleTogglePause}
+            prefs={gamePrefs}
+            onUpdatePrefs={handleUpdatePrefs}
+            onStartTouchEdit={() => {
+              setTouchEditMode(true);
+              handleTogglePause();
+            }}
           />
           {hud.phase === 'playing' &&
             hud.gameMode === 'training' &&
@@ -1148,7 +1198,14 @@ export default function App() {
               <TrainingAdminDrawer hud={hud} callbacks={trainingAdminCallbacks} />
             )}
           {hud.phase === 'playing' && !hud.koBannerActive && (
-            <TouchControls hud={hud} callbacks={touchCallbacks} />
+            <TouchControls
+              hud={hud}
+              callbacks={touchCallbacks}
+              prefs={gamePrefs}
+              editMode={touchEditMode}
+              onUpdatePrefs={handleUpdatePrefs}
+              onExitEditMode={() => setTouchEditMode(false)}
+            />
           )}
         </>
       )}

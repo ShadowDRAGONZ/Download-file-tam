@@ -5,7 +5,9 @@ import {
   getFighterProfile,
   getHorseSkillMeta,
   getRealManSkillMeta,
+  DEFAULT_GAME_PREFS,
   type HudSnapshot,
+  type UserGamePrefs,
 } from '../game/types';
 
 export interface TouchInputCallbacks {
@@ -25,9 +27,67 @@ export interface TouchInputCallbacks {
 interface TouchControlsProps {
   hud: HudSnapshot;
   callbacks: TouchInputCallbacks;
+  prefs?: UserGamePrefs;
+  editMode?: boolean;
+  onUpdatePrefs?: (patch: Partial<UserGamePrefs>) => void;
+  onExitEditMode?: () => void;
 }
 
-export const TouchControls: React.FC<TouchControlsProps> = ({ hud, callbacks }) => {
+export const TouchControls: React.FC<TouchControlsProps> = ({
+  hud,
+  callbacks,
+  prefs = DEFAULT_GAME_PREFS,
+  editMode = false,
+  onUpdatePrefs,
+  onExitEditMode,
+}) => {
+  const dragRef = useRef<{
+    target: 'joy' | 'btn';
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+
+  const startClusterDrag = (target: 'joy' | 'btn', e: React.PointerEvent<HTMLDivElement>) => {
+    if (!editMode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      target,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: target === 'joy' ? prefs.touchJoyOffsetX : prefs.touchBtnOffsetX,
+      origY: target === 'joy' ? prefs.touchJoyOffsetY : prefs.touchBtnOffsetY,
+    };
+  };
+
+  const moveClusterDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!editMode || !d || !onUpdatePrefs) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const isCssLandscape =
+      typeof document !== 'undefined' && document.documentElement.dataset.cssLandscape === 'true';
+    const rawDx = e.clientX - d.startX;
+    const rawDy = e.clientY - d.startY;
+    const dx = isCssLandscape ? rawDy : rawDx;
+    const dy = isCssLandscape ? -rawDx : rawDy;
+    const nx = Math.max(-160, Math.min(160, Math.round(d.origX + dx)));
+    const ny = Math.max(-140, Math.min(40, Math.round(d.origY + dy)));
+    if (d.target === 'joy') {
+      onUpdatePrefs({ touchJoyOffsetX: nx, touchJoyOffsetY: ny });
+    } else {
+      onUpdatePrefs({ touchBtnOffsetX: nx, touchBtnOffsetY: ny });
+    }
+  };
+
+  const endClusterDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    e.stopPropagation();
+    dragRef.current = null;
+  };
   const isOnlineGuest = hud.gameMode === 'pvp' && hud.pvpRole === 'guest';
   const activeFighterId = isOnlineGuest ? hud.opponentFighterId : hud.fighterId;
   const profile = getFighterProfile(activeFighterId);
@@ -264,10 +324,53 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ hud, callbacks }) 
         hideControls ? 'opacity-0' : 'opacity-100'
       }`}
     >
+      {editMode && (
+        <div
+          data-testid="touch-edit-banner"
+          className="pointer-events-auto fixed top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 border border-[#F59E0B] bg-[#11131B]/95 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#FEF08A] shadow-xl"
+        >
+          <span>Drag Controls</span>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdatePrefs?.({
+                touchJoyOffsetX: 0,
+                touchJoyOffsetY: 0,
+                touchBtnOffsetX: 0,
+                touchBtnOffsetY: 0,
+                touchScale: 1,
+                touchOpacity: 0.9,
+              })
+            }
+            className="border border-[#334155] bg-[#1E2436] px-2 py-0.5 text-[10px] text-[#E2E8F0] hover:text-white cursor-pointer"
+          >
+            Reset
+          </button>
+          <button
+            type="button"
+            data-testid="touch-edit-done-btn"
+            onClick={() => onExitEditMode?.()}
+            className="bg-[#DC2626] px-2.5 py-0.5 text-[10px] text-white hover:bg-[#EF4444] cursor-pointer"
+          >
+            Done
+          </button>
+        </div>
+      )}
+
       {/* Bottom-Left: Multi-Touch Virtual Joystick + Dedicated Jump Tap */}
       <div
-        className={`${hideControls ? 'pointer-events-none' : 'pointer-events-auto'} flex items-end gap-3`}
-        style={{ touchAction: 'none' }}
+        onPointerDown={(e) => startClusterDrag('joy', e)}
+        onPointerMove={moveClusterDrag}
+        onPointerUp={endClusterDrag}
+        onPointerCancel={endClusterDrag}
+        className={`${hideControls ? 'pointer-events-none' : 'pointer-events-auto'} flex items-end gap-3 origin-bottom-left ${
+          editMode ? 'outline-2 outline-dashed outline-[#F59E0B] p-1 cursor-grab active:cursor-grabbing' : ''
+        }`}
+        style={{
+          touchAction: 'none',
+          opacity: editMode ? 1 : prefs.touchOpacity,
+          transform: `translate3d(${prefs.touchJoyOffsetX}px, ${prefs.touchJoyOffsetY}px, 0) scale(${prefs.touchScale})`,
+        }}
       >
         <div
           ref={joyBaseRef}
@@ -343,8 +446,18 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ hud, callbacks }) 
 
       {/* Bottom-Right: Arc-Arranged Tactile Action Buttons + Dedicated Block/Parry */}
       <div
-        className={`${hideControls ? 'pointer-events-none' : 'pointer-events-auto'} relative h-[168px] w-[248px] sm:h-[188px] sm:w-[276px]`}
-        style={{ touchAction: 'none' }}
+        onPointerDown={(e) => startClusterDrag('btn', e)}
+        onPointerMove={moveClusterDrag}
+        onPointerUp={endClusterDrag}
+        onPointerCancel={endClusterDrag}
+        className={`${hideControls ? 'pointer-events-none' : 'pointer-events-auto'} relative h-[168px] w-[248px] sm:h-[188px] sm:w-[276px] origin-bottom-right ${
+          editMode ? 'outline-2 outline-dashed outline-[#38BDF8] cursor-grab active:cursor-grabbing' : ''
+        }`}
+        style={{
+          touchAction: 'none',
+          opacity: editMode ? 1 : prefs.touchOpacity,
+          transform: `translate3d(${prefs.touchBtnOffsetX}px, ${prefs.touchBtnOffsetY}px, 0) scale(${prefs.touchScale})`,
+        }}
       >
         {/* AWAKENING / ULTIMATE Button */}
         <button

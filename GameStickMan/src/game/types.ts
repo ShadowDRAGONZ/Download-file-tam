@@ -2581,6 +2581,32 @@ export const ARENA_STAGES: readonly ArenaStageMeta[] = [
 
 export type FeedbackTier = 'small' | 'medium' | 'large';
 
+export interface UserGamePrefs {
+  shakeScale: number;
+  reduceFlashing: boolean;
+  musicVolume: number;
+  sfxVolume: number;
+  touchScale: number;
+  touchOpacity: number;
+  touchJoyOffsetX: number;
+  touchJoyOffsetY: number;
+  touchBtnOffsetX: number;
+  touchBtnOffsetY: number;
+}
+
+export const DEFAULT_GAME_PREFS: UserGamePrefs = {
+  shakeScale: 1,
+  reduceFlashing: false,
+  musicVolume: 0.55,
+  sfxVolume: 0.85,
+  touchScale: 1,
+  touchOpacity: 0.9,
+  touchJoyOffsetX: 0,
+  touchJoyOffsetY: 0,
+  touchBtnOffsetX: 0,
+  touchBtnOffsetY: 0,
+};
+
 export interface ScreenRippleVfx {
   active: boolean;
   x: number;
@@ -2936,7 +2962,7 @@ export const COMBAT_TUNING = {
   M1_PEAK_START: 0.38,
   M1_PEAK_END: 0.58,
   // Block, Timed Parry, Guard Stamina & Guard Break
-  PARRY_WINDOW: 0.155,
+  PARRY_WINDOW: 0.14,
   PARRY_STAGGER: 0.44,
   PARRY_ENERGY_GAIN: 8,
   BLOCK_DAMAGE_MULT: 0.2,

@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   COMBAT_TUNING,
   getAdminSkillMeta,
   getFighterProfile,
   getHorseSkillMeta,
   getRealManSkillMeta,
+  DEFAULT_GAME_PREFS,
   type HudSnapshot,
+  type UserGamePrefs,
 } from '../game/types';
 
 interface GameHudProps {
@@ -21,6 +23,9 @@ interface GameHudProps {
   onToggleFullscreen: () => void;
   onToggleMute: () => void;
   onTogglePause: () => void;
+  prefs?: UserGamePrefs;
+  onUpdatePrefs?: (patch: Partial<UserGamePrefs>) => void;
+  onStartTouchEdit?: () => void;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -36,7 +41,11 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleFullscreen,
   onToggleMute,
   onTogglePause,
+  prefs = DEFAULT_GAME_PREFS,
+  onUpdatePrefs,
+  onStartTouchEdit,
 }) => {
+  const [pauseTab, setPauseTab] = useState<'match' | 'settings'>('match');
   const profile = getFighterProfile(hud.fighterId);
   const opponentProfile = getFighterProfile(hud.opponentFighterId);
   const isBotMatch = !hud.opponentIsDummy;
@@ -93,7 +102,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   const toolbarButtons = (
     <div
-      className={`${hideHud ? 'pointer-events-none' : 'pointer-events-auto'} flex items-center justify-center gap-1 sm:gap-1.5 shrink-0`}
+      className={`${hideHud ? 'pointer-events-none' : 'pointer-events-auto'} flex items-center justify-center gap-0.5 sm:gap-1 shrink-0`}
     >
       <button
         type="button"
@@ -105,7 +114,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         }}
         aria-label="Switch fighter"
         title="Return to Character Select"
-        className="inline-flex items-center gap-1.5 px-2 sm:px-3 h-6 sm:h-7 text-[10px] sm:text-[11px] font-semibold tracking-wide bg-[#12141D]/92 border border-[#2B3040] text-[#F1F5F9] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        className="inline-flex items-center gap-1.5 px-1.5 sm:px-2 h-5 sm:h-6 text-[9px] sm:text-[10px] font-semibold tracking-wide bg-[#12141D]/92 border border-[#2B3040] text-[#F1F5F9] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         style={{ borderColor: `${profile.theme.glow}75` }}
       >
         <svg
@@ -124,7 +133,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           <path d="M15 15l6 6" />
           <path d="M4 4l5 5" />
         </svg>
-        <span>Switch Fighter</span>
+        <span>Swap</span>
       </button>
 
       {isBotMatch ? (
@@ -138,7 +147,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           }}
           aria-label="Restart match"
           title="Restart 1v1 Match (Backspace)"
-          className="inline-flex items-center gap-1 px-2 sm:px-3 h-6 sm:h-7 text-[10px] sm:text-[11px] font-semibold tracking-wide bg-[#12141D]/90 border border-[#2B3040] text-[#E2E8F0] hover:border-[#64748B] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1 px-1.5 sm:px-2 h-5 sm:h-6 text-[9px] sm:text-[10px] font-semibold tracking-wide bg-[#12141D]/90 border border-[#2B3040] text-[#E2E8F0] hover:border-[#64748B] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <svg
             viewBox="0 0 24 24"
@@ -165,7 +174,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               onToggleDummyMode();
             }}
             aria-label={`Dummy mode: ${hud.dummyMode === 'auto-block' ? 'Auto-Block' : 'Stationary'}`}
-            className={`inline-flex items-center gap-1 px-2 sm:px-3 h-6 sm:h-7 text-[10px] sm:text-[11px] font-semibold tracking-wide border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-1.5 sm:px-2 h-5 sm:h-6 text-[9px] sm:text-[10px] font-semibold tracking-wide border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               hud.dummyMode === 'auto-block'
                 ? 'bg-[#2A2112] border-[#F59E0B]/70 text-[#FDE68A]'
                 : 'bg-[#12141D]/90 border-[#2B3040] text-[#E2E8F0] hover:border-[#475569]'
@@ -202,7 +211,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             }}
             aria-label="Reset arena and refill energy"
             title="Reset & Refill 100% Energy (Backspace)"
-            className="inline-flex items-center gap-1 px-2 sm:px-2.5 h-6 sm:h-7 text-[10px] sm:text-[11px] font-semibold tracking-wide bg-[#12141D]/90 border border-[#2B3040] text-[#E2E8F0] hover:border-[#64748B] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 px-1.5 sm:px-2 h-5 sm:h-6 text-[9px] sm:text-[10px] font-semibold tracking-wide bg-[#12141D]/90 border border-[#2B3040] text-[#E2E8F0] hover:border-[#64748B] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <svg
               viewBox="0 0 24 24"
@@ -231,7 +240,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               e.currentTarget.blur();
               onToggleAdminDrawer();
             }}
-            className={`inline-flex items-center gap-1 px-2 sm:px-2.5 h-6 sm:h-7 text-[10px] sm:text-[11px] font-mono font-bold tracking-wider uppercase border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-1.5 sm:px-2 h-5 sm:h-6 text-[9px] sm:text-[10px] font-mono font-bold tracking-wider uppercase border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               adminDrawerOpen
                 ? 'bg-[#2C1F08] border-[#F59E0B] text-[#FEF08A]'
                 : 'bg-[#12141D]/92 border-[#2B3040] text-[#FDE68A] hover:border-[#F59E0B]/80 hover:text-white'
@@ -252,7 +261,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         }}
         aria-label={isFullscreen ? 'Exit fullscreen' : 'Toggle fullscreen landscape'}
         title="Fullscreen & Lock Landscape"
-        className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 bg-[#12141D]/90 border border-[#2B3040] text-[#CBD5E1] hover:text-white hover:border-[#475569] transition-colors shrink-0 cursor-pointer"
+        className="inline-flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6 bg-[#12141D]/90 border border-[#2B3040] text-[#CBD5E1] hover:text-white hover:border-[#475569] transition-colors shrink-0 cursor-pointer"
       >
         <svg
           viewBox="0 0 24 24"
@@ -291,7 +300,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         }}
         aria-label={muted ? 'Unmute audio' : 'Mute audio'}
         title="Mute / Unmute (M)"
-        className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 bg-[#12141D]/90 border border-[#2B3040] text-[#CBD5E1] hover:text-white hover:border-[#475569] transition-colors shrink-0 cursor-pointer"
+        className="inline-flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6 bg-[#12141D]/90 border border-[#2B3040] text-[#CBD5E1] hover:text-white hover:border-[#475569] transition-colors shrink-0 cursor-pointer"
       >
         <svg
           viewBox="0 0 24 24"
@@ -325,7 +334,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         data-testid="pause-btn"
         aria-label="Pause game"
         title="Pause (Esc / P)"
-        className="inline-flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 bg-[#12141D]/90 border border-[#2B3040] text-[#CBD5E1] hover:text-white hover:border-[#475569] transition-colors shrink-0 cursor-pointer"
+        className="inline-flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6 bg-[#12141D]/90 border border-[#2B3040] text-[#CBD5E1] hover:text-white hover:border-[#475569] transition-colors shrink-0 cursor-pointer"
       >
         <svg
           viewBox="0 0 24 24"
@@ -356,7 +365,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         <div className="w-full">
           <div className="flex items-start justify-between gap-2 sm:gap-3">
             {/* Left Corner Cluster: Compact Player Fighter HP & Ultimate Meter */}
-            <div className="w-[38%] sm:w-[26%] lg:w-[22%] max-w-[230px] min-w-0">
+            <div className="w-[27%] sm:w-[23%] lg:w-[21%] max-w-[215px] min-w-0">
               <div className="mb-0.5 flex items-baseline justify-between gap-1.5">
                 <span
                   data-testid="hud-fighter-name"
@@ -677,11 +686,16 @@ export const GameHud: React.FC<GameHudProps> = ({
               )}
             </div>
 
-            {/* Wide Desktop Center Toolbar */}
-            <div className="hidden lg:flex items-center">{toolbarButtons}</div>
+            {/* Always-Top-Center Micro Toolbar (Single Row on Mobile & Desktop — Zero Arena Obstruction!) */}
+            <div
+              data-testid="top-center-toolbar"
+              className="flex items-center justify-center flex-wrap gap-0.5 min-w-0 px-0.5"
+            >
+              {toolbarButtons}
+            </div>
 
             {/* Right Corner Cluster: Compact Training Dummy OR Opponent HP & Energy */}
-            <div className="w-[38%] sm:w-[26%] lg:w-[22%] max-w-[230px] min-w-0 text-right">
+            <div className="w-[27%] sm:w-[23%] lg:w-[21%] max-w-[215px] min-w-0 text-right">
               <div className="mb-0.5 flex items-baseline justify-between gap-1.5">
                 <span
                   data-testid="hud-opponent-hp"
@@ -988,8 +1002,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
 
-          {/* Mobile / Tablet Compact Centered Toolbar (Row 2) */}
-          <div className="mt-1.5 flex lg:hidden justify-center overflow-x-auto">{toolbarButtons}</div>
+
 
           {/* Live Combo Counters (Left = Bot Combo on Player, Right = Player Combo on Opponent) */}
           {(hud.comboCount > 0 || hud.botComboCount > 0) && (
@@ -1132,7 +1145,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Compact Never-Softlock Pause Modal (Viewport-Safe on Short Landscape Screens) */}
+      {/* Compact Never-Softlock Pause Modal with Package 4 Settings & Touch HUD Editor */}
       {hud.phase === 'paused' && (
         <div
           role="dialog"
@@ -1144,107 +1157,213 @@ export const GameHud: React.FC<GameHudProps> = ({
           }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#07080C]/80 p-2 sm:p-4"
         >
-          <div className="w-full max-w-sm max-h-[88dvh] overflow-y-auto bg-[#11131B] border border-[#2C3140] p-3.5 sm:p-5 shadow-2xl">
+          <div className="w-full max-w-sm max-h-[88dvh] overflow-y-auto bg-[#11131B] border border-[#2C3140] p-3.5 sm:p-4 shadow-2xl">
             <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h2 className="font-display italic text-xl sm:text-2xl font-extrabold tracking-wider text-white uppercase leading-none">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="font-display italic text-xl font-extrabold tracking-wider text-white uppercase leading-none">
                   Paused
                 </h2>
-                <p className="mt-0.5 text-[11px] text-[#94A3B8] truncate">
-                  {profile.name} · {isBotMatch ? `1v1 vs ${opponentProfile.name}` : profile.archetype}
-                </p>
+                <div className="inline-flex border border-[#2B3040] bg-[#0B0D14]">
+                  <button
+                    type="button"
+                    data-testid="pause-tab-match"
+                    onClick={() => setPauseTab('match')}
+                    className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider cursor-pointer ${
+                      pauseTab === 'match' ? 'bg-[#252C3F] text-white' : 'text-[#94A3B8] hover:text-white'
+                    }`}
+                  >
+                    Match
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="pause-tab-settings"
+                    onClick={() => setPauseTab('settings')}
+                    className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border-l border-[#2B3040] cursor-pointer ${
+                      pauseTab === 'settings' ? 'bg-[#252C3F] text-white' : 'text-[#94A3B8] hover:text-white'
+                    }`}
+                  >
+                    HUD &amp; FX
+                  </button>
+                </div>
               </div>
               <button
                 type="button"
                 aria-label="Close pause menu"
                 onClick={onTogglePause}
-                className="w-8 h-8 inline-flex items-center justify-center border border-[#2E3445] bg-[#1B1E29] text-[#CBD5E1] hover:text-white cursor-pointer shrink-0"
+                className="w-7 h-7 inline-flex items-center justify-center border border-[#2E3445] bg-[#1B1E29] text-[#CBD5E1] hover:text-white cursor-pointer shrink-0"
               >
-                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
                   <path d="M18 6 6 18M6 6l12 12" />
                 </svg>
               </button>
             </div>
 
-            {/* Primary Actions Always Pinned at Top (Never Clipped on Landscape Mobile!) */}
-            <div className="mt-3 flex flex-col gap-2">
-              <button
-                type="button"
-                data-testid="pause-resume-btn"
-                onClick={onTogglePause}
-                className="w-full text-white font-display font-bold text-base sm:text-lg tracking-wider uppercase py-2 transition-colors cursor-pointer"
-                style={{ backgroundColor: profile.theme.primary }}
-              >
-                Resume
-              </button>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  data-testid="pause-restart-btn"
-                  onClick={() => {
-                    if (isBotMatch) {
-                      onRematch();
-                    } else {
-                      onResetRefill();
-                      onTogglePause();
-                    }
-                  }}
-                  className="bg-[#1B1E29] hover:bg-[#242938] border border-[#2E3445] text-[#F1F5F9] font-semibold text-xs py-2 transition-colors cursor-pointer"
-                >
-                  {isBotMatch ? 'Restart Match' : 'Reset & Refill'}
-                </button>
-                <button
-                  type="button"
-                  data-testid="pause-switch-btn"
-                  onClick={onSwitchFighter}
-                  className="bg-[#1B1E29] hover:bg-[#242938] border border-[#2E3445] text-[#CBD5E1] font-semibold text-xs py-2 transition-colors cursor-pointer"
-                >
-                  Switch Fighter
-                </button>
-              </div>
-            </div>
+            {pauseTab === 'match' ? (
+              <>
+                {/* Primary Actions Always Pinned at Top (Never Clipped on Landscape Mobile!) */}
+                <div className="mt-2.5 flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="pause-resume-btn"
+                    onClick={onTogglePause}
+                    className="w-full text-white font-display font-bold text-base tracking-wider uppercase py-1.5 transition-colors cursor-pointer"
+                    style={{ backgroundColor: profile.theme.primary }}
+                  >
+                    Resume
+                  </button>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="pause-restart-btn"
+                      onClick={() => {
+                        if (isBotMatch) {
+                          onRematch();
+                        } else {
+                          onResetRefill();
+                          onTogglePause();
+                        }
+                      }}
+                      className="bg-[#1B1E29] hover:bg-[#242938] border border-[#2E3445] text-[#F1F5F9] font-semibold text-xs py-1.5 transition-colors cursor-pointer"
+                    >
+                      {isBotMatch ? 'Restart Match' : 'Reset & Refill'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="pause-switch-btn"
+                      onClick={onSwitchFighter}
+                      className="bg-[#1B1E29] hover:bg-[#242938] border border-[#2E3445] text-[#CBD5E1] font-semibold text-xs py-1.5 transition-colors cursor-pointer"
+                    >
+                      Switch Fighter
+                    </button>
+                  </div>
+                </div>
 
-            {/* Compact Controls Reference */}
-            <div className="mt-3 grid grid-cols-2 gap-y-1 gap-x-3 border-t border-[#232735] pt-2.5 text-[11px]">
-              <div className="text-[#94A3B8]">Move / Jump</div>
-              <div className="text-right font-semibold text-[#F1F5F9]">A D · W / Space</div>
-              <div className="text-[#94A3B8]">Block / Parry</div>
-              <div className="text-right font-semibold text-[#FDE68A]">S · ↓ · H</div>
-              <div className="text-[#94A3B8] truncate">
-                {playerAwakened ? profile.awakening.m1Name : profile.skills.comboName}
+                {/* Compact Controls Reference */}
+                <div className="mt-2.5 grid grid-cols-2 gap-y-1 gap-x-3 border-t border-[#232735] pt-2 text-[11px]">
+                  <div className="text-[#94A3B8]">Move / Jump</div>
+                  <div className="text-right font-semibold text-[#F1F5F9]">A D · W / Space</div>
+                  <div className="text-[#94A3B8]">Block / Perfect Parry</div>
+                  <div className="text-right font-semibold text-[#FDE68A]">S · ↓ · H (140ms)</div>
+                  <div className="text-[#94A3B8] truncate">
+                    {playerAwakened ? profile.awakening.m1Name : profile.skills.comboName}
+                  </div>
+                  <div className="text-right font-semibold text-[#F1F5F9]">J</div>
+                  <div className="text-[#94A3B8]">Dash / Cancel</div>
+                  <div className="text-right font-semibold text-[#F1F5F9]">K</div>
+                  <div className="text-[#94A3B8] truncate">
+                    {playerAwakened ? profile.awakening.skill1Name : profile.skills.skill1Name}
+                  </div>
+                  <div className="text-right font-semibold text-[#F1F5F9]">L</div>
+                  <div className="text-[#94A3B8] truncate">
+                    {playerAwakened ? profile.awakening.skill2Name : profile.skills.skill2Name}
+                  </div>
+                  <div className="text-right font-semibold text-[#F1F5F9]">U</div>
+                  <div className="text-[#94A3B8] truncate">{profile.awakening.title}</div>
+                  <div className="text-right font-semibold text-[#FBBF24]">I</div>
+                </div>
+              </>
+            ) : (
+              <div className="mt-2.5 flex flex-col gap-2 text-xs">
+                {/* Accessibility: Screen Shake & Reduce Flashing */}
+                <label className="flex items-center justify-between gap-2">
+                  <span className="text-[#CBD5E1] font-medium">Shake ({Math.round(prefs.shakeScale * 100)}%)</span>
+                  <input
+                    type="range"
+                    data-testid="pref-shake-slider"
+                    min={0}
+                    max={100}
+                    value={Math.round(prefs.shakeScale * 100)}
+                    onChange={(e) => onUpdatePrefs?.({ shakeScale: Number(e.target.value) / 100 })}
+                    className="w-32 accent-[#DC2626]"
+                  />
+                </label>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#CBD5E1] font-medium">Reduce Flashing</span>
+                  <button
+                    type="button"
+                    data-testid="pref-reduce-flash-btn"
+                    aria-pressed={prefs.reduceFlashing}
+                    onClick={() => onUpdatePrefs?.({ reduceFlashing: !prefs.reduceFlashing })}
+                    className={`px-2.5 py-0.5 text-[10px] font-bold uppercase border cursor-pointer ${
+                      prefs.reduceFlashing
+                        ? 'bg-[#15803D] border-[#22C55E] text-white'
+                        : 'bg-[#1B1E29] border-[#2E3445] text-[#94A3B8]'
+                    }`}
+                  >
+                    {prefs.reduceFlashing ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                {/* Audio Volume Sliders */}
+                <label className="flex items-center justify-between gap-2">
+                  <span className="text-[#CBD5E1] font-medium">Music ({Math.round(prefs.musicVolume * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(prefs.musicVolume * 100)}
+                    onChange={(e) => onUpdatePrefs?.({ musicVolume: Number(e.target.value) / 100 })}
+                    className="w-32 accent-[#F59E0B]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2">
+                  <span className="text-[#CBD5E1] font-medium">SFX ({Math.round(prefs.sfxVolume * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(prefs.sfxVolume * 100)}
+                    onChange={(e) => onUpdatePrefs?.({ sfxVolume: Number(e.target.value) / 100 })}
+                    className="w-32 accent-[#38BDF8]"
+                  />
+                </label>
+
+                {/* Mobile Touch HUD Size & Opacity + Drag Editor */}
+                <label className="flex items-center justify-between gap-2 border-t border-[#232735] pt-2">
+                  <span className="text-[#CBD5E1] font-medium">Touch Size ({Math.round(prefs.touchScale * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={75}
+                    max={130}
+                    value={Math.round(prefs.touchScale * 100)}
+                    onChange={(e) => onUpdatePrefs?.({ touchScale: Number(e.target.value) / 100 })}
+                    className="w-32 accent-[#A855F7]"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2">
+                  <span className="text-[#CBD5E1] font-medium">Touch Opacity ({Math.round(prefs.touchOpacity * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={35}
+                    max={100}
+                    value={Math.round(prefs.touchOpacity * 100)}
+                    onChange={(e) => onUpdatePrefs?.({ touchOpacity: Number(e.target.value) / 100 })}
+                    className="w-32 accent-[#A855F7]"
+                  />
+                </label>
+
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    data-testid="pref-edit-touch-btn"
+                    onClick={() => onStartTouchEdit?.()}
+                    className="bg-[#1E2436] hover:bg-[#2A324B] border border-[#38BDF8]/60 text-[#BAE6FD] font-bold text-[11px] uppercase py-1.5 cursor-pointer"
+                  >
+                    Drag Touch HUD
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdatePrefs?.(DEFAULT_GAME_PREFS)}
+                    className="bg-[#1B1E29] hover:bg-[#242938] border border-[#2E3445] text-[#CBD5E1] font-semibold text-[11px] uppercase py-1.5 cursor-pointer"
+                  >
+                    Reset Defaults
+                  </button>
+                </div>
               </div>
-              <div className="text-right font-semibold text-[#F1F5F9]">J</div>
-              <div className="text-[#94A3B8]">Dash / Cancel</div>
-              <div className="text-right font-semibold text-[#F1F5F9]">K</div>
-              <div className="text-[#94A3B8] truncate">
-                {playerAdminMeta
-                  ? `${playerAdminMeta.s1Name}${playerAdminMeta.cost > 0 ? ` (${playerAdminMeta.cost}■)` : ''}`
-                  : playerRealManMeta
-                    ? `${playerRealManMeta.s1Name}${hud.playerFreshHair ? ' [FRESH]' : ''}`
-                    : playerAwakened
-                      ? profile.awakening.skill1Name
-                      : profile.skills.skill1Name}
-              </div>
-              <div className="text-right font-semibold text-[#F1F5F9]">L</div>
-              <div className="text-[#94A3B8] truncate">
-                {playerAdminMeta
-                  ? `${playerAdminMeta.s2Name}${playerAdminMeta.cost > 0 && hud.playerAdminSaveStateTimer <= 0 ? ` (${playerAdminMeta.cost}■)` : ''}`
-                  : playerRealManMeta
-                    ? `${playerRealManMeta.s2Name}${hud.playerFreshHair ? ' [FRESH]' : ''}`
-                    : playerAwakened
-                      ? profile.awakening.skill2Name
-                      : profile.skills.skill2Name}
-              </div>
-              <div className="text-right font-semibold text-[#F1F5F9]">U</div>
-              {hud.fighterId === 'realman' && (
-                <>
-                  <div className="text-[#FDE68A]">Comb Hair</div>
-                  <div className="text-right font-semibold text-[#FACC15]">R</div>
-                </>
-              )}
-              <div className="text-[#94A3B8] truncate">{profile.awakening.title}</div>
-              <div className="text-right font-semibold text-[#FBBF24]">I</div>
-            </div>
+            )}
           </div>
         </div>
       )}

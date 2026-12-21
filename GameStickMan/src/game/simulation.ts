@@ -311,6 +311,8 @@ export class DojoSimulation {
   public chromaKick = 0;
   public cameraZoomKick = 0;
   public cameraLookAheadX = 0;
+  public shakeScale = 1.0;
+  public reduceFlashing = false;
 
   // Zero-GC Pooled VFX & Combat Entities
   public slashArcs: SlashArcVfx[] = [];
@@ -15030,10 +15032,13 @@ export class DojoSimulation {
       this.addShake(0.65, -attacker.facing, 0);
       this.soundQueue.push({ type: 'parry_clang' });
 
+      this.chromaKick = Math.max(this.chromaKick, 0.58);
+      this.cameraZoomKick = Math.max(this.cameraZoomKick, 0.065);
+      this.spawnScreenRipple(opts.impactX, opts.impactY, 210, 0.3, '#fbbf24', 0.95);
       this.spawnShockwave(opts.impactX, opts.impactY, 140, '#fbbf24', 6, 0.22, 1, true);
       this.spawnShockwave(opts.impactX, opts.impactY, 85, '#ffffff', 3.5, 0.16, 1, false);
-      this.spawnSparkBurst(opts.impactX, opts.impactY, 16, '#fef08a', 490, 0, Math.PI * 2);
-      this.spawnFloatingNumber(defender.x, defender.y - 102, 'PARRY!', '#fbbf24', 1.38, true);
+      this.spawnSparkBurst(opts.impactX, opts.impactY, 20, '#fef08a', 520, 0, Math.PI * 2);
+      this.spawnFloatingNumber(defender.x, defender.y - 104, 'PERFECT PARRY!', '#fbbf24', 1.42, true);
       return;
     }
 
@@ -16275,9 +16280,10 @@ export class DojoSimulation {
       const waveX = Math.sin(t * 47.3) * 0.55 + Math.sin(t * 91.7 + 1.3) * 0.3 + Math.sin(t * 143.1 + 2.7) * 0.15;
       const waveY = Math.cos(t * 53.1 + 0.7) * 0.55 + Math.sin(t * 87.9 + 2.1) * 0.3 + Math.cos(t * 137.3 + 0.4) * 0.15;
       const dirKick = Math.sin(t * 64.0) * 0.62;
-      this.shakeOffsetX = waveX * mag * 0.78 + this.shakeDirX * mag * dirKick;
-      this.shakeOffsetY = waveY * mag * 0.78 + this.shakeDirY * mag * dirKick;
-      this.shakeRoll = (Math.sin(t * 41.7 + 0.9) * 0.65 + Math.cos(t * 79.3) * 0.35) * sq * 0.016;
+      const s = this.shakeScale;
+      this.shakeOffsetX = s > 0 ? (waveX * mag * 0.78 + this.shakeDirX * mag * dirKick) * s : 0;
+      this.shakeOffsetY = s > 0 ? (waveY * mag * 0.78 + this.shakeDirY * mag * dirKick) * s : 0;
+      this.shakeRoll = s > 0 ? (Math.sin(t * 41.7 + 0.9) * 0.65 + Math.cos(t * 79.3) * 0.35) * sq * 0.016 * s : 0;
     } else {
       this.shakeOffsetX = 0;
       this.shakeOffsetY = 0;
@@ -16433,6 +16439,16 @@ export class DojoSimulation {
 
   public setStage(stageId: ArenaStageId): void {
     this.stageId = stageId;
+  }
+
+  public setAccessibility(shakeScale: number, reduceFlashing: boolean): void {
+    this.shakeScale = clamp(shakeScale, 0, 1);
+    this.reduceFlashing = reduceFlashing;
+    if (this.shakeScale === 0) {
+      this.shakeOffsetX = 0;
+      this.shakeOffsetY = 0;
+      this.shakeRoll = 0;
+    }
   }
 
   public triggerFeedbackTier(
