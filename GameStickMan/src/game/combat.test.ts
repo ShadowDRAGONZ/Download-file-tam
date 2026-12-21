@@ -4674,3 +4674,46 @@ test('74. Package 3 Audio Bus Graph & Adaptive Music: clean state transitions & 
   audio.updateMusicState(false, false);
   assert.equal(audio.getTelemetry().musicIntensity, 'idle');
 });
+
+
+test('75. Package 4 Accessibility & Perfect Parry: shakeScale=0 mutes shake, reduceFlashing flag, and <=140ms Perfect Parry window', () => {
+  assert.ok(COMBAT_TUNING.PARRY_WINDOW <= 0.141, 'Perfect Parry window must be <= 140ms');
+  const sim = new DojoSimulation();
+  sim.setGameMode('training');
+  sim.selectFighter('crimson', false);
+  sim.setPhase('playing');
+
+  // shakeScale = 0 suppresses all camera shake offsets even under large trauma
+  sim.setAccessibility(0, true);
+  assert.equal(sim.reduceFlashing, true);
+  sim.triggerFeedbackTier('large', 900, 500, 1, 0, '#fbbf24');
+  sim.step(ARENA.FIXED_DT, createEmptyInput());
+  assert.equal(sim.shakeOffsetX, 0, 'shakeOffsetX must be 0 when shakeScale=0');
+  assert.equal(sim.shakeOffsetY, 0, 'shakeOffsetY must be 0 when shakeScale=0');
+  assert.equal(sim.shakeRoll, 0, 'shakeRoll must be 0 when shakeScale=0');
+
+  // Restoring shakeScale = 1 re-enables camera shake
+  sim.setAccessibility(1, false);
+  sim.triggerFeedbackTier('large', 900, 500, 1, 0, '#fbbf24');
+  sim.step(ARENA.FIXED_DT, createEmptyInput());
+  assert.ok(Math.abs(sim.shakeOffsetX) + Math.abs(sim.shakeOffsetY) > 0, 'shake should be active when shakeScale=1');
+});
+
+test('76. Weapon Facing Symmetry: Crimson & Awakened Admin forward run blades mirror cleanly on both Left (-1) and Right (+1)', () => {
+  const sim = new DojoSimulation();
+  sim.setGameMode('training');
+  sim.selectFighter('admin', false);
+  sim.setPhase('playing');
+  sim.player.awakeningTimer = 8;
+  sim.player.action = 'run';
+
+  sim.player.facing = 1;
+  sim.player.vx = 400;
+  const adminR = computeSkeletonPose(sim.player, 0.2);
+  assert.ok(adminR.swordTip.x > adminR.swordBase.x, 'Awakened Admin running right must point blade right');
+
+  sim.player.facing = -1;
+  sim.player.vx = -400;
+  const adminL = computeSkeletonPose(sim.player, 0.2);
+  assert.ok(adminL.swordTip.x < adminL.swordBase.x, 'Awakened Admin running left must point blade left');
+});

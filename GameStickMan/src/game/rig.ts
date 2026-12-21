@@ -431,9 +431,9 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
     } else if (isAdmin) {
       // Sharp athletic forward dash-run; trails emerald digital blade when Awakened
       if (fighter.awakeningTimer > 0) {
-        handRTarget = { x: -24 * f, y: 14 + Math.sin(p) * 4 };
-        handLTarget = { x: 20 * f, y: 6 - Math.sin(p) * 5 };
-        swordAngle = f === 1 ? Math.PI - 0.22 : 0.22;
+        handRTarget = { x: 14 * f, y: 12 + Math.sin(p) * 3.5 };
+        handLTarget = { x: -16 * f, y: 8 - Math.sin(p) * 5 };
+        swordAngle = f === 1 ? 0.24 : Math.PI - 0.24;
       } else {
         handRTarget = { x: Math.sin(p + Math.PI) * 24 * f, y: 8 + Math.cos(p) * 7 };
         handLTarget = { x: 14 * f, y: 2 - Math.sin(p) * 4 };

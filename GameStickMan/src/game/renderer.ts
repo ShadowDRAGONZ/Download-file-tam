@@ -752,7 +752,7 @@ export class DojoRenderer {
       if (m.y > ARENA.FLOOR_Y - 12) m.y = 70;
     }
 
-    const isImpactFrame = sim.impactFlashFrames > 0;
+    const isImpactFrame = !sim.reduceFlashing && sim.impactFlashFrames > 0;
     const invertBw = sim.impactFlashInvert;
     const flashMode = sim.impactFlashMode;
 
@@ -6852,9 +6852,8 @@ export class DojoRenderer {
       }
       const ux = dx / len;
       const uy = dy / len;
-      const curveSign = ux < 0 ? -1 : 1;
-      const px = -uy * curveSign;
-      const py = ux * curveSign;
+      const px = -uy;
+      const py = ux;
       const mx = (ax + bx) * 0.5 + px * bendScale;
       const my = (ay + by) * 0.5 + py * bendScale;
       const rMid = (rStart + rEnd) * 0.54;
@@ -7073,8 +7072,9 @@ export class DojoRenderer {
       const len = Math.hypot(dx, dy) || 1;
       const ux = dx / len;
       const uy = dy / len;
-      const px = -uy;
-      const py = ux;
+      // Symmetric katana sori curvature for BOTH right (+1) and left (-1) facing!
+      const px = -uy * facing;
+      const py = ux * facing;
 
       const curveMidX = (pose.swordBase.x + pose.swordTip.x) * 0.5 + px * 4.4;
       const curveMidY = (pose.swordBase.y + pose.swordTip.y) * 0.5 + py * 4.4;
@@ -7162,7 +7162,7 @@ export class DojoRenderer {
         this.drawEclipseHalberd(ctx, pose.swordBase, pose.swordTip, bladeColor, drawRim);
       } else {
         // Base Void Reaper wields a single sleek curved crescent war-scythe
-        this.drawScytheWeapon(ctx, pose.swordBase, pose.swordTip, bladeColor, drawRim, 1);
+        this.drawScytheWeapon(ctx, pose.swordBase, pose.swordTip, bladeColor, drawRim, facing);
       }
     } else if (fighterId === 'tdl') {
       // Exact reference match: Matte black wristbands on BOTH forearms
@@ -7184,7 +7184,7 @@ export class DojoRenderer {
 
       if (isTransformed) {
         // Awakened Mode: Single iconic Right-Arm Vira-Blade projecting directly from right black wristband!
-        this.drawViraBlade(ctx, pose.swordBase, pose.swordTip, pose.handR, bladeColor, drawRim, worldTime);
+        this.drawViraBlade(ctx, pose.swordBase, pose.swordTip, pose.handR, bladeColor, drawRim, worldTime, facing);
       }
     } else if (fighterId === 'admin') {
       if (drawRim) {
@@ -8444,6 +8444,7 @@ export class DojoRenderer {
     ctx.save();
     ctx.translate(base.x, base.y);
     ctx.rotate(angle);
+    if (facing < 0) ctx.scale(1, -1);
 
     // 1. Sleek deep-emerald cybernetic hilt & minimalist glowing tsuba emitter
     ctx.strokeStyle = drawRim ? '#065F46' : bladeColor;
@@ -8522,7 +8523,8 @@ export class DojoRenderer {
     handR: { x: number; y: number },
     bladeColor: string,
     drawRim: boolean,
-    worldTime: number
+    worldTime: number,
+    facing: 1 | -1 = 1
   ): void {
     const dx = tip.x - base.x;
     const dy = tip.y - base.y;
