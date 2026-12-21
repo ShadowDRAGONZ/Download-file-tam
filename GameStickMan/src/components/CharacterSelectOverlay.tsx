@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { DojoRenderer } from '../game/renderer';
 import { computeSkeletonPose, createScarf, stepScarfVerlet } from '../game/rig';
 import {
+  ARENA_STAGES,
   FIGHTER_LIST,
+  type ArenaStageId,
   getFighterProfile,
   type BotDifficulty,
   type BotFighterChoice,
@@ -305,12 +307,14 @@ const FighterPreviewCanvas: React.FC<FighterPreviewCanvasProps> = ({ fighterId, 
 
 interface CharacterSelectOverlayProps {
   selectedFighterId: FighterId;
+  stageId: ArenaStageId;
   gameMode: GameMode;
   botDifficulty: BotDifficulty;
   botFighterChoice: BotFighterChoice;
   muted: boolean;
   isFullscreen: boolean;
   onSelectFighter: (id: FighterId) => void;
+  onSelectStage: (stage: ArenaStageId) => void;
   onSetGameMode: (mode: GameMode) => void;
   onSetBotDifficulty: (difficulty: BotDifficulty) => void;
   onSetBotFighterChoice: (choice: BotFighterChoice) => void;
@@ -354,12 +358,14 @@ const BOT_OPPONENT_OPTIONS: Array<{ value: BotFighterChoice; label: string }> = 
 
 export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
   selectedFighterId,
+  stageId,
   gameMode,
   botDifficulty,
   botFighterChoice,
   muted,
   isFullscreen,
   onSelectFighter,
+  onSelectStage,
   onSetGameMode,
   onSetBotDifficulty,
   onSetBotFighterChoice,
@@ -833,6 +839,60 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
             )}
           </div>
         )}
+
+        {/* Arena Stage Selector Bar (3 Selectable Stages with custom SVG icons, zero emojis) */}
+        <div
+          data-testid="stage-selector-bar"
+          className="flex flex-wrap items-center justify-between gap-2 border border-[#252A38] bg-[#0D0F18]/92 px-2.5 py-1.5 sm:px-4 sm:py-2 [@media(max-height:520px)]:py-1 w-full min-w-0"
+        >
+          <span className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-[#94A3B8] whitespace-nowrap">
+            Arena Stage
+          </span>
+          <div role="group" aria-label="Arena Stage" className="inline-flex border border-[#2B3040] bg-[#11131B]">
+            {ARENA_STAGES.map((st, idx) => {
+              const isSelected = stageId === st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  data-testid={`stage-btn-${st.id}`}
+                  aria-pressed={isSelected}
+                  onClick={() => onSelectStage(st.id)}
+                  className={`h-7 sm:h-8 [@media(max-height:520px)]:h-6 px-2.5 sm:px-3.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                    idx > 0 ? 'border-l border-[#2B3040]' : ''
+                  } ${
+                    isSelected
+                      ? 'text-white bg-[#1E2436]'
+                      : 'text-[#94A3B8] hover:text-[#E2E8F0] hover:bg-[#171B26]'
+                  }`}
+                  style={
+                    isSelected
+                      ? { boxShadow: `inset 0 -2px 0 0 ${st.accent}` }
+                      : undefined
+                  }
+                >
+                  {st.id === 'dojo' && (
+                    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                      <path d="M11.5 9.8A4.8 4.8 0 0 1 6.2 4.5a4.8 4.8 0 1 0 5.3 5.3Z" />
+                    </svg>
+                  )}
+                  {st.id === 'pagoda' && (
+                    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                      <path d="M2.5 7.5 8 3l5.5 4.5M4 11.5h8M5.5 7.5v4M10.5 7.5v4M3 14h10" />
+                    </svg>
+                  )}
+                  {st.id === 'lava' && (
+                    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                      <path d="M2 13.5 6.2 5.5h3.6l4.2 8H2Z" />
+                      <path d="M6.8 5.5c.2-1.2 1.2-2.2 1.2-3 0 .8 1 1.8 1.2 3" />
+                    </svg>
+                  )}
+                  <span>{st.shortName}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         {/* 1v1 Bot Options Bar (Difficulty + Opponent Fighter) */}
         {gameMode === 'bot' && (

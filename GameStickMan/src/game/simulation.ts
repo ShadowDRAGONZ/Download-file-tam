@@ -84,6 +84,10 @@ import {
   type RealManZFeedState,
   type RockDebrisVfx,
   type SeverZoneVfx,
+  type ArenaStageId,
+  type FeedbackTier,
+  type GroundScorchDecal,
+  type ScreenRippleVfx,
   type ShockwaveVfx,
   type SkeletonPose,
   type SlashArcVfx,
@@ -303,6 +307,10 @@ export class DojoSimulation {
   public shakeOffsetY = 0;
   public shakeRoll = 0;
   private shakeTime = 0;
+  public stageId: ArenaStageId = 'dojo';
+  public chromaKick = 0;
+  public cameraZoomKick = 0;
+  public cameraLookAheadX = 0;
 
   // Zero-GC Pooled VFX & Combat Entities
   public slashArcs: SlashArcVfx[] = [];
@@ -482,6 +490,8 @@ export class DojoSimulation {
   public moltenScars: MoltenScarDecal[] = [];
   public crackleBolts: CrackleBoltVfx[] = [];
   public shockwaves: ShockwaveVfx[] = [];
+  public screenRipples: ScreenRippleVfx[] = [];
+  public groundScorches: GroundScorchDecal[] = [];
   public afterimages: AfterimageVfx[] = [];
   public floatingNumbers: FloatingNumberVfx[] = [];
 
@@ -1291,6 +1301,30 @@ export class DojoSimulation {
         maxLife: 0.22,
         ovalY: 1,
         distortion: false,
+      });
+    }
+    for (let i = 0; i < 6; i++) {
+      this.screenRipples.push({
+        active: false,
+        x: 0,
+        y: 0,
+        radius: 12,
+        maxRadius: 220,
+        life: 0,
+        maxLife: 0.34,
+        color: '#ff2a4b',
+        strength: 1,
+      });
+    }
+    for (let i = 0; i < 16; i++) {
+      this.groundScorches.push({
+        active: false,
+        x: 0,
+        y: ARENA.FLOOR_Y,
+        radius: 44,
+        life: 0,
+        maxLife: 8.0,
+        hotColor: '#ff5500',
       });
     }
     for (let i = 0; i < 24; i++) {
@@ -2654,6 +2688,9 @@ export class DojoSimulation {
     this.shakeTrauma = 0;
     this.shakeOffsetX = 0;
     this.shakeOffsetY = 0;
+    this.chromaKick = 0;
+    this.cameraZoomKick = 0;
+    this.cameraLookAheadX = 0;
 
     // Clear all active VFX, combat entities, blood stains & persistent destruction decals
     for (const a of this.slashArcs) a.active = false;
@@ -2711,6 +2748,8 @@ export class DojoSimulation {
     }
     for (const cb of this.crackleBolts) cb.active = false;
     for (const w of this.shockwaves) w.active = false;
+    for (const sr of this.screenRipples) sr.active = false;
+    for (const gs of this.groundScorches) gs.active = false;
     for (const i of this.afterimages) i.active = false;
     for (const n of this.floatingNumbers) n.active = false;
 
@@ -2949,6 +2988,7 @@ export class DojoSimulation {
 
     return {
       phase: this.phase,
+      stageId: this.stageId,
       gameMode: this.gameMode,
       pvpRole: this.pvpRole,
       botDifficulty: this.botDifficulty,
@@ -5426,12 +5466,13 @@ export class DojoSimulation {
       if (rawLocalInput.skill2JustPressed) this.dummySkill2BufferTimer = 0.16;
     }
 
-    // 1. Hitstop freeze frames (real-time shake decay & camera follow continue cleanly)
+    // 1. Hitstop freeze frames (real-time shake, post-FX decay & camera follow continue cleanly)
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
       this.tickFlashOnly(this.player, dt);
       this.tickFlashOnly(this.dummy, dt);
       this.updateCameraShake(dt);
+      this.updatePostFx(dt);
       this.updateCamera(dt);
       return;
     }
@@ -15330,21 +15371,32 @@ export class DojoSimulation {
 
       this.spawnShockwave(opts.impactX, opts.impactY, 320, accent, 8.5, 0.36, 1, true);
       this.spawnShockwave(opts.impactX, opts.impactY, 210, '#ffffff', 5.5, 0.28, 1, true);
+      this.triggerFeedbackTier('large', opts.impactX, opts.impactY, knockDir, -0.35, accent);
+      this.chromaKick = Math.max(this.chromaKick, 1.0);
+      this.cameraZoomKick = Math.max(this.cameraZoomKick, 0.12);
       this.spawnBloodBurst(opts.impactX, opts.impactY, knockDir, opts.slashAngle, true, true);
       this.spawnSparkBurst(opts.impactX, opts.impactY, 22, '#ffffff', 640, opts.slashAngle, Math.PI * 2);
       this.spawnFloatingNumber(defender.x, defender.y - 104, 'K.O.!', '#FF2A4B', 1.75, true);
       return;
     }
 
+    const feedbackTier: FeedbackTier =
+      opts.isFinisher || opts.isHeavy ? 'large' : 'medium';
+    this.triggerFeedbackTier(
+      feedbackTier,
+      opts.impactX,
+      opts.impactY,
+      Math.cos(opts.slashAngle),
+      Math.sin(opts.slashAngle),
+      accent,
+      false
+    );
     if (opts.hitstop > 0) {
       this.hitstopTimer = Math.max(this.hitstopTimer, opts.hitstop);
     }
-
-    this.addShake(
-      opts.isFinisher ? 0.92 : opts.isHeavy ? 0.68 : 0.36,
-      Math.cos(opts.slashAngle),
-      Math.sin(opts.slashAngle)
-    );
+    // Visual-only squash & stretch recoil impulse on defender (never touches collision body)
+    defender.squashX = opts.isFinisher ? 1.24 : opts.isHeavy ? 1.16 : 1.09;
+    defender.squashY = opts.isFinisher ? 0.8 : opts.isHeavy ? 0.86 : 0.92;
     this.soundQueue.push({
       type: opts.hitSound ?? (opts.isHeavy ? 'hit_heavy' : 'hit_slash'),
     });
@@ -16357,8 +16409,17 @@ export class DojoSimulation {
       inStrengthRagdoll ||
       inStrengthApex ||
       (this.realManZFeed.active && !this.realManZFeed.fullscreenActive && this.realManZFeed.slowMoActive);
-    const minCamX = cinematicCam ? 160 : 420;
-    const clampedX = clamp(focusX, minCamX, ARENA.WIDTH - minCamX);
+    // Eased velocity look-ahead so fast dashes & launches lead smoothly without whipping
+    const avgVx = (this.player.vx + this.dummy.vx) * 0.5;
+    const targetLookAhead = cinematicCam ? 0 : clamp(avgVx * 0.12, -92, 92);
+    const lookAlpha = 1 - Math.exp(-5.5 * dt);
+    this.cameraLookAheadX += (targetLookAhead - this.cameraLookAheadX) * lookAlpha;
+    const aimedFocusX = focusX + this.cameraLookAheadX;
+
+    // Clamp the visible viewport rectangle based on current zoom so camera never exposes outside arena
+    const halfViewW = 640 / Math.max(0.78, targetZoom);
+    const minCamX = cinematicCam ? 160 : clamp(halfViewW * 0.72, 220, 560);
+    const clampedX = clamp(aimedFocusX, minCamX, ARENA.WIDTH - minCamX);
     const clampedY = clamp(focusY, cinematicCam ? 180 : 270, ARENA.FLOOR_Y - (cinematicCam ? 54 : 88));
 
     const panRate = cinematicCam ? 11.5 : 7.5;
@@ -16370,7 +16431,118 @@ export class DojoSimulation {
     this.cameraZoom += (targetZoom - this.cameraZoom) * zoomAlpha;
   }
 
+  public setStage(stageId: ArenaStageId): void {
+    this.stageId = stageId;
+  }
+
+  public triggerFeedbackTier(
+    tier: FeedbackTier,
+    x: number,
+    y: number,
+    dirX = 0,
+    dirY = 0,
+    color = '#ff2a4b',
+    applyHitstop = true
+  ): void {
+    if (tier === 'small') {
+      this.addShake(0.14, dirX, dirY);
+      return;
+    }
+    if (tier === 'medium') {
+      this.addShake(0.36, dirX, dirY);
+      if (applyHitstop) {
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.048);
+      }
+      this.chromaKick = Math.max(this.chromaKick, 0.34);
+      this.cameraZoomKick = Math.max(this.cameraZoomKick, 0.028);
+      this.spawnScreenRipple(x, y, 145, 0.24, color, 0.65);
+      return;
+    }
+    // large tier: finishers, heavy hits, ults, guard breaks, KOs
+    this.addShake(0.76, dirX, dirY);
+    if (applyHitstop) {
+      this.hitstopTimer = Math.max(this.hitstopTimer, 0.105);
+    }
+    this.chromaKick = Math.max(this.chromaKick, 0.88);
+    this.cameraZoomKick = Math.max(this.cameraZoomKick, 0.085);
+    this.spawnScreenRipple(x, y, 240, 0.34, color, 1.0);
+    this.spawnGroundScorch(x, ARENA.FLOOR_Y, 54, color);
+  }
+
+  public spawnScreenRipple(
+    x: number,
+    y: number,
+    maxRadius: number,
+    duration: number,
+    color: string,
+    strength = 1
+  ): void {
+    let slot = this.screenRipples.find((r) => !r.active);
+    if (!slot) {
+      // Reuse oldest active ripple in ring buffer
+      slot = this.screenRipples.reduce((a, b) => (a.life < b.life ? a : b));
+    }
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.radius = 16;
+    slot.maxRadius = maxRadius;
+    slot.life = duration;
+    slot.maxLife = duration;
+    slot.color = color;
+    slot.strength = clamp(strength, 0.2, 1.2);
+  }
+
+  public spawnGroundScorch(
+    x: number,
+    y: number,
+    radius: number,
+    hotColor: string
+  ): void {
+    let slot = this.groundScorches.find((g) => !g.active);
+    if (!slot) {
+      slot = this.groundScorches.reduce((a, b) => (a.life < b.life ? a : b));
+    }
+    slot.active = true;
+    slot.x = clamp(x, 60, ARENA.WIDTH - 60);
+    slot.y = y;
+    slot.radius = radius;
+    slot.life = 8.0;
+    slot.maxLife = 8.0;
+    slot.hotColor = hotColor;
+  }
+
+  public updatePostFx(realDt: number): void {
+    if (this.chromaKick > 0) {
+      this.chromaKick *= Math.exp(-8.5 * realDt);
+      if (this.chromaKick < 0.005) this.chromaKick = 0;
+    }
+    if (this.cameraZoomKick > 0) {
+      this.cameraZoomKick *= Math.exp(-10.5 * realDt);
+      if (this.cameraZoomKick < 0.001) this.cameraZoomKick = 0;
+    }
+    for (let i = 0; i < this.screenRipples.length; i++) {
+      const sr = this.screenRipples[i];
+      if (!sr.active) continue;
+      sr.life -= realDt;
+      if (sr.life <= 0) {
+        sr.active = false;
+        continue;
+      }
+      const p = 1 - sr.life / sr.maxLife;
+      const eased = 1 - Math.pow(1 - p, 3);
+      sr.radius = 16 + (sr.maxRadius - 16) * eased;
+    }
+    for (let i = 0; i < this.groundScorches.length; i++) {
+      const gs = this.groundScorches[i];
+      if (!gs.active) continue;
+      gs.life -= realDt;
+      if (gs.life <= 0) gs.active = false;
+    }
+  }
+
   private updateVfx(simDt: number, realDt: number): void {
+    this.updatePostFx(realDt);
     for (let i = 0; i < this.slashArcs.length; i++) {
       const a = this.slashArcs[i];
       if (!a.active) continue;

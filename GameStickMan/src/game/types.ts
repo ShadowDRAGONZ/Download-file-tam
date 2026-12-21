@@ -2541,6 +2541,68 @@ export interface ShockwaveVfx {
   distortion: boolean;
 }
 
+export type ArenaStageId = 'dojo' | 'pagoda' | 'lava';
+
+export interface ArenaStageMeta {
+  id: ArenaStageId;
+  name: string;
+  shortName: string;
+  subtitle: string;
+  accent: string;
+  bgHex: string;
+}
+
+export const ARENA_STAGES: readonly ArenaStageMeta[] = [
+  {
+    id: 'dojo',
+    name: 'Twilight Ink Dojo',
+    shortName: 'INK DOJO',
+    subtitle: 'Misty Sumi-e Sanctuary',
+    accent: '#94A3B8',
+    bgHex: '#182030',
+  },
+  {
+    id: 'pagoda',
+    name: 'Rainy Pagoda Night',
+    shortName: 'PAGODA RAIN',
+    subtitle: 'Storm & Paper Lanterns',
+    accent: '#F59E0B',
+    bgHex: '#0F172A',
+  },
+  {
+    id: 'lava',
+    name: 'Volcanic Lava Chasm',
+    shortName: 'LAVA CHASM',
+    subtitle: 'Obsidian Bridge & Embers',
+    accent: '#F97316',
+    bgHex: '#1A0B0A',
+  },
+] as const;
+
+export type FeedbackTier = 'small' | 'medium' | 'large';
+
+export interface ScreenRippleVfx {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  strength: number;
+}
+
+export interface GroundScorchDecal {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  hotColor: string;
+}
+
 export interface AfterimageVfx {
   active: boolean;
   pose: SkeletonPose;
@@ -2702,6 +2764,7 @@ export interface SoundEvent {
 
 export interface HudSnapshot {
   phase: GamePhase;
+  stageId: ArenaStageId;
   gameMode: GameMode;
   pvpRole: 'host' | 'guest' | null;
   botDifficulty: BotDifficulty;
