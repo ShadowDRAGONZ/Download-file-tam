@@ -1978,6 +1978,106 @@ export class DojoSimulation {
     this.phase = 'playing';
   }
 
+
+  /**
+   * Strictly read-only compact telemetry snapshot (~280 bytes JSON) for AI Work Mode
+   * (`window.__CRIMSON_AI_STATE__()`). Correctly swaps `me` / `opponent` for PvP guest slot.
+   */
+  public exportAiTelemetry(): {
+    phase: GamePhase;
+    mode: GameMode;
+    winner: 'me' | 'opponent' | null;
+    me: {
+      fighter: FighterId;
+      x: number;
+      y: number;
+      facing: 1 | -1;
+      hp: number;
+      maxHp: number;
+      energy: number;
+      guard: number;
+      action: string;
+      grounded: boolean;
+      cd: { s1: number; s2: number; dash: number };
+    };
+    opponent: {
+      fighter: FighterId;
+      x: number;
+      y: number;
+      facing: 1 | -1;
+      hp: number;
+      maxHp: number;
+      energy: number;
+      action: string;
+      grounded: boolean;
+    };
+    relative: {
+      dir: 'left' | 'right';
+      dx: number;
+      distance: number;
+      inMelee: boolean;
+      inSkill: boolean;
+    };
+  } {
+    const isGuest = this.gameMode === 'pvp' && this.pvpRole === 'guest';
+    const meF = isGuest ? this.dummy : this.player;
+    const oppF = isGuest ? this.player : this.dummy;
+    const meId = isGuest ? this.opponentFighterId : this.fighterId;
+    const oppId = isGuest ? this.fighterId : this.opponentFighterId;
+
+    const dx = Math.round(oppF.x - meF.x);
+    const distance = Math.abs(dx);
+    let winner: 'me' | 'opponent' | null = null;
+    if (this.winner === 'player') {
+      winner = isGuest ? 'opponent' : 'me';
+    } else if (this.winner === 'bot') {
+      winner = isGuest ? 'me' : 'opponent';
+    }
+
+    const r1 = (n: number) => Math.max(0, Math.round(n * 10) / 10);
+
+    return {
+      phase: this.phase,
+      mode: this.gameMode,
+      winner,
+      me: {
+        fighter: meId,
+        x: Math.round(meF.x),
+        y: Math.round(meF.y),
+        facing: meF.facing,
+        hp: Math.round(meF.hp),
+        maxHp: Math.round(meF.maxHp),
+        energy: Math.round(meF.energy),
+        guard: Math.round(meF.guardStamina),
+        action: meF.action,
+        grounded: meF.grounded,
+        cd: {
+          s1: r1(meF.skill1Cooldown),
+          s2: r1(meF.skill2Cooldown),
+          dash: r1(meF.dashCooldown),
+        },
+      },
+      opponent: {
+        fighter: oppId,
+        x: Math.round(oppF.x),
+        y: Math.round(oppF.y),
+        facing: oppF.facing,
+        hp: Math.round(oppF.hp),
+        maxHp: Math.round(oppF.maxHp),
+        energy: Math.round(oppF.energy),
+        action: oppF.action,
+        grounded: oppF.grounded,
+      },
+      relative: {
+        dir: dx >= 0 ? 'right' : 'left',
+        dx,
+        distance,
+        inMelee: distance <= 125,
+        inSkill: distance <= 220,
+      },
+    };
+  }
+
   public startOnlinePvpMatch(hostFighter: FighterId, guestFighter: FighterId, role: PvpSlot): void {
     this.gameMode = 'pvp';
     this.pvpRole = role;
