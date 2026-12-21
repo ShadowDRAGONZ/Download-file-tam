@@ -1,8 +1,9 @@
+import { ProceduralAudio } from './audio';
 import { encodeInputBits, decodeInputBits, sanitizeRoomCode } from './netPvp';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SmartBotBrain } from './botAi';
-import { computeQuadrupedPose, smoothQuadrupedPose } from './rig';
+import { computeQuadrupedPose, computeSkeletonPose, smoothQuadrupedPose } from './rig';
 import { createEmptyInput, DojoSimulation } from './simulation';
 import { ARENA, COMBAT_TUNING, FIGHTER_LIST, getTrainingSkillOptions } from './types';
 
@@ -4610,4 +4611,66 @@ test('72. Package 1+2 Camera Rig & Arena Stages: framerate-independent follow (3
   assert.equal(sim.getHudSnapshot().stageId, 'pagoda');
   sim.setStage('lava');
   assert.equal(sim.getHudSnapshot().stageId, 'lava');
+});
+
+
+test('73. Crimson Katana Fixes & Balance: forward run katana facing both L/R, crimson_crescent true travel angle & anti-infinite skill cooldowns', () => {
+  // 1. Cooldowns nerfed moderately to prevent infinite stun-lock cycling
+  assert.ok(COMBAT_TUNING.SKILL1_COOLDOWN >= 3.5, 'Crimson Skill 1 cooldown must be >= 3.5s');
+  assert.ok(COMBAT_TUNING.SKILL2_COOLDOWN >= 4.0, 'Crimson Skill 2 cooldown must be >= 4.0s');
+  assert.ok(COMBAT_TUNING.AWAKENED_SKILL1_COOLDOWN >= 5.0, 'Awakened Skill 1 cooldown must be >= 5.0s');
+  assert.ok(COMBAT_TUNING.AWAKENED_SKILL2_COOLDOWN >= 5.4, 'Awakened Skill 2 cooldown must be >= 5.4s');
+
+  // 2. Katana running stance points forward in BOTH right (+1) and left (-1) facing directions (never backwards!)
+  const sim = new DojoSimulation();
+  sim.setGameMode('training');
+  sim.selectFighter('crimson', false);
+  sim.setPhase('playing');
+  sim.player.action = 'run';
+  sim.player.vx = 400;
+  sim.player.facing = 1;
+  const poseRight = computeSkeletonPose(sim.player, 0.2);
+  assert.ok(
+    poseRight.swordTip.x > poseRight.swordBase.x,
+    `Right-running katana must point right (tip=${poseRight.swordTip.x}, base=${poseRight.swordBase.x})`
+  );
+
+  sim.player.vx = -400;
+  sim.player.facing = -1;
+  const poseLeft = computeSkeletonPose(sim.player, 0.2);
+  assert.ok(
+    poseLeft.swordTip.x < poseLeft.swordBase.x,
+    `Left-running katana must point left (tip=${poseLeft.swordTip.x}, base=${poseLeft.swordBase.x})`
+  );
+
+  // 3. Awakened M1 crimson_crescent left-facing projectile has vx < 0 and angle === Math.PI (no double-flip in renderer)
+  sim.player.awakeningTimer = 8;
+  sim.player.facing = -1;
+  sim.player.action = 'idle';
+  sim.player.x = 1200;
+  sim.dummy.x = 600;
+  const atkInp = createEmptyInput();
+  atkInp.attackJustPressed = true;
+  sim.step(ARENA.FIXED_DT, atkInp);
+  stepFrames(sim, 12);
+  const wave = sim.projectiles.find((pr) => pr.active && pr.kind === 'crimson_crescent');
+  assert.ok(wave, 'Awakened Crimson M1 should spawn crimson_crescent');
+  assert.ok(wave!.vx < 0, 'Left-facing crimson_crescent must travel left (vx < 0)');
+  assert.ok(
+    Math.abs(Math.abs(wave!.angle) - Math.PI) < 0.05,
+    `Left-facing crimson_crescent angle should be PI (got ${wave!.angle})`
+  );
+});
+
+test('74. Package 3 Audio Bus Graph & Adaptive Music: clean state transitions & telemetry in headless environment', () => {
+  const audio = new ProceduralAudio();
+  assert.equal(audio.getTelemetry().musicIntensity, 'idle');
+  audio.updateMusicState(true, false);
+  assert.equal(audio.getTelemetry().musicIntensity, 'normal');
+  audio.updateMusicState(true, true);
+  assert.equal(audio.getTelemetry().musicIntensity, 'intense');
+  audio.setMusicVolume(0.75);
+  assert.equal(audio.getTelemetry().musicVolume, 0.75);
+  audio.updateMusicState(false, false);
+  assert.equal(audio.getTelemetry().musicIntensity, 'idle');
 });

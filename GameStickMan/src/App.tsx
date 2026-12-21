@@ -347,6 +347,28 @@ export default function App() {
     }
   }, [hud.phase]);
 
+  // Package 3: Adaptive Web Audio battle music reacts to combat state, low HP (<=30%) & Awakening
+  useEffect(() => {
+    const inCombat = hud.phase === 'playing' && !hud.awakeningCutsceneActive && !hud.koBannerActive;
+    const minHpPct = Math.min(
+      hud.playerHp / Math.max(1, hud.playerMaxHp),
+      hud.dummyHp / Math.max(1, hud.dummyMaxHp)
+    );
+    const intenseMusic =
+      minHpPct <= 0.3 || hud.playerAwakeningTimer > 0 || hud.opponentAwakeningTimer > 0;
+    audioRef.current?.updateMusicState(inCombat, intenseMusic);
+  }, [
+    hud.phase,
+    hud.awakeningCutsceneActive,
+    hud.koBannerActive,
+    hud.playerHp,
+    hud.playerMaxHp,
+    hud.dummyHp,
+    hud.dummyMaxHp,
+    hud.playerAwakeningTimer,
+    hud.opponentAwakeningTimer,
+  ]);
+
   // Strictly read-only AI Work Mode telemetry bridge (~280B JSON, zero mutation hooks)
   useEffect(() => {
     const win = window as unknown as {
