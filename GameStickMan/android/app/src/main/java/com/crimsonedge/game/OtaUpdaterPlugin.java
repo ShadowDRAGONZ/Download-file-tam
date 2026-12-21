@@ -57,7 +57,7 @@ public class OtaUpdaterPlugin extends Plugin {
     @PluginMethod
     public void getCurrentVersion(PluginCall call) {
         SharedPreferences prefs = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String ver = prefs.getString(KEY_ACTIVE_VERSION, "1.2.1");
+        String ver = prefs.getString(KEY_ACTIVE_VERSION, "1.2.2");
         JSObject ret = new JSObject();
         ret.put("version", ver);
         call.resolve(ret);
