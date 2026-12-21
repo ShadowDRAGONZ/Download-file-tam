@@ -4717,3 +4717,68 @@ test('76. Weapon Facing Symmetry: Crimson & Awakened Admin forward run blades mi
   const adminL = computeSkeletonPose(sim.player, 0.2);
   assert.ok(adminL.swordTip.x < adminL.swordBase.x, 'Awakened Admin running left must point blade left');
 });
+
+test('77. Package 5 BO3 Rounds & Post-Match Stats: 1v1 Bot BO3 advances to Round 2 after 1st KO and finishes at 2 round wins with valid Rank', () => {
+  const sim = new DojoSimulation();
+  sim.setBestOfRounds(3);
+  sim.setGameMode('bot');
+  sim.selectFighter('crimson', true);
+  sim.setPhase('playing');
+  assert.equal(sim.currentRound, 1);
+  assert.equal(sim.playerRoundWins, 0);
+
+  sim.dummy.hp = 1;
+  sim.winner = 'player';
+  sim.koSlowMoTimer = 0.05;
+  for (let i = 0; i < 6; i++) sim.step(ARENA.FIXED_DT, createEmptyInput());
+  assert.equal(sim.playerRoundWins, 1, 'Round 1 win increments playerRoundWins to 1');
+  assert.equal(sim.currentRound, 2, 'BO3 advances cleanly to Round 2');
+  assert.equal(sim.phase, 'playing', 'BO3 stays in playing phase until 2 wins');
+
+  sim.winner = 'player';
+  sim.koSlowMoTimer = 0.05;
+  for (let i = 0; i < 6; i++) sim.step(ARENA.FIXED_DT, createEmptyInput());
+  assert.equal(sim.playerRoundWins, 2);
+  assert.equal(sim.phase, 'ko', 'BO3 enters ko overlay once 2 round wins reached');
+  const snap = sim.getHudSnapshot();
+  assert.ok(['S', 'A', 'B', 'C'].includes(snap.matchRank), 'Valid S/A/B/C match rank returned');
+});
+
+test('78. Package 5 Arcade Tower: 5-stage ladder escalates difficulty, rotates arena stages, and heals +45% HP between floors', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', false);
+  sim.setGameMode('arcade');
+  sim.setPhase('playing');
+  assert.equal(sim.arcadeStage, 1);
+  assert.equal(sim.stageId, 'dojo');
+  assert.equal(sim.botDifficulty, 'normal');
+
+  sim.player.hp = Math.round(sim.player.maxHp * 0.4);
+  const beforeHp = sim.player.hp;
+  sim.advanceArcadeStage();
+  assert.equal(sim.arcadeStage, 2);
+  assert.equal(sim.stageId, 'pagoda');
+  assert.ok(sim.player.hp > beforeHp, 'Player receives +45% HP recovery between arcade floors');
+
+  sim.advanceArcadeStage();
+  assert.equal(sim.arcadeStage, 3);
+  assert.equal(sim.stageId, 'lava');
+  assert.equal(sim.botDifficulty, 'aggressive', 'Floor 3+ escalates AI difficulty to aggressive');
+});
+
+test('79. Package 5 Endless Survival: KOing opponent auto-advances to next wave with +32% HP heal and scaled opponent HP', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', false);
+  sim.setGameMode('survival');
+  sim.setPhase('playing');
+  assert.equal(sim.survivalWave, 1);
+
+  const baseMaxHp = sim.player.maxHp;
+  sim.player.hp = Math.round(baseMaxHp * 0.5);
+  sim.winner = 'player';
+  sim.koSlowMoTimer = 0.05;
+  for (let i = 0; i < 6; i++) sim.step(ARENA.FIXED_DT, createEmptyInput());
+  assert.equal(sim.survivalWave, 2, 'Survival auto-advances to Wave 2 after opponent KO');
+  assert.equal(sim.phase, 'playing', 'Survival stays in playing phase on wave clear');
+  assert.ok(sim.player.hp > Math.round(baseMaxHp * 0.5), 'Survival heals player +32% HP on wave clear');
+});

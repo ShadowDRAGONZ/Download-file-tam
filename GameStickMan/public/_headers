@@ -1,14 +1,7 @@
 /*
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
   X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
-
-/ota-manifest.json
-  Access-Control-Allow-Origin: https://localhost
-  Vary: Origin
-  Cache-Control: no-store, max-age=0
-
-/ota-bundle.zip
-  Access-Control-Allow-Origin: https://localhost
-  Vary: Origin
-  Cache-Control: public, max-age=300
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin

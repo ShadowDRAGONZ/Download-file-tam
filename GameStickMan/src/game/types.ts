@@ -1,6 +1,20 @@
 export type GamePhase = 'select' | 'playing' | 'paused' | 'ko';
 
-export type GameMode = 'training' | 'bot' | 'pvp';
+export type GameMode = 'training' | 'bot' | 'arcade' | 'survival' | 'pvp';
+
+export type MatchRank = 'S' | 'A' | 'B' | 'C';
+
+export interface CareerRecords {
+  arcadeBestFloor: number;
+  arcadeClears: number;
+  survivalBestWave: number;
+}
+
+export const DEFAULT_CAREER_RECORDS: CareerRecords = {
+  arcadeBestFloor: 0,
+  arcadeClears: 0,
+  survivalBestWave: 0,
+};
 
 export type BotDifficulty = 'normal' | 'aggressive';
 
@@ -2845,6 +2859,19 @@ export interface HudSnapshot {
   botMaxCombo: number;
   playerParries: number;
   botParries: number;
+  // Package 5: BO3 Rounds, Arcade Tower, Endless Survival & Post-Match Stats
+  bestOfRounds: 1 | 3;
+  currentRound: number;
+  playerRoundWins: number;
+  opponentRoundWins: number;
+  roundBannerText: string;
+  arcadeStage: number;
+  arcadeTotalStages: number;
+  survivalWave: number;
+  playerTotalDamage: number;
+  playerGuardBreaks: number;
+  matchElapsedSec: number;
+  matchRank: MatchRank;
   // The Admin Terminal Tactician 4-Block Memory Gauge & Lockout Indicators
   playerLockoutReady: boolean;
   playerLockoutWindowTimer: number;

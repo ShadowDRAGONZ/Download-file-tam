@@ -22,6 +22,7 @@ import {
 } from './rig';
 import {
   ARENA,
+  type MatchRank,
   COMBAT_TUNING,
   FIGHTER_LIST,
   getAdminSkillMeta,
@@ -249,6 +250,20 @@ export class DojoSimulation {
   public botMaxCombo = 0;
   public playerParries = 0;
   public botParries = 0;
+  // Package 5: BO3 Rounds, Arcade Tower, Endless Survival & Post-Match Stats
+  public bestOfRounds: 1 | 3 = 1;
+  public currentRound = 1;
+  public playerRoundWins = 0;
+  public opponentRoundWins = 0;
+  public roundBannerText = '';
+  public roundBannerTimer = 0;
+  public arcadeStage = 1;
+  public readonly arcadeTotalStages = 5;
+  private arcadeRoster: FighterId[] = ['azure', 'american', 'strength', 'admin', 'void'];
+  public survivalWave = 1;
+  public playerTotalDamage = 0;
+  public playerGuardBreaks = 0;
+  public matchElapsedSec = 0;
 
   // Hitstop, Slow-Motion, Impact Frames & Dynamic Camera
   public hitstopTimer = 0;
@@ -1491,12 +1506,190 @@ export class DojoSimulation {
     this.phase = next;
   }
 
+  public isAiBattleMode(): boolean {
+    return this.gameMode === 'bot' || this.gameMode === 'arcade' || this.gameMode === 'survival';
+  }
+
+  public isLethalBattleMode(): boolean {
+    return this.isAiBattleMode() || this.gameMode === 'pvp';
+  }
+
+  public setBestOfRounds(rounds: 1 | 3): void {
+    this.bestOfRounds = rounds;
+  }
+
+  private buildArcadeRoster(playerId: FighterId): FighterId[] {
+    const pool: FighterId[] = ['azure', 'american', 'strength', 'realman', 'physicist', 'tdl', 'admin', 'void', 'crimson'];
+    const filtered = pool.filter((id) => id !== playerId);
+    return filtered.slice(0, this.arcadeTotalStages);
+  }
+
+  private stageForFloor(index: number): ArenaStageId {
+    const cycle: ArenaStageId[] = ['dojo', 'pagoda', 'lava', 'pagoda', 'lava'];
+    return cycle[index % cycle.length];
+  }
+
+  public computeMatchRank(): MatchRank {
+    const won = this.winner === 'player';
+    let score = 0;
+    if (this.gameMode === 'survival') {
+      score += Math.min(55, (this.survivalWave - 1) * 14);
+      score += Math.min(20, this.playerMaxCombo * 2);
+      score += Math.min(15, this.playerParries * 5 + this.playerGuardBreaks * 4);
+      score += Math.min(15, Math.floor(this.playerTotalDamage / 400));
+    } else {
+      if (won) score += 45;
+      const hpRatio = this.player.maxHp > 0 ? this.player.hp / this.player.maxHp : 0;
+      score += Math.round(hpRatio * 25);
+      score += Math.min(18, this.playerMaxCombo * 2);
+      score += Math.min(15, this.playerParries * 5 + this.playerGuardBreaks * 4);
+      if (won && this.matchElapsedSec > 0 && this.matchElapsedSec < 45) score += 8;
+    }
+    if (score >= 82) return 'S';
+    if (score >= 62) return 'A';
+    if (score >= 40) return 'B';
+    return 'C';
+  }
+
   public setGameMode(mode: GameMode): void {
     this.gameMode = mode;
     if (mode === 'bot') {
       this.opponentFighterId = this.resolveBotFighterId();
+    } else if (mode === 'arcade') {
+      this.arcadeStage = 1;
+      this.arcadeRoster = this.buildArcadeRoster(this.fighterId);
+      this.opponentFighterId = this.arcadeRoster[0] ?? 'azure';
+      this.botDifficulty = 'normal';
+      this.stageId = this.stageForFloor(0);
+    } else if (mode === 'survival') {
+      this.survivalWave = 1;
+      this.opponentFighterId = this.resolveBotFighterId();
+      this.botDifficulty = 'normal';
+      this.stageId = 'dojo';
     }
     this.resetAndRefill(false);
+  }
+
+  public advanceArcadeStage(): void {
+    if (this.gameMode !== 'arcade') return;
+    if (this.arcadeStage >= this.arcadeTotalStages) {
+      this.resetAndRefill(false);
+      this.phase = 'playing';
+      return;
+    }
+    const prevHp = this.player.hp;
+    const prevMaxHp = this.player.maxHp;
+    const prevDmg = this.playerTotalDamage;
+    const prevMaxCombo = this.playerMaxCombo;
+    const prevParries = this.playerParries;
+    const prevGuardBreaks = this.playerGuardBreaks;
+    const prevElapsed = this.matchElapsedSec;
+
+    this.arcadeStage += 1;
+    const floorIdx = this.arcadeStage - 1;
+    this.opponentFighterId = this.arcadeRoster[floorIdx] ?? this.resolveBotFighterId();
+    this.botDifficulty = this.arcadeStage >= 3 ? 'aggressive' : 'normal';
+    this.stageId = this.stageForFloor(floorIdx);
+
+    this.resetArenaForContinuation(
+      Math.min(prevMaxHp, Math.round(prevHp + prevMaxHp * 0.45)),
+      1 + floorIdx * 0.08,
+      `STAGE ${this.arcadeStage} / ${this.arcadeTotalStages}`
+    );
+    this.playerTotalDamage = prevDmg;
+    this.playerMaxCombo = prevMaxCombo;
+    this.playerParries = prevParries;
+    this.playerGuardBreaks = prevGuardBreaks;
+    this.matchElapsedSec = prevElapsed;
+    this.phase = 'playing';
+  }
+
+  private startNextRound(): void {
+    const prevDmg = this.playerTotalDamage;
+    const prevMaxCombo = this.playerMaxCombo;
+    const prevParries = this.playerParries;
+    const prevGuardBreaks = this.playerGuardBreaks;
+    const prevElapsed = this.matchElapsedSec;
+    const prevPWins = this.playerRoundWins;
+    const prevOWins = this.opponentRoundWins;
+
+    this.currentRound += 1;
+    const isFinal = prevPWins === 1 && prevOWins === 1;
+    this.resetArenaForContinuation(
+      this.player.maxHp,
+      1,
+      isFinal ? 'FINAL ROUND' : `ROUND ${this.currentRound}`
+    );
+    this.playerRoundWins = prevPWins;
+    this.opponentRoundWins = prevOWins;
+    this.playerTotalDamage = prevDmg;
+    this.playerMaxCombo = prevMaxCombo;
+    this.playerParries = prevParries;
+    this.playerGuardBreaks = prevGuardBreaks;
+    this.matchElapsedSec = prevElapsed;
+    this.phase = 'playing';
+  }
+
+  private startNextSurvivalWave(): void {
+    const prevHp = this.player.hp;
+    const prevMaxHp = this.player.maxHp;
+    const prevDmg = this.playerTotalDamage;
+    const prevMaxCombo = this.playerMaxCombo;
+    const prevParries = this.playerParries;
+    const prevGuardBreaks = this.playerGuardBreaks;
+    const prevElapsed = this.matchElapsedSec;
+
+    this.survivalWave += 1;
+    const pool: FighterId[] = (['crimson', 'azure', 'void', 'tdl', 'admin', 'american', 'strength', 'realman', 'physicist'] as FighterId[])
+      .filter((id) => id !== this.fighterId && id !== this.opponentFighterId);
+    this.opponentFighterId = pool[Math.floor(this.rand() * pool.length)] ?? 'azure';
+    this.botDifficulty = this.survivalWave >= 3 ? 'aggressive' : 'normal';
+    if (this.survivalWave % 2 === 1) {
+      this.stageId = this.stageForFloor(Math.floor((this.survivalWave - 1) / 2));
+    }
+    const hpMult = 1 + Math.min(0.6, (this.survivalWave - 1) * 0.08);
+    const healedHp = Math.min(prevMaxHp, Math.round(prevHp + prevMaxHp * 0.32));
+    this.resetArenaForContinuation(healedHp, hpMult, `WAVE ${this.survivalWave}`);
+    this.playerTotalDamage = prevDmg;
+    this.playerMaxCombo = prevMaxCombo;
+    this.playerParries = prevParries;
+    this.playerGuardBreaks = prevGuardBreaks;
+    this.matchElapsedSec = prevElapsed;
+    this.spawnFloatingNumber(this.player.x, this.player.y - 110, '+32% HP', '#4ade80', 1.25, true);
+    this.phase = 'playing';
+  }
+
+  private resetArenaForContinuation(playerHp: number, oppHpMult: number, banner: string): void {
+    this.player = this.createFighter('player', 'player', false, this.fighterId, 720, 1);
+    this.player.hp = Math.max(1, Math.min(this.player.maxHp, playerHp));
+    this.player.ghostHp = this.player.hp;
+
+    this.dummy = this.createFighter('dummy', 'opponent', false, this.opponentFighterId, 1200, -1);
+    if (oppHpMult !== 1) {
+      this.dummy.maxHp = Math.round(this.dummy.maxHp * oppHpMult);
+      this.dummy.hp = this.dummy.maxHp;
+      this.dummy.ghostHp = this.dummy.maxHp;
+    }
+
+    this.botBrain.reset();
+    this.comboCount = 0;
+    this.comboDamage = 0;
+    this.comboTimer = 0;
+    this.comboPulse = 0;
+    this.botComboCount = 0;
+    this.botComboDamage = 0;
+    this.botComboTimer = 0;
+    this.cleanupPhysicistAll();
+    this.winner = null;
+    this.koSlowMoTimer = 0;
+    this.hitstopTimer = 0;
+    this.slowMoTimer = 0;
+    this.timeScale = 1;
+    this.projectiles.length = 0;
+    this.roundBannerText = banner;
+    this.roundBannerTimer = 1.45;
+    this.playerPose = computeSkeletonPose(this.player, this.worldTime);
+    this.dummyPose = computeSkeletonPose(this.dummy, this.worldTime);
   }
 
   public setBotDifficulty(difficulty: BotDifficulty): void {
@@ -2559,9 +2752,21 @@ export class DojoSimulation {
 
 
   public resetAndRefill(fillEnergy = true): void {
-    const isBotMode = this.gameMode === 'bot' || this.gameMode === 'pvp';
+    const isBotMode = this.isLethalBattleMode();
     if (this.gameMode === 'bot' && this.botFighterChoice === 'random' && this.opponentFighterId === this.fighterId) {
       this.opponentFighterId = this.resolveBotFighterId();
+    } else if (this.gameMode === 'arcade') {
+      this.arcadeStage = 1;
+      this.arcadeRoster = this.buildArcadeRoster(this.fighterId);
+      this.opponentFighterId = this.arcadeRoster[0] ?? 'azure';
+      this.botDifficulty = 'normal';
+      this.stageId = this.stageForFloor(0);
+    } else if (this.gameMode === 'survival') {
+      this.survivalWave = 1;
+      if (this.opponentFighterId === this.fighterId) {
+        this.opponentFighterId = this.resolveBotFighterId();
+      }
+      this.botDifficulty = 'normal';
     }
     if (!isBotMode) {
       this.opponentFighterId = this.trainingDummyFighterId;
@@ -2611,6 +2816,21 @@ export class DojoSimulation {
     this.botMaxCombo = 0;
     this.playerParries = 0;
     this.botParries = 0;
+    this.currentRound = 1;
+    this.playerRoundWins = 0;
+    this.opponentRoundWins = 0;
+    this.playerTotalDamage = 0;
+    this.playerGuardBreaks = 0;
+    this.matchElapsedSec = 0;
+    this.roundBannerText =
+      this.gameMode === 'bot' && this.bestOfRounds === 3
+        ? 'ROUND 1'
+        : this.gameMode === 'arcade'
+          ? `STAGE 1 / ${this.arcadeTotalStages}`
+          : this.gameMode === 'survival'
+            ? 'WAVE 1'
+            : '';
+    this.roundBannerTimer = this.roundBannerText ? 1.35 : 0;
 
     this.hitstopTimer = 0;
     this.playerSkill1BufferTimer = 0;
@@ -3055,6 +3275,18 @@ export class DojoSimulation {
       botMaxCombo: this.botMaxCombo,
       playerParries: this.playerParries,
       botParries: this.botParries,
+      bestOfRounds: this.bestOfRounds,
+      currentRound: this.currentRound,
+      playerRoundWins: this.playerRoundWins,
+      opponentRoundWins: this.opponentRoundWins,
+      roundBannerText: this.roundBannerText,
+      arcadeStage: this.arcadeStage,
+      arcadeTotalStages: this.arcadeTotalStages,
+      survivalWave: this.survivalWave,
+      playerTotalDamage: Math.round(this.playerTotalDamage),
+      playerGuardBreaks: this.playerGuardBreaks,
+      matchElapsedSec: Math.round(this.matchElapsedSec),
+      matchRank: this.computeMatchRank(),
       playerLockoutReady:
         this.fighterId === 'admin' &&
         pAwakened &&
@@ -5485,6 +5717,20 @@ export class DojoSimulation {
       this.timeScale = COMBAT_TUNING.KO_SLOWMO_SCALE;
       if (this.koSlowMoTimer <= 0) {
         this.timeScale = 1;
+        if (this.gameMode === 'bot' && this.bestOfRounds === 3) {
+          if (this.winner === 'player') {
+            this.playerRoundWins += 1;
+          } else if (this.winner === 'bot') {
+            this.opponentRoundWins += 1;
+          }
+          if (this.playerRoundWins < 2 && this.opponentRoundWins < 2) {
+            this.startNextRound();
+            return;
+          }
+        } else if (this.gameMode === 'survival' && this.winner === 'player') {
+          this.startNextSurvivalWave();
+          return;
+        }
         this.phase = 'ko';
         return;
       }
@@ -5511,6 +5757,13 @@ export class DojoSimulation {
 
     const simDt = dt * this.timeScale;
     this.worldTime += simDt;
+    if (this.roundBannerTimer > 0) {
+      this.roundBannerTimer = Math.max(0, this.roundBannerTimer - dt);
+      if (this.roundBannerTimer <= 0) this.roundBannerText = '';
+    }
+    if (this.koSlowMoTimer <= 0 && this.awakeningCutsceneTimer <= 0) {
+      this.matchElapsedSec += dt;
+    }
 
     // Fade TDL's camera-lens crack smoothly over the first 2.0s of resumed combat
     if (this.viewportCrackTimer > 0 && this.awakeningCutsceneTimer <= 0) {
@@ -6132,7 +6385,7 @@ export class DojoSimulation {
           0.92,
           false
         );
-        if ((this.gameMode === 'bot' || this.gameMode === 'pvp') && !f.isDummy && f.hp <= 0) {
+        if (this.isLethalBattleMode() && !f.isDummy && f.hp <= 0) {
           const attacker = f.slot === 'player' ? this.dummy : this.player;
           const knockDir: 1 | -1 = f.x >= attacker.x ? 1 : -1;
           this.winner = attacker.slot === 'player' ? 'player' : 'bot';
@@ -12903,7 +13156,7 @@ export class DojoSimulation {
               0.88,
               false
             );
-            if ((this.gameMode === 'bot' || this.gameMode === 'pvp') && !target.isDummy && target.hp <= 0) {
+            if (this.isLethalBattleMode() && !target.isDummy && target.hp <= 0) {
               const knockDir: 1 | -1 = target.x >= vx.x ? 1 : -1;
               this.winner = attacker.slot === 'player' ? 'player' : 'bot';
               this.koSlowMoTimer = COMBAT_TUNING.KO_SLOWMO_DURATION;
@@ -14981,7 +15234,7 @@ export class DojoSimulation {
       this.spawnFloatingNumber(defender.x, defender.y - 106, '403 FORBIDDEN!', '#00ff66', 1.32, true);
       this.spawnFloatingNumber(attacker.x, attacker.y - 84, `${counterDmg}`, '#a7f3d0', 1.15, true);
 
-      if ((this.gameMode === 'bot' || this.gameMode === 'pvp') && !attacker.isDummy && attacker.hp <= 0) {
+      if (this.isLethalBattleMode() && !attacker.isDummy && attacker.hp <= 0) {
         this.winner = defender.slot === 'player' ? 'player' : 'bot';
         this.koSlowMoTimer = COMBAT_TUNING.KO_SLOWMO_DURATION;
         this.slowMoTimer = 0;
@@ -15122,6 +15375,9 @@ export class DojoSimulation {
           this.soundQueue.push({ type: 'guard_break' });
           this.spawnShockwave(opts.impactX, opts.impactY, 150, '#f59e0b', 6.2, 0.24, 1, true);
           this.spawnSparkBurst(opts.impactX, opts.impactY, 18, '#fef08a', 520, 0, Math.PI * 2);
+          if (attacker.slot === 'player') {
+            this.playerGuardBreaks += 1;
+          }
           this.spawnFloatingNumber(defender.x, defender.y - 104, 'GUARD BREAK!', '#f59e0b', 1.38, true);
           return;
         }
@@ -15344,6 +15600,7 @@ export class DojoSimulation {
       this.comboDamage += effectiveDamage;
       this.comboTimer = COMBAT_TUNING.COMBO_DECAY;
       this.comboPulse = 1;
+      this.playerTotalDamage += effectiveDamage;
       if (this.comboCount > this.playerMaxCombo) {
         this.playerMaxCombo = this.comboCount;
       }
