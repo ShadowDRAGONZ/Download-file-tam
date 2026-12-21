@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -61,13 +61,26 @@ jobs:
       - name: Rename APK output
         run: |
           mkdir -p dist-apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/CRIMSON-EDGE-debug.apk
-          ls -lh dist-apk/CRIMSON-EDGE-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/CRIMSON-EDGE-Android.apk
+          ls -lh dist-apk/CRIMSON-EDGE-Android.apk
 
       - name: Upload CRIMSON EDGE APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: CRIMSON-EDGE-Android-APK
-          path: GameStickMan/dist-apk/CRIMSON-EDGE-debug.apk
+          path: GameStickMan/dist-apk/CRIMSON-EDGE-Android.apk
           retention-days: 30
           if-no-files-found: error
+
+      - name: Publish public direct-download GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="android-latest"
+          APK="dist-apk/CRIMSON-EDGE-Android.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --title "CRIMSON EDGE Android APK (Latest)" --notes "Bản cài đặt Android APK tải thẳng (tự cập nhật từ nhánh app-android). Hỗ trợ tự động cập nhật OTA trong game." --latest
+          else
+            gh release create "$TAG" "$APK" --title "CRIMSON EDGE Android APK (Latest)" --notes "Bản cài đặt Android APK tải thẳng (tự cập nhật từ nhánh app-android). Hỗ trợ tự động cập nhật OTA trong game." --latest
+          fi
