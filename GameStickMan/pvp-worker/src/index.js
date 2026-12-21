@@ -30,6 +30,8 @@ function isAllowedOrigin(origin) {
   if (origin === 'https://crimson-edge.pages.dev') return true;
   if (/^https:\/\/[a-z0-9-]+\.crimson-edge\.pages\.dev$/.test(origin)) return true;
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin)) return true;
+  // Capacitor Android/iOS native WebView exact-match origins (androidScheme: 'https')
+  if (origin === 'https://localhost' || origin === 'capacitor://localhost') return true;
   return false;
 }
 
