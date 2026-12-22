@@ -502,6 +502,7 @@ export class DojoSimulation {
   public horseNeighWaves: HorseNeighWaveVfx[] = [];
   public horseSplatDecals: HorseSplatDecal[] = [];
   public severZones: SeverZoneVfx[] = [];
+  public crimsonUltS1ActiveSlot: 'player' | 'opponent' | null = null;
   public magmaPillars: MagmaPillarVfx[] = [];
   public voidRifts: VoidRiftVfx[] = [];
   public fallingBlades: FallingBladeVfx[] = [];
@@ -696,6 +697,11 @@ export class DojoSimulation {
       cancelledZDebuffTimer: 0,
       crowdDogpileTimer: 0,
       crimsonPinnedTimer: 0,
+      crimsonUltS1Phase: 'none',
+      crimsonUltS1Timer: 0,
+      crimsonUltS1Hidden: false,
+      crimsonUltS1TargetX: 0,
+      crimsonUltS1TargetY: 0,
       realManPhase: 'none',
       realManTimer: 0,
       realManFlurryHits: 0,
@@ -1992,6 +1998,9 @@ export class DojoSimulation {
     d.realManFlurryHits = 0;
     d.crimsonSpecialPhase = 'none';
     d.crimsonSpecialTimer = 0;
+    d.crimsonUltS1Phase = 'none';
+    d.crimsonUltS1Timer = 0;
+    d.crimsonUltS1Hidden = false;
     d.crimsonAirComboWindow = 0;
     d.horsePhase = 'none';
     d.horseTimer = 0;
@@ -2218,6 +2227,10 @@ export class DojoSimulation {
       f.cancelledZDebuffTimer = 0;
       f.crowdDogpileTimer = 0;
       f.crimsonPinnedTimer = 0;
+      f.crimsonUltS1Phase = 'none';
+      f.crimsonUltS1Timer = 0;
+      f.crimsonUltS1Hidden = false;
+      this.crimsonUltS1ActiveSlot = null;
       f.realManFlurryHits = 0;
       f.scarf = createScarf(targetX, ARENA.FLOOR_Y - 72, facing);
     };
@@ -8473,19 +8486,24 @@ export class DojoSimulation {
     }
 
     if (isAwakened) {
-      // Crimson Awakened Skill 1: Dimensional Sever (freezes wide rectangle of space + 12 instant slashes + delayed shatter!)
+      // Crimson Rework Package C — Awakened S1: Phantom Quartet Ambush (12s CD, Unblockable, Dodgeable by Double-Jump)
       f.action = 'skill1';
       f.actionTime = 0;
-      f.actionDuration = 0.66;
-      f.skill1Cooldown = COMBAT_TUNING.AWAKENED_SKILL1_COOLDOWN;
-      f.invulnTimer = 0.28;
+      f.actionDuration = 0.72;
+      f.skill1Cooldown = 12.0;
+      f.invulnTimer = 0.24;
       f.hitApplied = false;
       f.awakeningDashStep = 0;
-      f.vx = -f.facing * 95;
+      f.crimsonUltS1Phase = 'windup';
+      f.crimsonUltS1Timer = 0;
+      f.crimsonUltS1Hidden = false;
+      f.crimsonUltS1TargetX = opp.x;
+      f.crimsonUltS1TargetY = ARENA.FLOOR_Y - 220;
+      f.vx = -f.facing * 70;
       f.vy = 0;
       f.afterimageSpawnTimer = 0;
       this.soundQueue.push({ type: 'skill1' });
-      this.spawnShockwave(f.x, f.y - 56, 136, '#ff1f44', 5, 0.22, 1, true);
+      this.spawnShockwave(f.x, f.y - 54, 120, '#ff1f44', 4.5, 0.2, 1, true);
       return;
     }
 
@@ -9130,6 +9148,10 @@ export class DojoSimulation {
     f.skill2Cooldown = COMBAT_TUNING.SKILL2_COOLDOWN;
     f.crimsonSpecialPhase = 'none';
     f.crimsonSpecialTimer = 0;
+    f.crimsonUltS1Phase = 'none';
+    f.crimsonUltS1Timer = 0;
+    f.crimsonUltS1Hidden = false;
+    if (this.crimsonUltS1ActiveSlot === f.slot) this.crimsonUltS1ActiveSlot = null;
     f.crimsonAirComboWindow = 0.5;
     f.hitApplied = false;
     f.grounded = false;
@@ -11651,48 +11673,8 @@ export class DojoSimulation {
       }
 
       // Crimson Swordsman Skill 1
-      if (isAwakened) {
-        // Awakened Skill 1: Dimensional Sever (freezes wide rectangle of space + 12 instantaneous slash lines + delayed shatter!)
-        if (!f.hitApplied && progress >= 0.24) {
-          f.hitApplied = true;
-          const centerX = clamp(
-            Math.abs(opp.x - f.x) < 420 ? opp.x : f.x + f.facing * 200,
-            ARENA.LEFT_WALL + 210,
-            ARENA.RIGHT_WALL - 210
-          );
-          const centerY = ARENA.FLOOR_Y - 102;
-          const zoneW = 390;
-          const zoneH = 198;
-
-          this.spawnSeverZone(
-            f.slot,
-            centerX,
-            centerY,
-            zoneW,
-            zoneH,
-            0.44,
-            COMBAT_TUNING.AWAKENED_CRIMSON_SEVER_DAMAGE
-          );
-
-          // Freeze opponent inside the dimensional sever rectangle immediately!
-          if (
-            Math.abs(opp.x - centerX) <= zoneW * 0.54 &&
-            Math.abs(opp.y - 52 - centerY) <= zoneH * 0.62 &&
-            opp.invulnTimer <= 0
-          ) {
-            opp.suspendedTimer = Math.max(opp.suspendedTimer, 0.46);
-            opp.hitstunTimer = Math.max(opp.hitstunTimer, 0.52);
-            opp.vx = 0;
-            opp.vy = 0;
-            opp.action = 'hurt';
-          }
-
-          this.soundQueue.push({ type: 'ult_slash' });
-          this.soundQueue.push({ type: 'crimson_lightning' });
-          this.spawnShockwave(centerX, centerY, 220, '#ff1f44', 5.5, 0.3, 0.72, true);
-          this.addShake(0.65, f.facing, 0);
-        }
-        f.vx = approach(f.vx, 0, 1500 * dt);
+      if (f.fighterId === 'crimson' && (isAwakened || f.crimsonUltS1Phase !== 'none')) {
+        this.updateCrimsonUltS1(f, opp, dt);
         return;
       }
 
@@ -12820,6 +12802,280 @@ export class DojoSimulation {
     if (t >= f.actionDuration - 0.01) {
       f.crimsonSpecialPhase = 'none';
       f.crimsonSpecialTimer = 0;
+    }
+  }
+
+  private updateCrimsonUltS1(f: FighterState, opp: FighterState, dt: number): void {
+    if (f.fighterId !== 'crimson' || f.crimsonUltS1Phase === 'none') return;
+    const t = f.actionTime;
+
+    // Stage A: Windup (0.0s - 0.24s) — katana held behind body, gathering momentum
+    if (f.crimsonUltS1Phase === 'windup') {
+      f.crimsonUltS1Timer = clamp(t / 0.24, 0, 1);
+      f.vx = approach(f.vx, 0, 1200 * dt);
+      if (t >= 0.24) {
+        f.crimsonUltS1Phase = 'lunge';
+        f.crimsonUltS1Timer = 0;
+        f.vx = f.facing * 980;
+        this.soundQueue.push({ type: 'dash' });
+        this.spawnSparkBurst(f.x - f.facing * 18, f.y - 44, 10, '#ff2a4b', 340, f.facing === 1 ? Math.PI : 0, 0.75);
+      }
+      return;
+    }
+
+    // Stage B: Forward Lunge (0.24s - 0.56s) — UNBLOCKABLE, dodgeable by Double-Jump (altitude >= 148px clears it!)
+    if (f.crimsonUltS1Phase === 'lunge') {
+      const lungeElapsed = t - 0.24;
+      f.crimsonUltS1Timer = clamp(lungeElapsed / 0.32, 0, 1);
+      f.vx = f.facing * 980;
+      f.vy = 0;
+
+      f.afterimageSpawnTimer -= dt;
+      if (f.afterimageSpawnTimer <= 0) {
+        f.afterimageSpawnTimer = 0.045;
+        const pose = f.slot === 'player' ? this.playerPose : this.dummyPose;
+        this.spawnAfterimage(pose, f.fighterId, '#ff1f44', 0.22);
+      }
+
+      const oppAltitude = ARENA.FLOOR_Y - opp.y;
+      if (
+        !f.hitApplied &&
+        Math.abs(opp.x - f.x) <= 104 &&
+        oppAltitude < 148 &&
+        opp.invulnTimer <= 0
+      ) {
+        f.hitApplied = true;
+        f.crimsonUltS1Phase = 'kick_launch';
+        f.crimsonUltS1Timer = 0;
+        f.awakeningDashStep = 1;
+        f.actionTime = 0;
+        f.actionDuration = 2.62;
+        f.invulnTimer = 2.68;
+        f.vx = 0;
+        f.vy = 0;
+        const anchorX = clamp(opp.x, ARENA.LEFT_WALL + 210, ARENA.RIGHT_WALL - 210);
+        const anchorY = ARENA.FLOOR_Y - 225;
+        f.crimsonUltS1TargetX = anchorX;
+        f.crimsonUltS1TargetY = anchorY;
+        this.crimsonUltS1ActiveSlot = f.slot;
+
+        opp.action = 'hurt';
+        opp.grounded = false;
+        opp.vx = 0;
+        opp.vy = 0;
+        opp.suspendedTimer = 2.35;
+        opp.hitstunTimer = 2.35;
+        this.applyHit(f, opp, {
+          damage: 18,
+          knockbackX: 0,
+          knockbackY: 0,
+          energyGain: 0,
+          hitstop: 0.05,
+          isHeavy: true,
+          isFinisher: false,
+          piercesBlock: true,
+          impactX: opp.x,
+          impactY: opp.y - 54,
+          slashAngle: -Math.PI * 0.42,
+          accentColor: '#ff1f44',
+          hitSound: 'punch_heavy',
+          allowParry: false,
+        });
+        this.spawnShockwave(opp.x, opp.y - 46, 175, '#ff2a4b', 5.5, 0.24, 1, true);
+        return;
+      }
+
+      if (lungeElapsed >= 0.32) {
+        f.vx = approach(f.vx, 0, 2600 * dt);
+        if (t >= f.actionDuration - 0.02) {
+          f.crimsonUltS1Phase = 'none';
+          f.crimsonUltS1Timer = 0;
+        }
+      }
+      return;
+    }
+
+    // ============ CONNECTED AERIAL CUTSCENE (2.62s) ============
+    const anchorX = f.crimsonUltS1TargetX;
+    const anchorY = f.crimsonUltS1TargetY;
+    this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.78, dt * 6);
+
+    // Phase 1 (0.00s - 0.42s): Kick opponent skyward & lock suspended mid-air
+    if (t < 0.42) {
+      f.crimsonUltS1Phase = 'kick_launch';
+      const p = clamp(t / 0.42, 0, 1);
+      f.crimsonUltS1Timer = p;
+      const easeUp = 1 - Math.pow(1 - p, 3);
+      opp.x = opp.x + (anchorX - opp.x) * Math.min(1, dt * 14);
+      opp.y = ARENA.FLOOR_Y + (anchorY - ARENA.FLOOR_Y) * easeUp;
+      opp.grounded = false;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.action = 'hurt';
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 0.5);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 0.5);
+      f.vx = 0;
+      f.vy = 0;
+      return;
+    }
+
+    // Phase 2 (0.42s - 0.92s): Leap up, slash suspended opponent, then VANISH!
+    if (t < 0.92) {
+      f.crimsonUltS1Phase = 'leap_slash';
+      const p = clamp((t - 0.42) / 0.5, 0, 1);
+      f.crimsonUltS1Timer = p;
+      opp.x = anchorX;
+      opp.y = anchorY;
+      opp.grounded = false;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 0.5);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 0.5);
+
+      const leapEase = 1 - Math.pow(1 - Math.min(1, p * 2.2), 3);
+      const sxLeap = anchorX - f.facing * 56;
+      const exLeap = anchorX + f.facing * 48;
+      f.x = sxLeap + (exLeap - sxLeap) * p;
+      f.y = ARENA.FLOOR_Y + (anchorY + 8 - ARENA.FLOOR_Y) * leapEase;
+      f.grounded = false;
+      f.vx = 0;
+      f.vy = 0;
+
+      if ((f.awakeningDashStep & 2) === 0 && p >= 0.42) {
+        f.awakeningDashStep |= 2;
+        this.applyHit(f, opp, {
+          damage: 22,
+          knockbackX: 0,
+          knockbackY: 0,
+          energyGain: 0,
+          hitstop: 0.04,
+          isHeavy: true,
+          isFinisher: false,
+          piercesBlock: true,
+          impactX: anchorX,
+          impactY: anchorY - 46,
+          slashAngle: -0.35,
+          accentColor: '#ff2a4b',
+          hitSound: 'hit_slash',
+          allowParry: false,
+        });
+        this.spawnSlashLine(anchorX - 95, anchorY - 12, anchorX + 95, anchorY - 82, 22, '#ff1f44', '#ffffff', 0.22);
+        this.spawnSparkBurst(anchorX, anchorY - 46, 16, '#fef08a', 420, 0, Math.PI * 2);
+      }
+      if ((f.awakeningDashStep & 4) === 0 && p >= 0.86) {
+        f.awakeningDashStep |= 4;
+        f.crimsonUltS1Hidden = true;
+        this.soundQueue.push({ type: 'dash' });
+        this.spawnSparkBurst(f.x, f.y - 46, 14, '#dc2626', 280, 0, Math.PI * 2);
+      }
+      return;
+    }
+
+    // Phase 3 (0.92s - 1.48s): Crimson VANISHED — camera pans & zooms onto suspended opponent!
+    if (t < 1.48) {
+      f.crimsonUltS1Phase = 'vanish_pan';
+      f.crimsonUltS1Timer = clamp((t - 0.92) / 0.56, 0, 1);
+      f.crimsonUltS1Hidden = true;
+      f.x = anchorX;
+      f.y = anchorY - 135;
+      f.grounded = false;
+      f.vx = 0;
+      f.vy = 0;
+      opp.x = anchorX;
+      opp.y = anchorY + Math.sin(t * 9) * 3;
+      opp.grounded = false;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 0.5);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 0.5);
+      return;
+    }
+
+    // Phase 4 (1.48s - 2.12s): 4 Clones rush from 4 directions while REAL Crimson hovers OVERHEAD pointing katana DOWN!
+    if (t < 2.12) {
+      f.crimsonUltS1Phase = 'clones_rush';
+      const p = clamp((t - 1.48) / 0.64, 0, 1);
+      f.crimsonUltS1Timer = p;
+      f.crimsonUltS1Hidden = false;
+      f.x = anchorX;
+      f.y = anchorY - 132 + p * 32;
+      f.grounded = false;
+      f.vx = 0;
+      f.vy = 0;
+      opp.x = anchorX;
+      opp.y = anchorY;
+      opp.grounded = false;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 0.5);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 0.5);
+
+      if ((f.awakeningDashStep & 8) === 0) {
+        f.awakeningDashStep |= 8;
+        this.soundQueue.push({ type: 'crimson_lightning' });
+        this.soundQueue.push({ type: 'skill1' });
+        this.spawnShockwave(anchorX, anchorY - 140, 145, '#ff1f44', 5, 0.24, 1, true);
+      }
+      return;
+    }
+
+    // Phase 5 (2.12s - 2.62s): "XOẸT!" — All 4 clones converge + Real Crimson plunges straight DOWN!
+    f.crimsonUltS1Phase = 'final_xoet';
+    const p = clamp((t - 2.12) / 0.5, 0, 1);
+    f.crimsonUltS1Timer = p;
+    f.crimsonUltS1Hidden = false;
+    const plungeEase = 1 - Math.pow(1 - Math.min(1, p * 2.8), 3);
+    f.x = anchorX;
+    f.y = (anchorY - 100) + (ARENA.FLOOR_Y - (anchorY - 100)) * plungeEase;
+    f.grounded = f.y >= ARENA.FLOOR_Y - 1;
+    f.vx = 0;
+    f.vy = 0;
+
+    if ((f.awakeningDashStep & 16) === 0 && p >= 0.14) {
+      f.awakeningDashStep |= 16;
+      opp.suspendedTimer = 0;
+      this.triggerImpactFlash('crimson_black', 4);
+      this.triggerSlowMo(COMBAT_TUNING.SLOWMO_FINISHER, true);
+      this.soundQueue.push({ type: 'ult_slash' });
+      this.soundQueue.push({ type: 'eclipse_boom' });
+      this.addShake(0.95, 0, 1);
+
+      this.spawnSlashLine(anchorX - 240, anchorY - 165, anchorX + 240, anchorY + 95, 22, '#ff1f44', '#ffffff', 0.28);
+      this.spawnSlashLine(anchorX + 240, anchorY - 165, anchorX - 240, anchorY + 95, 22, '#ff1f44', '#ffffff', 0.28);
+      this.spawnSlashLine(anchorX - 260, anchorY - 35, anchorX + 260, anchorY - 55, 18, '#fb923c', '#ffffff', 0.24);
+      this.spawnSlashLine(anchorX, anchorY - 260, anchorX, ARENA.FLOOR_Y + 12, 34, '#ff1f44', '#ffffff', 0.34);
+
+      this.spawnStoneCrack('floor', anchorX, ARENA.FLOOR_Y, 1.55, true, f.facing);
+      this.spawnShockwave(anchorX, anchorY - 46, 310, '#ff1f44', 8, 0.34, 1, true);
+      this.spawnShockwave(anchorX, ARENA.FLOOR_Y - 8, 280, '#fde047', 6, 0.3, 0.4, true);
+
+      this.applyHit(f, opp, {
+        damage: 48,
+        knockbackX: f.facing * 540,
+        knockbackY: 420,
+        energyGain: 0,
+        hitstop: COMBAT_TUNING.HITSTOP_HEAVY,
+        isHeavy: true,
+        isFinisher: true,
+        piercesBlock: true,
+        impactX: anchorX,
+        impactY: anchorY - 46,
+        slashAngle: Math.PI * 0.5,
+        accentColor: '#ff1f44',
+        hitSound: 'hit_heavy',
+        allowParry: false,
+      });
+    }
+
+    if (t >= f.actionDuration - 0.02) {
+      f.crimsonUltS1Phase = 'none';
+      f.crimsonUltS1Timer = 0;
+      f.crimsonUltS1Hidden = false;
+      f.y = ARENA.FLOOR_Y;
+      f.grounded = true;
+      if (this.crimsonUltS1ActiveSlot === f.slot) {
+        this.crimsonUltS1ActiveSlot = null;
+      }
     }
   }
 
@@ -16903,6 +17159,14 @@ export class DojoSimulation {
     const separation = Math.abs(this.player.x - this.dummy.x);
 
     const inCutscene = this.awakeningCutsceneTimer > 0;
+    const crimsonUltActor = this.crimsonUltS1ActiveSlot
+      ? this.crimsonUltS1ActiveSlot === 'player' ? this.player : this.dummy
+      : null;
+    const inCrimsonUltS1 =
+      crimsonUltActor !== null &&
+      crimsonUltActor.crimsonUltS1Phase !== 'none' &&
+      crimsonUltActor.crimsonUltS1Phase !== 'windup' &&
+      crimsonUltActor.crimsonUltS1Phase !== 'lunge';
     const inLockoutGrab = this.lockoutGrab.active;
     const inSuplexGrab = this.americanSuplexGrab.active;
     const inStrengthKnee = this.strengthKneeGrab.active;
@@ -16923,6 +17187,16 @@ export class DojoSimulation {
       targetZoom = this.physicistScene.cameraOverride.zoom;
     } else if (inCutscene) {
       targetZoom = this.cutsceneCamZoom;
+    } else if (inCrimsonUltS1 && crimsonUltActor) {
+      if (crimsonUltActor.crimsonUltS1Phase === 'vanish_pan') {
+        targetZoom = 1.48;
+      } else if (crimsonUltActor.crimsonUltS1Phase === 'clones_rush') {
+        targetZoom = 1.16;
+      } else if (crimsonUltActor.crimsonUltS1Phase === 'final_xoet') {
+        targetZoom = 1.02;
+      } else {
+        targetZoom = 1.28;
+      }
     } else if (inLockoutGrab) {
       targetZoom = 1.44;
     } else if (inRealManSniperSlowMo) {
@@ -16965,6 +17239,12 @@ export class DojoSimulation {
     } else if (inCutscene) {
       focusX = this.ultCenterX + this.cutsceneCamOffsetX;
       focusY = this.ultCenterY + this.cutsceneCamOffsetY;
+    } else if (inCrimsonUltS1 && crimsonUltActor) {
+      focusX = crimsonUltActor.crimsonUltS1TargetX;
+      focusY =
+        crimsonUltActor.crimsonUltS1Phase === 'vanish_pan'
+          ? crimsonUltActor.crimsonUltS1TargetY - 42
+          : crimsonUltActor.crimsonUltS1TargetY - 72;
     } else if (inLockoutGrab) {
       // Position locked fighters in lower-center so the holographic Target Inspector sits cleanly directly above them
       focusX = this.lockoutGrab.centerX;
