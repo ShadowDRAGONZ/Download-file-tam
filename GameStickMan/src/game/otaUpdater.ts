@@ -6,7 +6,7 @@
  *  - Delegates native Android download -> SHA-256 verify -> Zip-Slip-safe extract -> WebView reload to OtaUpdaterPlugin
  */
 
-export const APP_VERSION = '2.3.1';
+export const APP_VERSION = '2.4.0';
 
 const TRUSTED_OTA_ORIGIN = 'https://crimson-edge.pages.dev';
 const OTA_MANIFEST_URL = `${TRUSTED_OTA_ORIGIN}/ota-manifest.json`;

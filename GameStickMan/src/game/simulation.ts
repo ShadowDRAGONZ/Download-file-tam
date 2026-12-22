@@ -37,6 +37,7 @@ import {
   type AdminSpikeVfx,
   type AdminTagVfx,
   type AdminTerminalPortalVfx,
+  type CrimsonDomainState,
   type AfterimageVfx,
   type AmericanBombPlumeVfx,
   type AmericanCasingVfx,
@@ -503,6 +504,17 @@ export class DojoSimulation {
   public horseSplatDecals: HorseSplatDecal[] = [];
   public severZones: SeverZoneVfx[] = [];
   public crimsonUltS1ActiveSlot: 'player' | 'opponent' | null = null;
+  public crimsonDomain: CrimsonDomainState = {
+    active: false,
+    ownerSlot: 'player',
+    centerX: ARENA.WIDTH * 0.5,
+    radius: 285,
+    timer: 0,
+    maxDuration: 7.5,
+    trappedOpponent: false,
+    barrierHitFlash: 0,
+    barrierHitSide: 0,
+  };
   public magmaPillars: MagmaPillarVfx[] = [];
   public voidRifts: VoidRiftVfx[] = [];
   public fallingBlades: FallingBladeVfx[] = [];
@@ -702,6 +714,10 @@ export class DojoSimulation {
       crimsonUltS1Hidden: false,
       crimsonUltS1TargetX: 0,
       crimsonUltS1TargetY: 0,
+      crimsonDomainPhase: 'none',
+      crimsonDomainTimer: 0,
+      crimsonDomainBareHand: false,
+      crimsonDomainDisarmed: false,
       realManPhase: 'none',
       realManTimer: 0,
       realManFlurryHits: 0,
@@ -2230,7 +2246,15 @@ export class DojoSimulation {
       f.crimsonUltS1Phase = 'none';
       f.crimsonUltS1Timer = 0;
       f.crimsonUltS1Hidden = false;
+      f.crimsonDomainPhase = 'none';
+      f.crimsonDomainTimer = 0;
+      f.crimsonDomainBareHand = false;
+      f.crimsonDomainDisarmed = false;
       this.crimsonUltS1ActiveSlot = null;
+      this.crimsonDomain.active = false;
+      this.crimsonDomain.timer = 0;
+      this.crimsonDomain.trappedOpponent = false;
+      this.crimsonDomain.barrierHitFlash = 0;
       f.realManFlurryHits = 0;
       f.scarf = createScarf(targetX, ARENA.FLOOR_Y - 72, facing);
     };
@@ -6188,6 +6212,7 @@ export class DojoSimulation {
       );
     }
 
+    this.updateCrimsonDomain(simDt);
     this.emitAfterimages(this.player, this.playerPose, simDt);
     if (!this.dummy.isDummy || this.trainingDummyUseFighterVisuals) {
       this.emitAfterimages(this.dummy, this.dummyPose, simDt);
@@ -7056,7 +7081,7 @@ export class DojoSimulation {
 
     // 5. Trigger Awakening Cutscene -> 10s Awakening Mode at 100% Energy (sealed during 10s Skill Lockout or Horse Devolution!)
     const isDevolvedHorse = f.horseDevolutionTimer > 0;
-    const skillsLocked = f.skillLockoutTimer > 0 || isDevolvedHorse;
+    const skillsLocked = f.skillLockoutTimer > 0 || isDevolvedHorse || f.crimsonDomainDisarmed;
     if (f.skillLockoutTimer > 0) {
       f.attackBufferTimer = 0;
     }
@@ -9121,23 +9146,23 @@ export class DojoSimulation {
     }
 
     if (isAwakened) {
-      // Crimson Awakened Skill 2: Crimson Meteor Descent (launches high -> slams down with giant flaming sword -> erupts 5 magma pillars!)
+      // Crimson Rework Package D — Awakened Skill 2: BLOOD-MOON DUELIST DOMAIN
+      // 1.5s two-handed overhead hilt charge (interruptible on hit!) -> plunge katana into ground -> un-escapable bare-hand domain ring!
       f.action = 'skill2';
       f.actionTime = 0;
-      f.actionDuration = 0.78;
-      f.skill2Cooldown = COMBAT_TUNING.AWAKENED_SKILL2_COOLDOWN;
+      f.actionDuration = 1.98;
+      f.skill2Cooldown = 14.0;
       f.hitApplied = false;
-      f.diveKickLaunched = false;
-      f.grounded = false;
-      f.vy = -960;
-      f.vx = clamp((opp.x - f.x) * 0.9, -280, 280);
-      f.squashX = 0.8;
-      f.squashY = 1.3;
-      f.afterimageSpawnTimer = 0;
+      f.crimsonDomainPhase = 'charge';
+      f.crimsonDomainTimer = 0;
+      f.vx = 0;
+      f.vy = 0;
+      f.squashX = 1.08;
+      f.squashY = 0.92;
       this.soundQueue.push({ type: 'skill2' });
-      this.soundQueue.push({ type: 'jump' });
-      this.spawnShockwave(f.x, ARENA.FLOOR_Y - 4, 155, '#ff1f44', 5.5, 0.24, 0.36, true);
-      this.spawnCrackleCluster(f.x, f.y - 54, 5, '#fef08a');
+      this.soundQueue.push({ type: 'crimson_lightning' });
+      this.spawnShockwave(f.x, f.y - 52, 120, '#ff1f44', 4.5, 0.24, 1, true);
+      this.spawnFloatingNumber(f.x, f.y - 118, 'CHARGING DOMAIN...', '#ff2a4b', 1.08, true);
       return;
     }
 
@@ -9863,8 +9888,8 @@ export class DojoSimulation {
               this.spawnShockwave(f.x, f.y - 54, 88, '#ff1f44', 3.4, 0.14, 0.6, false);
             }
 
-            // Launch spinning crimson crescent blade (preserves full finisher knockback on M1 hit 3!)
-            this.spawnProjectile(
+            // Launch spinning crimson crescent blade (only when katana is in hand — bare-hand Domain fights pure fists!)
+            if (!f.crimsonDomainBareHand) this.spawnProjectile(
               f.slot,
               'crimson_crescent',
               f.x + f.facing * 56,
@@ -12576,24 +12601,9 @@ export class DojoSimulation {
         return;
       }
 
-      // Crimson Awakened Skill 2: Crimson Meteor Descent (aerial launch -> blazing flaming-sword dive -> magma pillar eruption!)
-      if (isAwakened) {
-        if (!f.diveKickLaunched && progress >= 0.34) {
-          f.diveKickLaunched = true;
-          f.vx = clamp((opp.x - f.x) * 3.4, -520, 520);
-          f.vy = 1660;
-          f.squashX = 0.78;
-          f.squashY = 1.32;
-          this.soundQueue.push({ type: 'swing_heavy' });
-          this.soundQueue.push({ type: 'crimson_lightning' });
-          this.spawnShockwave(f.x, f.y - 44, 150, '#ff1f44', 5.5, 0.22, 1, true);
-        } else if (f.diveKickLaunched && !f.hitApplied) {
-          if (Math.hypot(opp.x - f.x, opp.y - 50 - (f.y - 34)) < 118) {
-            this.triggerCrimsonMeteorImpact(f, opp);
-          }
-        } else if (f.hitApplied) {
-          f.vx = approach(f.vx, 0, 1400 * dt);
-        }
+      // Crimson Rework Package D — Awakened Skill 2: Blood-Moon Duelist Domain
+      if (f.crimsonDomainPhase !== 'none') {
+        this.updateCrimsonDomainSkill(f, opp, dt);
         return;
       }
 
@@ -13110,6 +13120,148 @@ export class DojoSimulation {
       if (this.crimsonUltS1ActiveSlot === f.slot) {
         this.crimsonUltS1ActiveSlot = null;
       }
+    }
+  }
+
+  private updateCrimsonDomainSkill(f: FighterState, opp: FighterState, dt: number): void {
+    if (f.fighterId !== 'crimson' || f.crimsonDomainPhase === 'none') return;
+    const t = f.actionTime;
+    f.vx = approach(f.vx, 0, 1800 * dt);
+
+    // Stage 1 (0.00s - 1.50s): Two-handed overhead hilt charge (INTERRUPTIBLE on hit!)
+    if (t < 1.5) {
+      f.crimsonDomainPhase = 'charge';
+      f.crimsonDomainTimer = clamp(t / 1.5, 0, 1);
+      f.afterimageSpawnTimer -= dt;
+      if (f.afterimageSpawnTimer <= 0) {
+        f.afterimageSpawnTimer = 0.14;
+        this.spawnSparkBurst(f.x + f.facing * 10, f.y - 82, 5, '#ff1f44', 180, -Math.PI * 0.5, 1.4);
+      }
+      return;
+    }
+
+    // Stage 2 (1.50s - 1.98s): Explosive downward katana plunge -> ERUPT BLOOD-MOON DUELIST DOMAIN!
+    f.crimsonDomainPhase = 'plunge';
+    const p = clamp((t - 1.5) / 0.48, 0, 1);
+    f.crimsonDomainTimer = p;
+    f.invulnTimer = Math.max(f.invulnTimer, 0.25);
+
+    if (!f.hitApplied && p >= 0.22) {
+      f.hitApplied = true;
+      const radius = 285;
+      const centerX = clamp(f.x + f.facing * 26, ARENA.LEFT_WALL + radius + 16, ARENA.RIGHT_WALL - radius - 16);
+      const caught = Math.abs(opp.x - centerX) <= radius + 55;
+
+      this.crimsonDomain.active = true;
+      this.crimsonDomain.ownerSlot = f.slot;
+      this.crimsonDomain.centerX = centerX;
+      this.crimsonDomain.radius = radius;
+      this.crimsonDomain.timer = 7.5;
+      this.crimsonDomain.maxDuration = 7.5;
+      this.crimsonDomain.trappedOpponent = caught;
+      this.crimsonDomain.barrierHitFlash = 0.35;
+      this.crimsonDomain.barrierHitSide = 0;
+
+      f.crimsonDomainBareHand = true;
+      if (caught) {
+        opp.x = clamp(opp.x, centerX - radius + 28, centerX + radius - 28);
+        opp.crimsonDomainDisarmed = true;
+        this.applyHit(f, opp, {
+          damage: 16,
+          knockbackX: 0,
+          knockbackY: -120,
+          energyGain: 0,
+          hitstop: 0.055,
+          isHeavy: true,
+          isFinisher: false,
+          piercesBlock: true,
+          impactX: opp.x,
+          impactY: opp.y - 46,
+          slashAngle: Math.PI * 0.5,
+          accentColor: '#ff1f44',
+          hitSound: 'stone_slam',
+          allowParry: false,
+        });
+      }
+
+      this.triggerImpactFlash('crimson_black', 3);
+      this.addShake(0.92, 0, 1);
+      this.soundQueue.push({ type: 'eclipse_boom' });
+      this.soundQueue.push({ type: 'stone_slam' });
+      this.spawnStoneCrack('floor', centerX, ARENA.FLOOR_Y, 1.85, true, f.facing);
+      this.spawnMoltenScar(centerX - radius, ARENA.FLOOR_Y + 2, centerX + radius, ARENA.FLOOR_Y + 2, 7.5, 'ground');
+      this.spawnShockwave(centerX, ARENA.FLOOR_Y - 6, radius * 1.15, '#ff1f44', 8, 0.38, 0.32, true);
+      this.spawnShockwave(centerX, ARENA.FLOOR_Y - 6, radius * 0.72, '#fef08a', 5, 0.28, 0.32, true);
+      this.spawnSparkBurst(centerX, ARENA.FLOOR_Y - 12, 26, '#fb923c', 520, -Math.PI * 0.5, 1.8);
+      this.spawnFloatingNumber(centerX, ARENA.FLOOR_Y - 148, 'BLOOD-MOON DOMAIN!', '#ff1f44', 1.32, true);
+    }
+
+    if (t >= f.actionDuration - 0.02) {
+      f.crimsonDomainPhase = 'none';
+      f.crimsonDomainTimer = 0;
+    }
+  }
+
+  private updateCrimsonDomain(dt: number): void {
+    const dom = this.crimsonDomain;
+    if (!dom.active) {
+      this.player.crimsonDomainBareHand = false;
+      this.player.crimsonDomainDisarmed = false;
+      this.dummy.crimsonDomainBareHand = false;
+      this.dummy.crimsonDomainDisarmed = false;
+      return;
+    }
+
+    const owner = dom.ownerSlot === 'player' ? this.player : this.dummy;
+    const opp = dom.ownerSlot === 'player' ? this.dummy : this.player;
+
+    dom.timer = Math.max(0, dom.timer - dt);
+    dom.barrierHitFlash = Math.max(0, dom.barrierHitFlash - dt);
+
+    if (dom.timer <= 0 || owner.hp <= 0 || opp.hp <= 0 || owner.fighterId !== 'crimson') {
+      dom.active = false;
+      dom.trappedOpponent = false;
+      owner.crimsonDomainBareHand = false;
+      opp.crimsonDomainDisarmed = false;
+      this.spawnShockwave(owner.x, owner.y - 46, 120, '#ff1f44', 4.5, 0.22, 1, true);
+      this.soundQueue.push({ type: 'dash' });
+      return;
+    }
+
+    owner.crimsonDomainBareHand = true;
+    const minX = dom.centerX - dom.radius + 22;
+    const maxX = dom.centerX + dom.radius - 22;
+
+    // If opponent was trapped or enters the circle, lock them inside & strip all skills/ult/weapon!
+    if (dom.trappedOpponent || (opp.x >= minX - 18 && opp.x <= maxX + 18)) {
+      dom.trappedOpponent = true;
+      opp.crimsonDomainDisarmed = true;
+      if (opp.x < minX) {
+        opp.x = minX;
+        if (opp.vx < 0) {
+          opp.vx = 95;
+          dom.barrierHitFlash = 0.28;
+          dom.barrierHitSide = -1;
+          this.spawnSparkBurst(dom.centerX - dom.radius, opp.y - 48, 8, '#ff2a4b', 260, 0, 0.8);
+        }
+      } else if (opp.x > maxX) {
+        opp.x = maxX;
+        if (opp.vx > 0) {
+          opp.vx = -95;
+          dom.barrierHitFlash = 0.28;
+          dom.barrierHitSide = 1;
+          this.spawnSparkBurst(dom.centerX + dom.radius, opp.y - 48, 8, '#ff2a4b', 260, Math.PI, 0.8);
+        }
+      }
+    }
+
+    // Keep Crimson inside the ring while dueling
+    if (owner.x < minX) {
+      owner.x = minX;
+      if (owner.vx < 0) owner.vx = 0;
+    } else if (owner.x > maxX) {
+      owner.x = maxX;
+      if (owner.vx > 0) owner.vx = 0;
     }
   }
 
@@ -16013,12 +16165,26 @@ export class DojoSimulation {
     if (this.physicistScene.activeSkill !== 'none' && this.physicistScene.ownerSlot === defender.slot) {
       this.cleanupPhysicistAll();
     }
-    // Apply outgoing damage dealt reduction from Real Man's Aura Walk (-20% for 60s) & Cancelled on "Z" (-40% for 20s)!
+    // Interrupt-on-Hit: hitting Crimson during his 1.5s Blood-Moon Domain charge immediately cancels the skill!
+    if (defender.crimsonDomainPhase === 'charge') {
+      defender.crimsonDomainPhase = 'none';
+      defender.crimsonDomainTimer = 0;
+      this.spawnFloatingNumber(defender.x, defender.y - 110, 'INTERRUPTED!', '#fde047', 1.15, true);
+    }
+    // Apply outgoing damage modifiers: Real Man debuffs + Crimson Blood-Moon Domain (+20% bare-hand Crimson / -20% disarmed opponent)
     const auraDmgMult =
       attacker.auraWalkDebuffTimer > 0 ? COMBAT_TUNING.REALMAN_AURA_WALK_DMG_MULT : 1;
     const cancelledZDmgMult =
       attacker.cancelledZDebuffTimer > 0 ? COMBAT_TUNING.REALMAN_Z_DMG_MULT : 1;
-    const effectiveDamage = Math.max(1, Math.round(opts.damage * auraDmgMult * cancelledZDmgMult));
+    const domainDmgMult = attacker.crimsonDomainBareHand
+      ? 1.2
+      : attacker.crimsonDomainDisarmed
+        ? 0.8
+        : 1;
+    const effectiveDamage = Math.max(
+      1,
+      Math.round(opts.damage * auraDmgMult * cancelledZDmgMult * domainDmgMult)
+    );
     const estStun = opts.isFinisher
       ? COMBAT_TUNING.HITSTUN_HEAVY
       : opts.isHeavy

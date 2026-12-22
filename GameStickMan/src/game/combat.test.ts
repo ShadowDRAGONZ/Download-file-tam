@@ -565,7 +565,7 @@ test('Phase 6A: Crimson 4.5s Unskippable 3-Act Awakening Cutscene -> 10s Mode (X
     'Reworked Awakened S1 aerial ambush must deal full burst damage'
   );
 
-  // Awakened Skill 2: Crimson Meteor Descent (high air launch -> fiery slam -> 5 erupting Magma Pillars)
+  // Awakened Skill 2 (Rework Package D): Blood-Moon Duelist Domain (1.5s two-handed charge -> floor plunge -> bare-hand ring!)
   sim.hitstopTimer = 0;
   sim.slowMoTimer = 0;
   sim.player.action = 'idle';
@@ -576,23 +576,14 @@ test('Phase 6A: Crimson 4.5s Unskippable 3-Act Awakening Cutscene -> 10s Mode (X
   sim.dummy.y = ARENA.FLOOR_Y;
   sim.dummy.grounded = true;
   sim.player.facing = 1;
-  const hpBeforeMeteor = sim.dummy.hp;
+  const hpBeforeDomain = sim.dummy.hp;
   stepFrames(sim, 1, { skill2JustPressed: true });
-  assert.ok(
-    sim.player.skill2Cooldown >= COMBAT_TUNING.AWAKENED_SKILL2_COOLDOWN - 0.1,
-    'Crimson Meteor Descent must use standard 4.8s cooldown'
-  );
-  stepFrames(sim, 14);
-  assert.ok(sim.player.y < ARENA.FLOOR_Y - 120, 'Crimson Meteor Descent must launch high into the air');
-  stepFrames(sim, 26);
-  const magmaCount = sim.magmaPillars.filter((m) => m.active).length;
-  assert.equal(
-    magmaCount,
-    COMBAT_TUNING.AWAKENED_CRIMSON_MAGMA_PILLARS,
-    'Crimson Meteor Descent impact must erupt 5 Magma Pillars across the floor'
-  );
-  stepFrames(sim, 40);
-  assert.ok(sim.dummy.hp < hpBeforeMeteor, 'Crimson Meteor Descent and Magma Pillars must damage opponent');
+  assert.equal(sim.player.crimsonDomainPhase, 'charge', 'Awakened S2 must enter 1.5s two-handed hilt charge');
+  stepFrames(sim, 108);
+  assert.equal(sim.crimsonDomain.active, true, 'Awakened S2 plunge must activate Blood-Moon Duelist Domain');
+  assert.equal(sim.player.crimsonDomainBareHand, true, 'Crimson must switch to bare-hand (+20%) inside Domain');
+  assert.equal(sim.dummy.crimsonDomainDisarmed, true, 'Trapped opponent must be disarmed (-20%, skills/ult locked)');
+  assert.ok(sim.dummy.hp < hpBeforeDomain, 'Domain plunge shockwave must damage trapped opponent');
 });
 
 test('Phase 6B: Azure 4.5s Dragon Cutscene -> 10s Mode (Afterimage Rush, 15-Shot Ten-Thousand Dragon Fist, World-Breaker Stomp, ZERO slash arcs)', () => {
@@ -5148,4 +5139,115 @@ test('92. Crimson Rework Package C: Awakened S1 lunge can be cleanly dodged by D
   }
   assert.equal(enteredCutscene, false, 'Double-jumping overhead must cleanly dodge the Awakened S1 lunge');
   assert.equal(sim.dummy.hp, startHp, 'Dodged opponent must take zero damage');
+});
+
+test('93. Crimson Rework Package D: Awakened S2 1.5s charge is interrupted if Crimson takes a hit', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', true);
+  sim.setPhase('playing');
+  sim.player.awakeningTimer = 10;
+  sim.player.x = 800;
+  sim.dummy.x = 890;
+  sim.dummy.facing = -1;
+  sim.player.facing = 1;
+
+  stepFrames(sim, 1, { skill2JustPressed: true });
+  assert.equal(sim.player.crimsonDomainPhase, 'charge', 'Must begin 1.5s charge phase');
+  stepFrames(sim, 30);
+  assert.equal(sim.player.crimsonDomainPhase, 'charge', 'Must still be charging at 0.5s');
+
+  // Opponent hits Crimson mid-charge -> MUST interrupt and cancel Domain!
+  (sim as any).applyHit(sim.dummy, sim.player, {
+    damage: 14,
+    knockbackX: -120,
+    knockbackY: 0,
+    energyGain: 0,
+    hitstop: 0.02,
+    isHeavy: false,
+    isFinisher: false,
+    piercesBlock: false,
+    impactX: sim.player.x,
+    impactY: sim.player.y - 46,
+    slashAngle: 0,
+    accentColor: '#38bdf8',
+    hitSound: 'hit_punch',
+    allowParry: false,
+  });
+  assert.equal(sim.player.crimsonDomainPhase, 'none', 'Taking a hit during 1.5s charge must cancel Domain');
+  stepFrames(sim, 90);
+  assert.equal(sim.crimsonDomain.active, false, 'Interrupted charge must NEVER spawn the Domain ring');
+});
+
+test('94. Crimson Rework Package D: Blood-Moon Domain traps opponent inside ring, strips skills/ult, applies +20%/-20% dmg, and expires cleanly', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', true);
+  sim.setPhase('playing');
+  sim.player.awakeningTimer = 10;
+  sim.player.x = 820;
+  sim.dummy.x = 960;
+  sim.dummy.y = ARENA.FLOOR_Y;
+  sim.dummy.grounded = true;
+  sim.dummy.energy = 100;
+  sim.player.facing = 1;
+
+  stepFrames(sim, 1, { skill2JustPressed: true });
+  stepFrames(sim, 112);
+  assert.equal(sim.crimsonDomain.active, true, 'Domain must activate after 1.5s charge + plunge');
+  assert.equal(sim.crimsonDomain.trappedOpponent, true, 'Nearby opponent must be trapped inside ring');
+  assert.equal(sim.dummy.crimsonDomainDisarmed, true, 'Trapped opponent must be disarmed');
+  assert.equal(sim.player.crimsonDomainBareHand, true, 'Crimson must be bare-handed (+20%)');
+
+  // Trying to escape far outside the ring must clamp opponent back inside boundary!
+  sim.dummy.x = sim.crimsonDomain.centerX + sim.crimsonDomain.radius + 220;
+  sim.dummy.vx = 500;
+  stepFrames(sim, 2);
+  assert.ok(
+    sim.dummy.x <= sim.crimsonDomain.centerX + sim.crimsonDomain.radius - 20,
+    `Trapped opponent must NOT escape ring (x=${sim.dummy.x})`
+  );
+
+  // Verify +20% Crimson bare-hand damage & -20% Disarmed opponent damage
+  const dHpBefore = sim.dummy.hp;
+  (sim as any).applyHit(sim.player, sim.dummy, {
+    damage: 100,
+    knockbackX: 0,
+    knockbackY: 0,
+    energyGain: 0,
+    hitstop: 0,
+    isHeavy: false,
+    isFinisher: false,
+    piercesBlock: true,
+    impactX: sim.dummy.x,
+    impactY: sim.dummy.y - 46,
+    slashAngle: 0,
+    accentColor: '#ff1f44',
+    hitSound: 'hit_punch',
+    allowParry: false,
+  });
+  assert.equal(dHpBefore - sim.dummy.hp, 120, 'Crimson bare-hand inside Domain must deal +20% damage');
+
+  const pHpBefore = sim.player.hp;
+  (sim as any).applyHit(sim.dummy, sim.player, {
+    damage: 100,
+    knockbackX: 0,
+    knockbackY: 0,
+    energyGain: 0,
+    hitstop: 0,
+    isHeavy: false,
+    isFinisher: false,
+    piercesBlock: true,
+    impactX: sim.player.x,
+    impactY: sim.player.y - 46,
+    slashAngle: 0,
+    accentColor: '#38bdf8',
+    hitSound: 'hit_punch',
+    allowParry: false,
+  });
+  assert.equal(pHpBefore - sim.player.hp, 80, 'Disarmed opponent inside Domain must deal -20% damage');
+
+  // Advance past 7.5s duration -> Domain expires cleanly and restores weapons/skills
+  stepFrames(sim, 470);
+  assert.equal(sim.crimsonDomain.active, false, 'Domain must expire after 7.5s');
+  assert.equal(sim.player.crimsonDomainBareHand, false, 'Crimson katana must return after Domain ends');
+  assert.equal(sim.dummy.crimsonDomainDisarmed, false, 'Opponent disarm must clear after Domain ends');
 });
