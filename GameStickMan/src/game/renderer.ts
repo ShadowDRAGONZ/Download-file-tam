@@ -2502,8 +2502,8 @@ export class DojoRenderer {
       this.drawStickmanSkeleton(
         ctx,
         clonePose,
-        '#16070B',
-        '#FF1F44',
+        '#260911',
+        '#FF2A4B',
         '#FF2A4B',
         'crimson',
         true,

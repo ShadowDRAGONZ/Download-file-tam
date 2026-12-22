@@ -17222,14 +17222,16 @@ export class DojoSimulation {
     } else if (inCutscene) {
       targetZoom = this.cutsceneCamZoom;
     } else if (inCrimsonUltS1 && crimsonUltActor) {
-      if (crimsonUltActor.crimsonUltS1Phase === 'vanish_pan') {
+      if (crimsonUltActor.crimsonUltS1Phase === 'kick_launch') {
+        targetZoom = 1.08;
+      } else if (crimsonUltActor.crimsonUltS1Phase === 'leap_slash') {
+        targetZoom = 1.18;
+      } else if (crimsonUltActor.crimsonUltS1Phase === 'vanish_pan') {
         targetZoom = 1.48;
       } else if (crimsonUltActor.crimsonUltS1Phase === 'clones_rush') {
         targetZoom = 1.16;
-      } else if (crimsonUltActor.crimsonUltS1Phase === 'final_xoet') {
-        targetZoom = 1.02;
       } else {
-        targetZoom = 1.28;
+        targetZoom = 1.02;
       }
     } else if (inLockoutGrab) {
       targetZoom = 1.44;
@@ -17276,7 +17278,11 @@ export class DojoSimulation {
     } else if (inCrimsonUltS1 && crimsonUltActor) {
       focusX = crimsonUltActor.crimsonUltS1TargetX;
       focusY =
-        crimsonUltActor.crimsonUltS1Phase === 'vanish_pan'
+        crimsonUltActor.crimsonUltS1Phase === 'kick_launch'
+          ? ARENA.FLOOR_Y - 140
+          : crimsonUltActor.crimsonUltS1Phase === 'leap_slash'
+          ? crimsonUltActor.crimsonUltS1TargetY - 32
+          : crimsonUltActor.crimsonUltS1Phase === 'vanish_pan'
           ? crimsonUltActor.crimsonUltS1TargetY - 42
           : crimsonUltActor.crimsonUltS1TargetY - 72;
     } else if (inLockoutGrab) {
