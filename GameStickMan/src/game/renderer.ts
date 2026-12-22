@@ -126,6 +126,22 @@ export class DojoRenderer {
   private vignetteCanvas: HTMLCanvasElement | null = null;
   private vignetteW = 0;
   private vignetteH = 0;
+  private crimsonWarBackdropImg: HTMLImageElement | null = null;
+  private crimsonWarBackdropLoaded = false;
+
+  private ensureCrimsonWarBackdrop(): HTMLImageElement | null {
+    if (typeof Image === 'undefined') return null;
+    if (!this.crimsonWarBackdropImg) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        this.crimsonWarBackdropLoaded = true;
+      };
+      img.src = './assets/crimson-war-backdrop.webp';
+      this.crimsonWarBackdropImg = img;
+    }
+    return this.crimsonWarBackdropLoaded ? this.crimsonWarBackdropImg : null;
+  }
 
   public setQualityTier(tier: QualityTier): void {
     this.qualityTier = tier;
@@ -199,6 +215,7 @@ export class DojoRenderer {
   }
 
   constructor() {
+    this.ensureCrimsonWarBackdrop();
     for (let i = 0; i < 34; i++) {
       this.dustMotes.push({
         x: (i * 197) % ARENA.WIDTH,
@@ -2157,83 +2174,124 @@ export class DojoRenderer {
     ctx.save();
 
     if (fighterId === 'crimson') {
-      // Asura Blood-Moon Awakening: deep crimson eclipse sky + giant rising Blood-Moon + crimson lightning
-      const darken = Math.min(0.84, 0.48 + elapsed * 0.14);
-      ctx.fillStyle = `rgba(12, 2, 6, ${darken.toFixed(3)})`;
+      // WARFIELD MEMORY AWAKENING: Painterly Japanese Sumi-e War Battlefield Panorama + Panting Breath + "XOẸT!" Unsheathe Flash
+      const darken = Math.min(0.92, 0.52 + elapsed * 0.2);
+      ctx.fillStyle = `rgba(10, 3, 5, ${darken.toFixed(3)})`;
       ctx.fillRect(-440, -240, ARENA.WIDTH + 880, 1200);
 
-      const riseT = Math.min(1, elapsed / 1.55);
-      const easeRise = 1 - Math.pow(1 - riseT, 3);
-      const moonX = actor.x;
-      const moonY = ARENA.FLOOR_Y + 90 - easeRise * 290;
-      const moonR = 175 + (stage >= 2 ? 36 : 0) + (stage === 3 ? 28 : 0);
+      // Smooth fade-in of the painterly war battlefield illustration behind Crimson (0.45s -> 1.90s)
+      const revealT = Math.min(1, Math.max(0, (elapsed - 0.45) / 1.45));
+      const easeReveal = 1 - Math.pow(1 - revealT, 3);
+      const warImg = this.ensureCrimsonWarBackdrop();
 
-      // Concentric blood-moon outer corona halos (zero per-frame gradients!)
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.22 * riseT;
-      ctx.fillStyle = '#991B1B';
-      ctx.beginPath();
-      ctx.arc(moonX, moonY, moonR * 1.48, 0, Math.PI * 2);
-      ctx.fill();
+      if (warImg && easeReveal > 0.01) {
+        const driftScale = 1.0 + Math.min(1, elapsed / 4.5) * 0.08;
+        const drawW = 1480 * driftScale;
+        const drawH = 832 * driftScale;
+        const imgX = actor.x - drawW * 0.5;
+        const imgY = ARENA.FLOOR_Y - drawH * 0.78;
 
-      ctx.globalAlpha = 0.34 * riseT;
-      ctx.fillStyle = '#DC2626';
-      ctx.beginPath();
-      ctx.arc(moonX, moonY, moonR * 1.18, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = easeReveal * 0.94;
+        ctx.drawImage(warImg, imgX, imgY, drawW, drawH);
 
-      // Solid crimson Blood-Moon disc
-      ctx.fillStyle = stage >= 2 ? '#DC2626' : '#B91C1C';
-      ctx.beginPath();
-      ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
-      ctx.fill();
+        // Soft top & bottom atmospheric smoke gradient so the war panorama blends seamlessly into the arena floor
+        const floorFade = ctx.createLinearGradient(0, ARENA.FLOOR_Y - 95, 0, ARENA.FLOOR_Y + 45);
+        floorFade.addColorStop(0, 'rgba(12, 3, 6, 0)');
+        floorFade.addColorStop(0.75, 'rgba(12, 3, 6, 0.72)');
+        floorFade.addColorStop(1, 'rgba(10, 2, 4, 0.95)');
+        ctx.fillStyle = floorFade;
+        ctx.fillRect(imgX - 40, ARENA.FLOOR_Y - 95, drawW + 80, 160);
+        ctx.restore();
+      }
 
-      // Inner bright blood rim + dark ink cloud slashes across moon face
-      ctx.strokeStyle = 'rgba(254, 202, 202, 0.55)';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(moonX, moonY, moonR - 3, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(14, 3, 7, 0.52)';
-      ctx.beginPath();
-      ctx.ellipse(moonX - 48, moonY + 26, moonR * 0.85, 16, -0.07, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(moonX + 54, moonY - 34, moonR * 0.62, 11, 0.05, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Act I-III Crimson Lightning Columns & Pressure Waves
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      if (stage >= 1) {
-        const boltCount = stage === 1 ? 3 : 5;
-        for (let i = 0; i < boltCount; i++) {
-          const bx = actor.x + (i - (boltCount - 1) * 0.5) * 78;
-          ctx.strokeStyle = i % 2 === 0 ? '#FF2A4B' : '#FEF08A';
-          ctx.globalAlpha = 0.55 + Math.sin(sim.worldTime * 34 + i * 2) * 0.3;
-          ctx.lineWidth = i % 2 === 0 ? 4 : 2.2;
+      // Drifting crimson embers & ash particles floating across the battlefield memory
+      if (easeReveal > 0.05) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 22; i++) {
+          const seed = i * 37.13;
+          const ex = actor.x + ((seededNoise(i, 1) - 0.5) * 1050) + Math.sin(sim.worldTime * 1.4 + seed) * 24;
+          const ey = ARENA.FLOOR_Y - 12 - ((sim.worldTime * (36 + (i % 5) * 14) + seed * 19) % 440);
+          const r = 1.6 + (i % 3) * 1.1;
+          ctx.globalAlpha = easeReveal * (0.45 + 0.35 * Math.sin(sim.worldTime * 6 + seed));
+          ctx.fillStyle = i % 3 === 0 ? '#FEF08A' : i % 2 === 0 ? '#FB923C' : '#FF2A4B';
           ctx.beginPath();
-          ctx.moveTo(bx, ARENA.FLOOR_Y);
-          for (let seg = 1; seg <= 6; seg++) {
-            const jx = (seededNoise(Math.floor(sim.worldTime * 22) + i * 11, seg) - 0.5) * 34;
-            ctx.lineTo(bx + jx, ARENA.FLOOR_Y - seg * 72);
-          }
-          ctx.stroke();
+          ctx.arc(ex, ey, r, 0, Math.PI * 2);
+          ctx.fill();
         }
+        ctx.restore();
       }
-      if (stage === 3) {
-        const waveT = Math.min(1, (elapsed - 3.2) / 1.1);
-        ctx.globalAlpha = (1 - waveT) * 0.88;
-        ctx.strokeStyle = '#FF2A4B';
-        ctx.lineWidth = 10 * (1 - waveT) + 2;
+
+      // Act I (0.38s-1.68s): Visible white panting breath puffs exhaling from Crimson while kneeling
+      if (elapsed >= 0.38 && elapsed <= 1.68) {
+        const cycle = ((elapsed - 0.38) * 1.4) % 1;
+        const puffAlpha = Math.sin(cycle * Math.PI) * 0.52;
+        const mouthX = actor.x + actor.facing * (24 + cycle * 32);
+        const mouthY = ARENA.FLOOR_Y - 46 - cycle * 14;
+        ctx.save();
+        ctx.globalAlpha = puffAlpha;
+        ctx.fillStyle = '#F8FAFC';
         ctx.beginPath();
-        ctx.ellipse(actor.x, ARENA.FLOOR_Y - 12, 80 + waveT * 520, 26 + waveT * 110, 0, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.ellipse(mouthX, mouthY, 8 + cycle * 16, 4 + cycle * 9, actor.facing * -0.18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = puffAlpha * 0.65;
+        ctx.beginPath();
+        ctx.ellipse(mouthX + actor.facing * 10, mouthY - 5, 6 + cycle * 12, 3.5 + cycle * 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
-      ctx.restore();
+
+      // Act II (2.75s-3.18s): Crisp steel star-glint on the katana hilt right before drawing
+      if (elapsed >= 2.75 && elapsed < 3.22) {
+        const gT = Math.sin(((elapsed - 2.75) / 0.47) * Math.PI);
+        const gx = actor.x + actor.facing * 14;
+        const gy = ARENA.FLOOR_Y - 42;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = Math.min(1, gT * 1.2);
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(gx - 34 * gT, gy);
+        ctx.lineTo(gx + 34 * gT, gy);
+        ctx.moveTo(gx, gy - 34 * gT);
+        ctx.lineTo(gx, gy + 34 * gT);
+        ctx.stroke();
+        ctx.fillStyle = '#FEF08A';
+        ctx.beginPath();
+        ctx.arc(gx, gy, 7 * gT, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Act III (3.20s-3.85s): Explosive razor-sharp "XOẸT!" horizontal unsheathe flash tearing across the war sky!
+      if (stage === 3 && elapsed >= 3.20 && elapsed <= 3.90) {
+        const slashT = (elapsed - 3.20) / 0.70;
+        const alpha = Math.pow(1 - slashT, 1.4);
+        const reach = 120 + Math.min(1, slashT * 4.5) * 680;
+        const sy = ARENA.FLOOR_Y - 62;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        // Outer crimson bloom ribbon
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.strokeStyle = '#FF1F44';
+        ctx.lineWidth = 28 * alpha + 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(actor.x - actor.facing * reach * 0.65, sy + 24);
+        ctx.lineTo(actor.x + actor.facing * reach, sy - 38);
+        ctx.stroke();
+        // Razor-white hot steel core
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 10 * alpha + 1.5;
+        ctx.beginPath();
+        ctx.moveTo(actor.x - actor.facing * reach * 0.6, sy + 22);
+        ctx.lineTo(actor.x + actor.facing * reach * 0.96, sy - 35);
+        ctx.stroke();
+        ctx.restore();
+      }
     } else if (fighterId === 'azure') {
       // Celestial Dragon Overdrive: midnight cobalt + coiling blue dragon aura + Act III Roaring Spectral Blue Dragon
       const darken = Math.min(0.8, 0.44 + elapsed * 0.12);
