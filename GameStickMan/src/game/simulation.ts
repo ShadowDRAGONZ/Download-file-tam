@@ -695,6 +695,7 @@ export class DojoSimulation {
       auraWalkDebuffTimer: 0,
       cancelledZDebuffTimer: 0,
       crowdDogpileTimer: 0,
+      crimsonPinnedTimer: 0,
       realManPhase: 'none',
       realManTimer: 0,
       realManFlurryHits: 0,
@@ -2216,6 +2217,7 @@ export class DojoSimulation {
       f.kamikazeCrashDone = false;
       f.cancelledZDebuffTimer = 0;
       f.crowdDogpileTimer = 0;
+      f.crimsonPinnedTimer = 0;
       f.realManFlurryHits = 0;
       f.scarf = createScarf(targetX, ARENA.FLOOR_Y - 72, facing);
     };
@@ -4274,87 +4276,75 @@ export class DojoSimulation {
           }
         }
       } else if (actor.fighterId === 'crimson') {
-        // ASURA BLOOD-MOON AWAKENING (4.5s)
+        // WARFIELD MEMORY AWAKENING (4.5s): Collapse & Pant -> War Panorama Reveal & Rise/Grip -> Explosive "XOẸT!" Draw
         if (stage === 1) {
-          // 0.0s–1.5s: Tight zoom; drives katana into ground as crimson lightning & blood-moon rise
-          this.cutsceneCamZoom = 1.56;
-          this.cutsceneCamOffsetX = actor.facing * 8;
-          this.cutsceneCamOffsetY = -12;
-          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.84, dt * 5);
+          // 0.0s–1.5s: Sudden drop onto one knee, katana planted into ground, heavy panting as war panorama fades in behind
+          this.cutsceneCamZoom = 1.48;
+          this.cutsceneCamOffsetX = actor.facing * 10;
+          this.cutsceneCamOffsetY = -10;
+          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.86, dt * 5);
 
-          if ((this.cutsceneBeatsTriggered & 1) === 0 && elapsed >= 0.42) {
+          if ((this.cutsceneBeatsTriggered & 1) === 0 && elapsed >= 0.24) {
             this.cutsceneBeatsTriggered |= 1;
             this.soundQueue.push({ type: 'stone_slam' });
-            this.soundQueue.push({ type: 'crimson_lightning' });
-            this.addShake(0.74, 0, 1);
-            this.spawnStoneCrack('floor', actor.x, ARENA.FLOOR_Y, 1.45, true, actor.facing);
-            this.spawnMoltenScar(actor.x - 110, ARENA.FLOOR_Y + 2, actor.x + 110, ARENA.FLOOR_Y + 2, 7, 'ground');
-            this.spawnRockDebris(actor.x, ARENA.FLOOR_Y - 4, 12, actor.facing, 420, true);
-            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 4, 210, '#ff1f44', 6, 0.34, 0.36, true);
-            this.spawnCrackleCluster(actor.x, actor.y - 68, 7, '#ff2a4b');
+            this.addShake(0.48, 0, 1);
+            this.spawnStoneCrack('floor', actor.x + actor.facing * 18, ARENA.FLOOR_Y, 1.05, false, actor.facing);
+            this.spawnRockDebris(actor.x + actor.facing * 18, ARENA.FLOOR_Y - 4, 7, actor.facing, 260, false);
           }
-          if ((this.cutsceneBeatsTriggered & 2) === 0 && elapsed >= 1.05) {
+          if ((this.cutsceneBeatsTriggered & 2) === 0 && elapsed >= 0.85) {
             this.cutsceneBeatsTriggered |= 2;
-            this.soundQueue.push({ type: 'crimson_lightning' });
-            this.addShake(0.45, 0, -1);
-            this.spawnCrackleBolt(actor.x - 160, ARENA.FLOOR_Y - 380, actor.x - 24, ARENA.FLOOR_Y, '#ff2a4b', 0.24);
-            this.spawnCrackleBolt(actor.x + 150, ARENA.FLOOR_Y - 400, actor.x + 30, ARENA.FLOOR_Y, '#fef08a', 0.24);
-            this.spawnShockwave(actor.x, actor.y - 62, 185, '#dc2626', 5, 0.28, 1, true);
+            this.soundQueue.push({ type: 'awaken_cutscene' });
+            this.spawnSparkBurst(actor.x, actor.y - 36, 10, '#fb923c', 220, -Math.PI * 0.5, Math.PI * 1.4);
           }
         } else if (stage === 2) {
-          // 1.5s–3.2s: Blazing flame-ribbon scarf + spectral second demon-arm + black/red impact frames
-          this.cutsceneCamZoom = 1.74;
-          this.cutsceneCamOffsetX = actor.facing * 12;
-          this.cutsceneCamOffsetY = -24;
+          // 1.5s–3.2s: Camera widens to showcase full painterly war battlefield behind Crimson as they rise & grip the hilt
+          const riseT = clamp((elapsed - 1.5) / 1.7, 0, 1);
+          this.cutsceneCamZoom = 1.38 - riseT * 0.24;
+          this.cutsceneCamOffsetX = actor.facing * 8;
+          this.cutsceneCamOffsetY = -22 - riseT * 8;
           this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.9, dt * 4);
 
-          if ((this.cutsceneBeatsTriggered & 4) === 0 && elapsed >= 1.58) {
+          if ((this.cutsceneBeatsTriggered & 4) === 0 && elapsed >= 1.88) {
             this.cutsceneBeatsTriggered |= 4;
-            this.soundQueue.push({ type: 'awaken_cutscene' });
-            this.spawnShockwave(actor.x, actor.y - 64, 230, '#ff1f44', 6.5, 0.3, 1, true);
-            this.spawnSparkBurst(actor.x, actor.y - 68, 16, '#fb923c', 440, -Math.PI * 0.5, Math.PI * 2);
+            this.triggerImpactFlash('crimson_black', 2);
+            this.spawnSparkBurst(actor.x, actor.y - 54, 14, '#ff2a4b', 300, -Math.PI * 0.5, Math.PI * 1.8);
           }
-          if ((this.cutsceneBeatsTriggered & 8) === 0 && elapsed >= 1.88) {
+          if ((this.cutsceneBeatsTriggered & 8) === 0 && elapsed >= 2.32) {
             this.cutsceneBeatsTriggered |= 8;
-            this.triggerImpactFlash('crimson_black', 3);
-            this.soundQueue.push({ type: 'crimson_lightning' });
-            this.addShake(0.68, actor.facing, 0);
-            this.spawnCrackleCluster(actor.x + actor.facing * 24, actor.y - 66, 6, '#fef08a');
+            this.soundQueue.push({ type: 'land' });
+            this.addShake(0.24, 0, 1);
           }
-          if ((this.cutsceneBeatsTriggered & 16) === 0 && elapsed >= 2.38) {
+          if ((this.cutsceneBeatsTriggered & 16) === 0 && elapsed >= 2.78) {
             this.cutsceneBeatsTriggered |= 16;
-            this.triggerImpactFlash('crimson_black', 3);
-            this.soundQueue.push({ type: 'ult_slash' });
-            this.addShake(0.75, -actor.facing, 0);
-            this.spawnShockwave(actor.x, actor.y - 60, 260, '#ff1744', 7, 0.26, 1, true);
-          }
-          if ((this.cutsceneBeatsTriggered & 32) === 0 && elapsed >= 2.88) {
-            this.cutsceneBeatsTriggered |= 32;
-            this.triggerImpactFlash('crimson_black', 3);
-            this.soundQueue.push({ type: 'crimson_lightning' });
-            this.addShake(0.84, actor.facing, -1);
-            this.spawnCrackleBolt(actor.x, ARENA.FLOOR_Y - 420, actor.x, ARENA.FLOOR_Y, '#ff2a4b', 0.24);
+            // Crisp metallic hilt grip glint + dramatic crimson/black anime flash right before the explosive draw!
+            this.triggerImpactFlash('crimson_black', 2);
+            this.soundQueue.push({ type: 'parry_clang' });
+            this.spawnSparkBurst(actor.x + actor.facing * 16, actor.y - 46, 12, '#ffffff', 360, -0.3, Math.PI * 2);
+            this.spawnShockwave(actor.x + actor.facing * 16, actor.y - 46, 120, '#fef08a', 4.5, 0.22, 1, true);
           }
         } else {
-          // 3.2s–4.5s: Wide camera pull-back as colossal pressure wave shatters the arena floor!
-          this.cutsceneCamZoom = 0.94;
+          // 3.2s–4.5s: Explosive "XOẸT!" unsheathe flash tearing across the war battlefield!
+          this.cutsceneCamZoom = 0.98;
           this.cutsceneCamOffsetX = 0;
-          this.cutsceneCamOffsetY = 8;
-          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.74, dt * 4);
+          this.cutsceneCamOffsetY = 4;
+          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.72, dt * 4);
 
-          if ((this.cutsceneBeatsTriggered & 64) === 0 && elapsed >= 3.24) {
+          if ((this.cutsceneBeatsTriggered & 64) === 0 && elapsed >= 3.22) {
             this.cutsceneBeatsTriggered |= 64;
             this.triggerImpactFlash('crimson_black', 4);
+            this.soundQueue.push({ type: 'hit_slash' });
+            this.soundQueue.push({ type: 'ult_slash' });
             this.soundQueue.push({ type: 'eclipse_boom' });
-            this.soundQueue.push({ type: 'stone_slam' });
-            this.addShake(0.98, 0, 1);
-            this.spawnStoneCrack('floor', actor.x, ARENA.FLOOR_Y, 1.9, true, actor.facing);
-            this.spawnStoneCrack('floor', clamp(actor.x - 190, ARENA.LEFT_WALL + 40, ARENA.RIGHT_WALL - 40), ARENA.FLOOR_Y, 1.35, true, -1);
-            this.spawnStoneCrack('floor', clamp(actor.x + 190, ARENA.LEFT_WALL + 40, ARENA.RIGHT_WALL - 40), ARENA.FLOOR_Y, 1.35, true, 1);
-            this.spawnMoltenScar(actor.x - 240, ARENA.FLOOR_Y + 3, actor.x + 240, ARENA.FLOOR_Y + 3, 9, 'ground');
-            this.spawnRockDebris(actor.x, ARENA.FLOOR_Y - 6, 18, actor.facing, 620, true);
-            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 10, 440, '#ff1f44', 9, 0.42, 0.42, true);
-            this.spawnShockwave(actor.x, actor.y - 60, 380, '#fde047', 6, 0.36, 1, true);
+            this.addShake(0.95, actor.facing, 0);
+            const sx = actor.x - actor.facing * 260;
+            const ex = actor.x + actor.facing * 360;
+            this.spawnSlashLine(sx, actor.y - 38, ex, actor.y - 92, 34, '#ff1f44', '#ffffff', 0.28);
+            this.spawnSlashLine(sx + actor.facing * 40, actor.y - 54, ex + actor.facing * 30, actor.y - 76, 16, '#fef08a', '#ffffff', 0.22);
+            this.spawnStoneCrack('floor', actor.x, ARENA.FLOOR_Y, 1.6, true, actor.facing);
+            this.spawnMoltenScar(actor.x - 180, ARENA.FLOOR_Y + 3, actor.x + 180, ARENA.FLOOR_Y + 3, 8, 'ground');
+            this.spawnRockDebris(actor.x, ARENA.FLOOR_Y - 6, 14, actor.facing, 540, true);
+            this.spawnShockwave(actor.x, actor.y - 56, 360, '#ff1f44', 8, 0.36, 1, true);
+            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 8, 390, '#fde047', 6, 0.34, 0.38, true);
           }
         }
       } else if (actor.fighterId === 'azure') {
@@ -6310,6 +6300,7 @@ export class DojoSimulation {
     f.auraWalkDebuffTimer = Math.max(0, f.auraWalkDebuffTimer - simDt);
     f.cancelledZDebuffTimer = Math.max(0, f.cancelledZDebuffTimer - simDt);
     f.crowdDogpileTimer = Math.max(0, f.crowdDogpileTimer - simDt);
+    f.crimsonPinnedTimer = Math.max(0, f.crimsonPinnedTimer - simDt);
     // Fighter #1 Crimson Air Special window & cooldown
     f.crimsonAirComboWindow = Math.max(0, f.crimsonAirComboWindow - simDt);
     f.crimsonSpecialCooldown = Math.max(0, f.crimsonSpecialCooldown - simDt);
@@ -12755,11 +12746,12 @@ export class DojoSimulation {
           hitSound: 'hit_heavy',
           allowParry: false,
         });
-        // Keep opponent pinned cleanly to the ground for the 1.0s pin_hold phase
+        // Keep opponent pinned cleanly face-down to the ground for the 1.0s pin_hold phase
         opp.vx = 0;
         opp.vy = 0;
         opp.grounded = true;
         opp.hitstunTimer = Math.max(opp.hitstunTimer, 1.15);
+        opp.crimsonPinnedTimer = 1.15;
         this.soundQueue.push({ type: 'stone_slam' });
         this.spawnStoneCrack('floor', opp.x, ARENA.FLOOR_Y, 1.35, true, f.facing);
         this.spawnRockDebris(opp.x, ARENA.FLOOR_Y - 4, 10, f.facing, 420, true);
@@ -12782,6 +12774,7 @@ export class DojoSimulation {
       opp.vy = 0;
       opp.action = 'hurt';
       opp.hitstunTimer = Math.max(opp.hitstunTimer, 0.25);
+      opp.crimsonPinnedTimer = Math.max(opp.crimsonPinnedTimer, 0.25);
       if (this.rand() < dt * 7) {
         this.spawnSparkBurst(opp.x, ARENA.FLOOR_Y - 12, 3, '#ff2a4b', 180, -Math.PI * 0.5, 1.1);
       }
@@ -12792,6 +12785,7 @@ export class DojoSimulation {
     const k = clamp((t - 1.52) / 0.38, 0, 1);
     if (f.crimsonSpecialPhase !== 'yank_kick') {
       f.crimsonSpecialPhase = 'yank_kick';
+      opp.crimsonPinnedTimer = 0;
       this.soundQueue.push({ type: 'hit_slash' });
       this.spawnSparkBurst(opp.x, ARENA.FLOOR_Y - 24, 10, '#fef08a', 340, -Math.PI * 0.5, 0.85);
       this.spawnSlashLine(opp.x, ARENA.FLOOR_Y, opp.x + f.facing * 24, ARENA.FLOOR_Y - 125, 18, '#ff2a4b', '#ffffff', 0.16);

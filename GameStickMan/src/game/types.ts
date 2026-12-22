@@ -1605,6 +1605,8 @@ export interface FighterState {
   auraWalkDebuffTimer: number;
   cancelledZDebuffTimer: number;
   crowdDogpileTimer: number;
+  /** Grounded face-down prone pin timer during Crimson Heavenly Impale pin_hold */
+  crimsonPinnedTimer: number;
   realManPhase:
     | 'none'
     | 'comb'

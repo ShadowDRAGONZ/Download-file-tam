@@ -5030,3 +5030,59 @@ test('88. Crimson Rework Package A: Air Special does NOT trigger after 0.5s wind
   sim.step(ARENA.FIXED_DT, s1);
   assert.equal(sim.player.crimsonSpecialPhase, 'none', 'Air Special must NOT trigger after 0.5s window expires');
 });
+
+
+test('89. Crimson Rework Package B Fix: Pinned opponent sets crimsonPinnedTimer face-down during pin_hold and clears on yank_kick', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', false);
+  sim.setGameMode('training');
+  sim.setPhase('playing');
+  sim.player.x = 760;
+  sim.dummy.x = 850;
+  sim.player.facing = 1;
+
+  const s2 = createEmptyInput();
+  s2.skill2JustPressed = true;
+  sim.step(ARENA.FIXED_DT, s2);
+  for (let i = 0; i < 8; i++) sim.step(ARENA.FIXED_DT, createEmptyInput());
+  const s1 = createEmptyInput();
+  s1.skill1JustPressed = true;
+  sim.step(ARENA.FIXED_DT, s1);
+
+  let sawPinnedFaceDown = false;
+  let clearedOnYankKick = false;
+  for (let i = 0; i < 160; i++) {
+    sim.step(ARENA.FIXED_DT, createEmptyInput());
+    if (sim.player.crimsonSpecialPhase === 'pin_hold' && sim.dummy.crimsonPinnedTimer > 0 && sim.dummy.grounded) {
+      sawPinnedFaceDown = true;
+    }
+    if (sim.player.crimsonSpecialPhase === 'yank_kick' && sim.dummy.crimsonPinnedTimer === 0) {
+      clearedOnYankKick = true;
+    }
+  }
+  assert.ok(sawPinnedFaceDown, 'Opponent must enter grounded face-down crimsonPinnedTimer during pin_hold');
+  assert.ok(clearedOnYankKick, 'crimsonPinnedTimer must clear immediately when yank_kick starts');
+});
+
+test('90. Crimson Rework Package B: Warfield Memory Ult Cutscene runs all 3 stages and completes cleanly into Awakening', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', false);
+  sim.setGameMode('training');
+  sim.setPhase('playing');
+  sim.player.energy = 100;
+
+  const ult = createEmptyInput();
+  ult.ultimateJustPressed = true;
+  sim.step(ARENA.FIXED_DT, ult);
+  assert.ok(sim.awakeningCutsceneTimer > 0, 'Crimson Awakening cutscene must start');
+  assert.equal(sim.awakeningCutsceneFighterId, 'crimson');
+
+  const seenStages = new Set<number>([sim.awakeningCutsceneStage]);
+  for (let i = 0; i < 560; i++) {
+    sim.step(ARENA.FIXED_DT, createEmptyInput());
+    if (sim.awakeningCutsceneTimer > 0) seenStages.add(sim.awakeningCutsceneStage);
+  }
+  assert.ok(seenStages.has(1) && seenStages.has(2) && seenStages.has(3), `Must visit all 3 cutscene acts, saw ${[...seenStages]}`);
+  assert.equal(sim.awakeningCutsceneTimer, 0, 'Cutscene must finish cleanly');
+  assert.ok(sim.player.awakeningTimer > 0, 'Crimson must enter Awakened state after cutscene');
+});

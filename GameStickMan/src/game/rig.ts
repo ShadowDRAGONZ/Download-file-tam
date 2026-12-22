@@ -3577,40 +3577,50 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
         offhandAngle = swordAngle + Math.PI;
       }
     } else {
-      // ASURA BLOOD-MOON AWAKENING (4.5s)
+      // WARFIELD MEMORY AWAKENING (4.5s): Collapse & Pant -> Rise & Grip Katana -> Explosive "XOẸT!" Draw
       if (elapsed < 1.5) {
-        // Act I (0.0s-1.5s): Drives katana vertically downward into the dojo stone floor
-        const plunge = easeOutExpo(Math.min(1, elapsed / 0.42));
-        hipHeight = lerp(40, 27, plunge);
-        torsoLean = lerp(0.18, 0.42, plunge) * f;
-        footL = { x: -28 * f, y: 0 };
-        footR = { x: 30 * f, y: 0 };
-        handRTarget = { x: 18 * f, y: lerp(-6, 22, plunge) };
-        handLTarget = { x: -20 * f, y: 12 };
-        swordAngle = Math.PI * 0.5; // Katana driven straight into ground
-        headWhip = 0.24 * f;
+        // Act I (0.0s-1.5s): Suddenly drops onto one knee, plants katana vertically into ground, heavy panting
+        const dropT = easeOutExpo(Math.min(1, elapsed / 0.32));
+        const pant = elapsed > 0.32 ? Math.sin((elapsed - 0.32) * 8.8) : 0;
+        hipHeight = lerp(40, 19, dropT) + pant * 2.1;
+        hipOffsetX = lerp(0, 4, dropT) * f;
+        torsoLean = (lerp(0.14, 0.56, dropT) + pant * 0.08) * f;
+        footL = { x: lerp(-22, -29, dropT) * f, y: -2 };
+        footR = { x: lerp(22, 19, dropT) * f, y: 0 };
+        handRTarget = { x: 18 * f, y: lerp(-4, 14, dropT) + pant * 1.1 };
+        handLTarget = { x: 14 * f, y: lerp(8, 17, dropT) + pant * 1.1 };
+        swordAngle = Math.PI * 0.5; // Katana driven straight into ground supporting weight
+        headWhip = (lerp(0.08, 0.48, dropT) + pant * 0.12) * f;
       } else if (elapsed < 3.2) {
-        // Act II (1.5s-3.2s): Demon surge — head thrown back as flame-ribbons & spectral demon-arm erupt
-        const surge = easeOutExpo(Math.min(1, (elapsed - 1.5) / 0.55));
-        hipHeight = lerp(27, 36, surge) + pulse * 0.4;
-        torsoLean = lerp(0.42, -0.34, surge) * f;
-        footL = { x: -34 * f, y: 0 };
-        footR = { x: 34 * f, y: 0 };
-        handRTarget = { x: lerp(18, 30, surge) * f, y: lerp(22, -30, surge) + pulse * 0.5 };
-        handLTarget = { x: -28 * f, y: -10 - pulse * 0.5 };
-        swordAngle = f === 1 ? lerp(Math.PI * 0.5, -1.18, surge) : Math.PI - lerp(Math.PI * 0.5, -1.18, surge);
-        headWhip = -0.34 * f;
+        // Act II (1.5s-3.2s): War battlefield unfolds behind; slowly rises (2.05s-2.85s) & places hand firmly on katana hilt
+        const riseT = easeOutCubic(Math.min(1, Math.max(0, (elapsed - 1.95) / 0.82)));
+        const gripT = easeOutCubic(Math.min(1, Math.max(0, (elapsed - 2.55) / 0.55)));
+        const pantFade = Math.max(0, 1 - (elapsed - 1.5) / 0.55);
+        const pant = Math.sin(elapsed * 8.8) * pantFade;
+        hipHeight = lerp(19, 38, riseT) + pant * 1.8;
+        hipOffsetX = lerp(4, 0, riseT) * f;
+        torsoLean = (lerp(0.56, 0.16, riseT) + pant * 0.06) * f;
+        footL = { x: lerp(-29, -26, riseT) * f, y: lerp(-2, 0, riseT) };
+        footR = { x: lerp(19, 26, riseT) * f, y: 0 };
+        // Right hand grips hilt cleanly, pulling sword slightly back into iaido draw readiness
+        handRTarget = { x: lerp(18, 10, gripT) * f, y: lerp(14, 6, riseT) + gripT * 2 };
+        handLTarget = { x: lerp(14, -14, riseT) * f, y: lerp(17, 10, riseT) };
+        const drawTilt = lerp(Math.PI * 0.5, 0.92, gripT);
+        swordAngle = f === 1 ? drawTilt : Math.PI - drawTilt;
+        headWhip = lerp(0.48, -0.05, riseT) * f;
       } else {
-        // Act III (3.2s-4.5s): Wide pull-back explosive Asura dual-blade pressure wave stance!
-        const burst = easeOutExpo(Math.min(1, (elapsed - 3.2) / 0.35));
-        hipHeight = lerp(36, 30, burst);
-        torsoLean = lerp(-0.34, 0.28, burst) * f;
-        footL = { x: -38 * f, y: 0 };
-        footR = { x: 38 * f, y: 0 };
-        handRTarget = { x: 38 * f, y: -6 };
-        handLTarget = { x: -34 * f, y: 4 };
-        swordAngle = f === 1 ? -0.35 : Math.PI + 0.35;
-        headWhip = -0.1 * f;
+        // Act III (3.2s-4.5s): Explosive "XOẸT!" rapid horizontal unsheathe draw -> blazing combat stance!
+        const drawT = easeOutExpo(Math.min(1, (elapsed - 3.2) / 0.26));
+        const settleT = easeOutCubic(Math.min(1, Math.max(0, (elapsed - 3.65) / 0.65)));
+        hipHeight = lerp(38, 29, drawT) + settleT * 3;
+        torsoLean = lerp(0.16, 0.34, drawT) * f;
+        footL = { x: lerp(-26, -38, drawT) * f, y: 0 };
+        footR = { x: lerp(26, 38, drawT) * f, y: 0 };
+        handRTarget = { x: lerp(10, 44, drawT) * f, y: lerp(8, -14, drawT) + settleT * 6 };
+        handLTarget = { x: lerp(-14, -34, drawT) * f, y: lerp(10, 4, drawT) };
+        const swingAngle = lerp(0.92, -0.24, drawT);
+        swordAngle = f === 1 ? swingAngle : Math.PI - swingAngle;
+        headWhip = lerp(-0.05, -0.14, drawT) * f;
       }
     }
     if (isAmerican) {
@@ -3976,6 +3986,19 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
       handLTarget = { x: -16 * f, y: 22 };
       swordAngle = f === 1 ? 1.25 : Math.PI - 1.25;
       offhandAngle = f === 1 ? 1.55 : Math.PI - 1.55;
+    } else if (fighter.crimsonPinnedTimer > 0 && fighter.grounded) {
+      // True flat FACE-DOWN (nằm sấp) prone pose pinned into the arena floor by Crimson's katana!
+      const struggle = Math.sin(worldTime * 26) * 2.8;
+      hipHeight = 10;
+      hipOffsetX = -6 * f;
+      torsoLean = 1.48 * f;
+      headWhip = 0.28 * f;
+      footL = { x: -34 * f, y: 0 };
+      footR = { x: -22 * f, y: -2 };
+      handRTarget = { x: (22 + struggle) * f, y: 8 };
+      handLTarget = { x: (14 - struggle) * f, y: 11 };
+      swordAngle = f === 1 ? 0.15 : Math.PI - 0.15;
+      offhandAngle = f === 1 ? 0.25 : Math.PI - 0.25;
     } else if (fighter.crowdDogpileTimer > 0 && fighter.grounded) {
       // Flattened face-down on the arena floor while frantic fans dogpile!
       const jitter = Math.sin(worldTime * 28) * 3.5;
