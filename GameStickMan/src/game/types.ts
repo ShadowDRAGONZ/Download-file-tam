@@ -1613,6 +1613,10 @@ export interface FighterState {
   crimsonUltS1Hidden: boolean;
   crimsonUltS1TargetX: number;
   crimsonUltS1TargetY: number;
+  crimsonDomainPhase: 'none' | 'charge' | 'plunge';
+  crimsonDomainTimer: number;
+  crimsonDomainBareHand: boolean;
+  crimsonDomainDisarmed: boolean;
   realManPhase:
     | 'none'
     | 'comb'
@@ -3435,3 +3439,15 @@ export const COMBAT_TUNING = {
   KO_SLOWMO_DURATION: 1.1,
   IMPACT_FLASH_FRAMES: 2,
 } as const;
+
+export interface CrimsonDomainState {
+  active: boolean;
+  ownerSlot: 'player' | 'opponent';
+  centerX: number;
+  radius: number;
+  timer: number;
+  maxDuration: number;
+  trappedOpponent: boolean;
+  barrierHitFlash: number;
+  barrierHitSide: -1 | 0 | 1;
+}
