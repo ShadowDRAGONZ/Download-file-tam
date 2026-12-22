@@ -3233,6 +3233,70 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
       swordAngle = f === 1 ? lerp(-3.05, 0.12, swing) : Math.PI - lerp(-3.05, 0.12, swing);
     }
   } else if (fighter.action === 'skill1') {
+    if (fighter.crimsonUltS1Phase !== 'none') {
+      const p = fighter.crimsonUltS1Timer;
+      if (fighter.crimsonUltS1Phase === 'windup') {
+        const c = easeOutCubic(p);
+        hipHeight = lerp(38, 22, c);
+        hipOffsetX = lerp(0, -14, c) * f;
+        torsoLean = lerp(0.2, 0.72, c) * f;
+        footL = { x: -32 * f, y: 0 };
+        footR = { x: 26 * f, y: 0 };
+        handRTarget = { x: lerp(-8, -34, c) * f, y: lerp(6, -12, c) };
+        handLTarget = { x: 24 * f, y: 6 };
+        swordAngle = f === 1 ? Math.PI - 0.18 : 0.18;
+        headWhip = -0.18 * f;
+      } else if (fighter.crimsonUltS1Phase === 'lunge') {
+        hipHeight = 26;
+        hipOffsetX = 18 * f;
+        torsoLean = 0.88 * f;
+        footL = { x: -38 * f, y: -4 };
+        footR = { x: 32 * f, y: 0 };
+        handRTarget = { x: -36 * f, y: -6 };
+        handLTarget = { x: 30 * f, y: 4 };
+        swordAngle = f === 1 ? Math.PI - 0.08 : 0.08;
+        headWhip = -0.22 * f;
+      } else if (fighter.crimsonUltS1Phase === 'kick_launch') {
+        const k = easeOutExpo(Math.min(1, p * 1.8));
+        hipHeight = lerp(28, 38, k);
+        torsoLean = lerp(0.5, -0.42, k) * f;
+        footL = { x: -16 * f, y: 0 };
+        footR = { x: lerp(24, 34, k) * f, y: lerp(-6, -64, k) };
+        handRTarget = { x: -26 * f, y: 8 };
+        handLTarget = { x: 18 * f, y: -14 };
+        swordAngle = f === 1 ? Math.PI - 0.4 : 0.4;
+        headWhip = -0.28 * f;
+      } else if (fighter.crimsonUltS1Phase === 'leap_slash') {
+        const s = easeOutExpo(Math.min(1, p * 1.9));
+        hipHeight = 42;
+        torsoLean = lerp(-0.35, 0.58, s) * f;
+        footL = { x: -20 * f, y: -18 };
+        footR = { x: 22 * f, y: -10 };
+        handRTarget = { x: lerp(-28, 42, s) * f, y: lerp(-18, 6, s) };
+        handLTarget = { x: -24 * f, y: 10 };
+        const ang = lerp(-2.3, 0.25, s);
+        swordAngle = f === 1 ? ang : Math.PI - ang;
+      } else if (fighter.crimsonUltS1Phase === 'clones_rush') {
+        // Hovering directly OVERHEAD above opponent pointing katana straight DOWNWARD!
+        hipHeight = 44;
+        torsoLean = 0.22 * f;
+        footL = { x: -18 * f, y: -18 };
+        footR = { x: 18 * f, y: -14 };
+        handRTarget = { x: 10 * f, y: -2 };
+        handLTarget = { x: 6 * f, y: 2 };
+        swordAngle = Math.PI * 0.5;
+        headWhip = 0.42 * f;
+      } else {
+        const d = easeOutExpo(p);
+        hipHeight = lerp(42, 24, d);
+        torsoLean = lerp(0.22, 0.62, d) * f;
+        footL = { x: -34 * f, y: 0 };
+        footR = { x: 34 * f, y: 0 };
+        handRTarget = { x: 38 * f, y: lerp(-4, 16, d) };
+        handLTarget = { x: -28 * f, y: 8 };
+        swordAngle = f === 1 ? lerp(Math.PI * 0.5, 0.25, d) : Math.PI - lerp(Math.PI * 0.5, 0.25, d);
+      }
+    } else {
     // Crimson Iaido Blink Slash
     const drew = progress >= 0.26;
     if (!drew) {
@@ -3255,6 +3319,7 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
       handRTarget = { x: 36 * f, y: -4 };
       handLTarget = { x: -24 * f, y: 12 };
       swordAngle = f === 1 ? -0.04 : Math.PI + 0.04;
+    }
     }
   } else if (fighter.action === 'skill2') {
     if (fighter.crimsonSpecialPhase !== 'none') {
@@ -3987,18 +4052,20 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
       swordAngle = f === 1 ? 1.25 : Math.PI - 1.25;
       offhandAngle = f === 1 ? 1.55 : Math.PI - 1.55;
     } else if (fighter.crimsonPinnedTimer > 0 && fighter.grounded) {
-      // True flat FACE-DOWN (nằm sấp) prone pose pinned into the arena floor by Crimson's katana!
-      const struggle = Math.sin(worldTime * 26) * 2.8;
-      hipHeight = 10;
-      hipOffsetX = -6 * f;
-      torsoLean = 1.48 * f;
-      headWhip = 0.28 * f;
-      footL = { x: -34 * f, y: 0 };
-      footR = { x: -22 * f, y: -2 };
-      handRTarget = { x: (22 + struggle) * f, y: 8 };
-      handLTarget = { x: (14 - struggle) * f, y: 11 };
-      swordAngle = f === 1 ? 0.15 : Math.PI - 0.15;
-      offhandAngle = f === 1 ? 0.25 : Math.PI - 0.25;
+      // Bespoke IMPALED-THROUGH-THE-BACK Pin Pose (100% distinct from Real Man dogpile):
+      // Chest slammed flat onto stone floor, pelvis arched slightly from katana pierce,
+      // front knee bent sharply upward in pain spasm, back leg stretched, one hand clutching dirt & other reaching back toward blade!
+      const spasm = Math.sin(worldTime * 19) * 0.5 + 0.5;
+      hipHeight = 14 + spasm * 2.4;
+      hipOffsetX = -4 * f;
+      torsoLean = 1.62 * f;
+      headWhip = (-0.34 - spasm * 0.14) * f;
+      footL = { x: -38 * f, y: 0 };
+      footR = { x: -9 * f, y: -17 - spasm * 4.5 };
+      handLTarget = { x: (28 + spasm * 3) * f, y: 12 };
+      handRTarget = { x: (-10 - spasm * 2) * f, y: -11 + spasm * 3 };
+      swordAngle = f === 1 ? 0.12 : Math.PI - 0.12;
+      offhandAngle = f === 1 ? 0.22 : Math.PI - 0.22;
     } else if (fighter.crowdDogpileTimer > 0 && fighter.grounded) {
       // Flattened face-down on the arena floor while frantic fans dogpile!
       const jitter = Math.sin(worldTime * 28) * 3.5;

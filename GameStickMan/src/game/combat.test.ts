@@ -542,7 +542,7 @@ test('Phase 6A: Crimson 4.5s Unskippable 3-Act Awakening Cutscene -> 10s Mode (X
   stepFrames(sim, 16);
   assert.ok(sim.dummy.hp < hpBeforeM1, 'Flying crimson crescent must travel and damage target');
 
-  // Awakened Skill 1: Dimensional Sever (freezes wide rectangle + 12 slash lines + delayed glass shatter)
+  // Awakened Skill 1 (Rework Package C): Phantom Quartet Ambush (12s CD, unblockable lunge -> 4-clone aerial cutscene)
   sim.hitstopTimer = 0;
   sim.slowMoTimer = 0;
   sim.player.action = 'idle';
@@ -553,26 +553,16 @@ test('Phase 6A: Crimson 4.5s Unskippable 3-Act Awakening Cutscene -> 10s Mode (X
   sim.dummy.y = ARENA.FLOOR_Y;
   sim.dummy.grounded = true;
   sim.player.facing = 1;
-  const hpBeforeSever = sim.dummy.hp;
+  const hpBeforeAmbush = sim.dummy.hp;
   stepFrames(sim, 1, { skill1JustPressed: true });
   assert.ok(
-    sim.player.skill1Cooldown >= COMBAT_TUNING.AWAKENED_SKILL1_COOLDOWN - 0.1,
-    'Dimensional Sever must use standard 4.4s cooldown'
+    sim.player.skill1Cooldown >= 11.8,
+    'Reworked Awakened S1 must use 12.0s cooldown'
   );
-  stepFrames(sim, 10);
-  const severZone = sim.severZones.find((sz) => sz.active);
-  assert.ok(severZone, 'Dimensional Sever must spawn a SeverZoneVfx rectangle');
-  assert.equal(
-    severZone.lines.length,
-    COMBAT_TUNING.AWAKENED_CRIMSON_SEVER_SLASHES,
-    'Dimensional Sever must slice the frozen rectangle exactly 12 times'
-  );
-  assert.ok(sim.dummy.suspendedTimer > 0, 'Dimensional Sever must freeze the target inside the rectangle');
-  stepFrames(sim, 48);
-  assert.equal(severZone.shattered, true, 'Dimensional Sever must detonate with delayed glass shatter');
+  stepFrames(sim, 210);
   assert.ok(
-    hpBeforeSever - sim.dummy.hp >= COMBAT_TUNING.AWAKENED_CRIMSON_SEVER_DAMAGE - 2,
-    'Dimensional Sever shatter must deal full burst damage'
+    hpBeforeAmbush - sim.dummy.hp >= 75,
+    'Reworked Awakened S1 aerial ambush must deal full burst damage'
   );
 
   // Awakened Skill 2: Crimson Meteor Descent (high air launch -> fiery slam -> 5 erupting Magma Pillars)
@@ -5085,4 +5075,77 @@ test('90. Crimson Rework Package B: Warfield Memory Ult Cutscene runs all 3 stag
   assert.ok(seenStages.has(1) && seenStages.has(2) && seenStages.has(3), `Must visit all 3 cutscene acts, saw ${[...seenStages]}`);
   assert.equal(sim.awakeningCutsceneTimer, 0, 'Cutscene must finish cleanly');
   assert.ok(sim.player.awakeningTimer > 0, 'Crimson must enter Awakened state after cutscene');
+});
+
+
+test('91. Crimson Rework Package C: Awakened S1 is unblockable, 12s CD, and runs full 5-beat 4-clone aerial cutscene', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', false);
+  sim.setGameMode('training');
+  sim.setPhase('playing');
+  sim.player.awakeningTimer = 10.0;
+  sim.player.energy = 100;
+  sim.player.x = 760;
+  sim.dummy.x = 920;
+  sim.dummy.y = ARENA.FLOOR_Y;
+  sim.dummy.grounded = true;
+  sim.dummy.action = 'block';
+  sim.player.facing = 1;
+
+  const s1 = createEmptyInput();
+  s1.skill1JustPressed = true;
+  sim.step(ARENA.FIXED_DT, s1);
+  assert.equal(sim.player.crimsonUltS1Phase, 'windup', 'Must start in windup phase holding katana back');
+  assert.ok(sim.player.skill1Cooldown >= 11.9, 'Awakened S1 cooldown must be 12.0s');
+
+  const seenPhases = new Set<string>([sim.player.crimsonUltS1Phase]);
+  let sawVanished = false;
+  let sawSuspendedAir = false;
+  const startHp = sim.dummy.hp;
+  for (let i = 0; i < 240; i++) {
+    sim.step(ARENA.FIXED_DT, createEmptyInput());
+    const curPh: string = sim.player.crimsonUltS1Phase;
+    if (curPh !== 'none') seenPhases.add(curPh);
+    if (sim.player.crimsonUltS1Hidden) sawVanished = true;
+    if (sim.dummy.suspendedTimer > 0 && sim.dummy.y < ARENA.FLOOR_Y - 120) sawSuspendedAir = true;
+  }
+
+  for (const ph of ['lunge', 'kick_launch', 'leap_slash', 'vanish_pan', 'clones_rush', 'final_xoet']) {
+    assert.ok(seenPhases.has(ph), `Must execute ${ph} phase, saw ${[...seenPhases]}`);
+  }
+  assert.ok(sawVanished, 'Crimson must vanish during vanish_pan camera suspense');
+  assert.ok(sawSuspendedAir, 'Opponent must remain suspended high mid-air');
+  assert.ok(startHp - sim.dummy.hp >= 80, `Must pierce block and deal full combo damage, dealt ${startHp - sim.dummy.hp}`);
+  assert.equal(sim.player.crimsonUltS1Phase, 'none', 'Must reset cleanly to none after completion');
+});
+
+test('92. Crimson Rework Package C: Awakened S1 lunge can be cleanly dodged by Double-Jumping high overhead', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', false);
+  sim.setGameMode('training');
+  sim.setPhase('playing');
+  sim.player.awakeningTimer = 10.0;
+  sim.player.x = 760;
+  sim.dummy.x = 920;
+  sim.dummy.y = ARENA.FLOOR_Y - 210;
+  sim.dummy.vy = -120;
+  sim.dummy.grounded = false;
+  sim.player.facing = 1;
+
+  const startHp = sim.dummy.hp;
+  const s1 = createEmptyInput();
+  s1.skill1JustPressed = true;
+  sim.step(ARENA.FIXED_DT, s1);
+
+  let enteredCutscene = false;
+  for (let i = 0; i < 60; i++) {
+    if (i < 38) {
+      sim.dummy.y = Math.min(sim.dummy.y, ARENA.FLOOR_Y - 185);
+      sim.dummy.vy = 0;
+    }
+    sim.step(ARENA.FIXED_DT, createEmptyInput());
+    if (sim.player.crimsonUltS1Phase === 'kick_launch') enteredCutscene = true;
+  }
+  assert.equal(enteredCutscene, false, 'Double-jumping overhead must cleanly dodge the Awakened S1 lunge');
+  assert.equal(sim.dummy.hp, startHp, 'Dodged opponent must take zero damage');
 });

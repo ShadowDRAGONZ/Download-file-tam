@@ -1312,7 +1312,7 @@ export class DojoRenderer {
               ? '#050507'
               : '#FFFFFF';
 
-      const botRealManHidden = sim.dummy.fighterId === 'realman' && sim.dummy.realManSmokeVanished;
+      const botRealManHidden = (sim.dummy.fighterId === 'realman' && sim.dummy.realManSmokeVanished) || sim.dummy.crimsonUltS1Hidden;
       const botAsQuadruped = this.shouldRenderAsQuadruped(sim.dummy, sim);
       if (
         !isImpactFrame &&
@@ -1321,7 +1321,8 @@ export class DojoRenderer {
         sim.dummy.fighterId !== 'realman' &&
         sim.dummy.fighterId !== 'horse' &&
         sim.dummy.fighterId !== 'physicist' &&
-        (sim.dummy.awakeningTimer > 0 || sim.dummy.action === 'awaken')
+        (sim.dummy.awakeningTimer > 0 || sim.dummy.action === 'awaken') &&
+        !botRealManHidden
       ) {
         this.drawAwakeningAura(ctx, sim.dummy.x, sim.dummy.y, botProfile.awakening.auraColor, sim.worldTime);
       } else if (!isImpactFrame && !botAsQuadruped && sim.dummy.fighterId === 'strength' && botVisualAwakened) {
@@ -1583,7 +1584,7 @@ export class DojoRenderer {
             ? '#050507'
             : '#FFFFFF';
 
-    const playerRealManHidden = sim.fighterId === 'realman' && sim.player.realManSmokeVanished;
+    const playerRealManHidden = (sim.fighterId === 'realman' && sim.player.realManSmokeVanished) || sim.player.crimsonUltS1Hidden;
     const playerAsQuadruped = this.shouldRenderAsQuadruped(sim.player, sim);
     if (
       !isImpactFrame &&
@@ -1592,7 +1593,8 @@ export class DojoRenderer {
       sim.fighterId !== 'realman' &&
       sim.fighterId !== 'horse' &&
       sim.fighterId !== 'physicist' &&
-      (sim.player.awakeningTimer > 0 || sim.player.action === 'awaken')
+      (sim.player.awakeningTimer > 0 || sim.player.action === 'awaken') &&
+      !playerRealManHidden
     ) {
       this.drawAwakeningAura(ctx, sim.player.x, sim.player.y, fighterProfile.awakening.auraColor, sim.worldTime);
     } else if (!isImpactFrame && !playerAsQuadruped && sim.fighterId === 'strength' && playerVisualAwakened) {
@@ -1812,6 +1814,10 @@ export class DojoRenderer {
     if (!isImpactFrame && sim.player.skillLockoutTimer > 0) {
       this.drawSkillLockoutChains(ctx, sim.player, sim.playerPose, sim.worldTime);
     }
+
+    // Crimson Rework Package C: 4 Rushing Shadow-Crimson Clones converging from 4 directions!
+    this.drawCrimsonUltS1Clones(ctx, sim.player, sim.worldTime);
+    this.drawCrimsonUltS1Clones(ctx, sim.dummy, sim.worldTime);
 
     if (!isImpactFrame && sim.player.gaggingStunTimer > 0) {
       this.drawGaggingStatusIcon(
@@ -2162,6 +2168,89 @@ export class DojoRenderer {
       return Math.min(1, Math.max(0, (sim.awakeningCutsceneElapsed - 0.25) / 1.15));
     }
     return fighter.awakeningTimer > 0 ? 1 : 0;
+  }
+
+  private drawCrimsonUltS1Clones(ctx: CanvasRenderingContext2D, fighter: FighterState, worldTime: number): void {
+    if (fighter.crimsonUltS1Phase !== 'clones_rush' && fighter.crimsonUltS1Phase !== 'final_xoet') return;
+    const tx = fighter.crimsonUltS1TargetX;
+    const ty = fighter.crimsonUltS1TargetY - 46;
+    const isFinal = fighter.crimsonUltS1Phase === 'final_xoet';
+    const p = fighter.crimsonUltS1Timer;
+    const origins = [
+      { ox: -290, oy: -155 },
+      { ox: 290, oy: -155 },
+      { ox: -275, oy: 120 },
+      { ox: 275, oy: 120 },
+    ];
+    ctx.save();
+    for (let i = 0; i < origins.length; i++) {
+      const { ox, oy } = origins[i];
+      const travel = isFinal ? 1.0 + p * 0.72 : Math.pow(p, 1.55) * 0.94;
+      const cx = tx + ox * (1 - travel);
+      const cy = ty + oy * (1 - travel);
+      const angle = Math.atan2(ty - cy, tx - cx);
+      const alpha = isFinal ? Math.max(0, 1 - p * 1.65) : Math.min(0.95, 0.25 + p * 0.95);
+      if (alpha <= 0.02) continue;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = alpha * 0.68;
+      ctx.strokeStyle = i % 2 === 0 ? '#FF1F44' : '#FB923C';
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - Math.cos(angle) * 88, cy - Math.sin(angle) * 88);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = '#14060A';
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-24, 2);
+      ctx.lineTo(12, 0);
+      ctx.moveTo(-24, 2);
+      ctx.lineTo(-42, -10);
+      ctx.moveTo(-24, 2);
+      ctx.lineTo(-40, 14);
+      ctx.stroke();
+      ctx.strokeStyle = '#FF2A4B';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.fillStyle = '#14060A';
+      ctx.beginPath();
+      ctx.arc(16, -2, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FF2A4B';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(20, -3, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FF1F44';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(10, -6);
+      ctx.quadraticCurveTo(-8, -14 + Math.sin(worldTime * 28 + i) * 5, -34, -12);
+      ctx.stroke();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(8, 2);
+      ctx.lineTo(54, 0);
+      ctx.stroke();
+      ctx.strokeStyle = '#FF1F44';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   private drawCutsceneWorldBackdrop(ctx: CanvasRenderingContext2D, sim: DojoSimulation): void {

@@ -1607,6 +1607,12 @@ export interface FighterState {
   crowdDogpileTimer: number;
   /** Grounded face-down prone pin timer during Crimson Heavenly Impale pin_hold */
   crimsonPinnedTimer: number;
+  /** Crimson Rework Package C: Awakened S1 4-Clone Aerial Ambush state machine */
+  crimsonUltS1Phase: 'none' | 'windup' | 'lunge' | 'kick_launch' | 'leap_slash' | 'vanish_pan' | 'clones_rush' | 'final_xoet';
+  crimsonUltS1Timer: number;
+  crimsonUltS1Hidden: boolean;
+  crimsonUltS1TargetX: number;
+  crimsonUltS1TargetY: number;
   realManPhase:
     | 'none'
     | 'comb'
