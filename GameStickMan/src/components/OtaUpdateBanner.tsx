@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   applyOtaUpdate,
   type OtaManifest,
@@ -9,6 +9,7 @@ interface OtaUpdateBannerProps {
   currentVersion: string;
   manifest: OtaManifest;
   isNativeAndroid: boolean;
+  mandatory: boolean;
   onDismiss: () => void;
 }
 
@@ -16,16 +17,17 @@ export const OtaUpdateBanner: React.FC<OtaUpdateBannerProps> = ({
   currentVersion,
   manifest,
   isNativeAndroid,
+  mandatory,
   onDismiss,
 }) => {
   const [updating, setUpdating] = useState(false);
   const [progress, setProgress] = useState<OtaProgressEvent | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const autoTriggeredRef = useRef(false);
 
   const sizeMb = (manifest.sizeBytes / (1024 * 1024)).toFixed(2);
 
-  const handleUpdate = async () => {
-    if (updating) return;
+  const handleUpdate = useCallback(async () => {
     setUpdating(true);
     setErrorMsg(null);
     try {
@@ -34,24 +36,40 @@ export const OtaUpdateBanner: React.FC<OtaUpdateBannerProps> = ({
       });
     } catch (err) {
       setUpdating(false);
-      setErrorMsg(err instanceof Error ? err.message : 'Tải gói cập nhật thất bại, thử lại sau nhé.');
+      setErrorMsg(err instanceof Error ? err.message : 'Tải gói cập nhật thất bại, bấm thử lại nhé.');
     }
-  };
+  }, [manifest]);
+
+  // Mandatory auto-update when app is < 0.5 version or lags >= 0.5 behind latest
+  useEffect(() => {
+    if (!mandatory || autoTriggeredRef.current) return;
+    autoTriggeredRef.current = true;
+    const timer = window.setTimeout(() => {
+      void handleUpdate();
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [mandatory, handleUpdate]);
 
   return (
-    <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      <div className="w-full max-w-md rounded-2xl border border-[#ff2a4b]/50 bg-[#12131a] p-5 shadow-[0_0_40px_rgba(255,42,75,0.3)] text-zinc-100">
+    <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+      <div className="w-full max-w-md rounded-2xl border border-[#ff2a4b]/60 bg-[#12131a] p-5 shadow-[0_0_40px_rgba(255,42,75,0.35)] text-zinc-100">
         <div className="flex items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#ff2a4b] animate-pulse" />
             <h2 className="text-base font-extrabold tracking-wide uppercase text-white">
-              Có bản cập nhật mới!
+              {mandatory ? 'Bắt buộc cập nhật!' : 'Có bản cập nhật mới!'}
             </h2>
           </div>
           <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#ff2a4b]/20 text-[#ff6b81] border border-[#ff2a4b]/40">
             v{currentVersion} → v{manifest.version}
           </span>
         </div>
+
+        {mandatory && (
+          <div className="mb-3 rounded-lg bg-amber-500/15 border border-amber-400/40 px-3 py-2 text-xs text-amber-200 leading-relaxed">
+            Phiên bản app hiện tại đã quá cũ (chênh lệch ≥ 0.5 version). Không thể bỏ qua — hệ thống đang tự động cập nhật ngay.
+          </div>
+        )}
 
         <p className="text-xs text-zinc-300 leading-relaxed mb-3">{manifest.notes}</p>
 
@@ -82,7 +100,7 @@ export const OtaUpdateBanner: React.FC<OtaUpdateBannerProps> = ({
         )}
 
         <div className="flex items-center justify-end gap-2.5">
-          {!updating && (
+          {!mandatory && !updating && (
             <button
               type="button"
               onClick={onDismiss}
@@ -98,7 +116,9 @@ export const OtaUpdateBanner: React.FC<OtaUpdateBannerProps> = ({
             className="px-5 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider text-white bg-gradient-to-r from-[#dc2626] to-[#ff2a4b] hover:brightness-110 disabled:opacity-60 shadow-[0_0_20px_rgba(255,42,75,0.4)] transition-all cursor-pointer"
           >
             {updating
-              ? 'Đang cập nhật...'
+              ? 'Đang tự động cập nhật...'
+              : errorMsg
+              ? 'Thử cập nhật lại'
               : isNativeAndroid
               ? 'Tải & Tự cập nhật ngay'
               : 'Cập nhật ngay'}

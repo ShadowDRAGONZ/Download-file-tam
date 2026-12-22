@@ -1296,12 +1296,15 @@ export default function App() {
       )}
 
       {/* Secure Self-Extracting OTA Update Notification */}
-      {introDone && otaUpdate?.available && otaUpdate.manifest && !otaDismissed && (
+      {introDone && otaUpdate?.available && otaUpdate.manifest && (otaUpdate.mandatory || !otaDismissed) && (
         <OtaUpdateBanner
           currentVersion={otaUpdate.currentVersion}
           manifest={otaUpdate.manifest}
           isNativeAndroid={otaUpdate.isNativeAndroid}
-          onDismiss={() => setOtaDismissed(true)}
+          mandatory={otaUpdate.mandatory}
+          onDismiss={() => {
+            if (!otaUpdate.mandatory) setOtaDismissed(true);
+          }}
         />
       )}
     </main>

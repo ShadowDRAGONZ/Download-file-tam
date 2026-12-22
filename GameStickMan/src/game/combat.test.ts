@@ -1,3 +1,4 @@
+import { isMandatoryOtaUpdate } from './otaUpdater';
 import { ProceduralAudio } from './audio';
 import { encodeInputBits, decodeInputBits, sanitizeRoomCode } from './netPvp';
 import test from 'node:test';
@@ -4781,4 +4782,43 @@ test('79. Package 5 Endless Survival: KOing opponent auto-advances to next wave 
   assert.equal(sim.survivalWave, 2, 'Survival auto-advances to Wave 2 after opponent KO');
   assert.equal(sim.phase, 'playing', 'Survival stays in playing phase on wave clear');
   assert.ok(sim.player.hp > Math.round(baseMaxHp * 0.5), 'Survival heals player +32% HP on wave clear');
+});
+
+
+test('80. OTA Mandatory Update Rule: enforces auto-update when app < 0.5.0 or lags >= 0.5 version behind latest', () => {
+  assert.equal(isMandatoryOtaUpdate('0.4.0', '1.7.0'), true, 'App < 0.5.0 must force auto-update');
+  assert.equal(isMandatoryOtaUpdate('1.1.0', '1.7.0'), true, 'App lagging 0.6 behind latest must force auto-update');
+  assert.equal(isMandatoryOtaUpdate('1.2.0', '1.7.0'), true, 'App lagging exactly 0.5 behind latest must force auto-update');
+  assert.equal(isMandatoryOtaUpdate('1.3.0', '1.7.0'), false, 'App lagging 0.4 behind latest stays optional');
+  assert.equal(isMandatoryOtaUpdate('1.6.0', '1.7.0'), false, 'App lagging 0.1 behind latest stays optional');
+  assert.equal(isMandatoryOtaUpdate('1.7.0', '1.7.0'), false, 'Up-to-date app is not mandatory');
+});
+
+test('81. Goi 1 VFX Overhaul: melee hit spawns pooled 5-layer impact VFX (impactCores, inkSmokeWisps, floorDustPuffs) within hard caps', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', false);
+  sim.setGameMode('training');
+  sim.setPhase('playing');
+  sim.player.x = 880;
+  sim.dummy.x = 955;
+  sim.player.facing = 1;
+  sim.dummy.facing = -1;
+
+  // Trigger melee slash & step until contact
+  const atkInput = createEmptyInput();
+  atkInput.attackJustPressed = true;
+  sim.step(ARENA.FIXED_DT, atkInput);
+  for (let i = 0; i < 16; i++) {
+    sim.step(ARENA.FIXED_DT, createEmptyInput());
+  }
+
+  const activeCores = sim.impactCores.filter((c) => c.active).length;
+  const activeInk = sim.inkSmokeWisps.filter((w) => w.active).length;
+  const activeDust = sim.floorDustPuffs.filter((d) => d.active).length;
+
+  assert.ok(activeInk > 0, 'Melee slash/impact spawns dark ink smoke trail wisps');
+  assert.ok(activeDust > 0 || activeCores > 0, 'Melee hit spawns 5-layer impact core or floor dust');
+  assert.equal(sim.impactCores.length, 24, 'ImpactCore pool stays capped at 24');
+  assert.equal(sim.inkSmokeWisps.length, 56, 'InkSmokeWisp pool stays capped at 56');
+  assert.equal(sim.floorDustPuffs.length, 36, 'FloorDustPuff pool stays capped at 36');
 });

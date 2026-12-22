@@ -6,7 +6,7 @@
  *  - Delegates native Android download -> SHA-256 verify -> Zip-Slip-safe extract -> WebView reload to OtaUpdaterPlugin
  */
 
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.7.0';
 
 const TRUSTED_OTA_ORIGIN = 'https://crimson-edge.pages.dev';
 const OTA_MANIFEST_URL = `${TRUSTED_OTA_ORIGIN}/ota-manifest.json`;
@@ -31,6 +31,7 @@ export interface OtaProgressEvent {
 
 export interface OtaCheckResult {
   available: boolean;
+  mandatory: boolean;
   currentVersion: string;
   manifest: OtaManifest | null;
   isNativeAndroid: boolean;
@@ -61,6 +62,26 @@ export function compareSemver(a: string, b: string): number {
     if (diff !== 0) return diff > 0 ? 1 : -1;
   }
   return 0;
+}
+
+/**
+ * Returns integer version units where 1.0.0 = 100 and 0.5.0 = 50.
+ * Used to enforce mandatory auto-updates when user's app is < 0.5.0
+ * or lags behind latest by >= 0.5 version (e.g. 1.2.0 vs 1.7.0).
+ */
+export function versionToUnits(ver: string): number {
+  const parts = ver.split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+  const major = parts[0] ?? 0;
+  const minor = parts[1] ?? 0;
+  const patch = parts[2] ?? 0;
+  return major * 100 + minor * 10 + Math.min(9, patch);
+}
+
+export function isMandatoryOtaUpdate(currentVersion: string, latestVersion: string): boolean {
+  if (compareSemver(latestVersion, currentVersion) <= 0) return false;
+  const curUnits = versionToUnits(currentVersion);
+  const latestUnits = versionToUnits(latestVersion);
+  return curUnits < 50 || latestUnits - curUnits >= 50;
 }
 
 export function validateOtaManifest(raw: unknown): OtaManifest | null {
@@ -111,17 +132,18 @@ export async function checkForOtaUpdate(): Promise<OtaCheckResult> {
     });
     window.clearTimeout(timer);
     if (!res.ok) {
-      return { available: false, currentVersion, manifest: null, isNativeAndroid: Boolean(native) };
+      return { available: false, mandatory: false, currentVersion, manifest: null, isNativeAndroid: Boolean(native) };
     }
     const json: unknown = await res.json();
     const manifest = validateOtaManifest(json);
     if (!manifest) {
-      return { available: false, currentVersion, manifest: null, isNativeAndroid: Boolean(native) };
+      return { available: false, mandatory: false, currentVersion, manifest: null, isNativeAndroid: Boolean(native) };
     }
     const available = compareSemver(manifest.version, currentVersion) > 0;
-    return { available, currentVersion, manifest, isNativeAndroid: Boolean(native) };
+    const mandatory = available && isMandatoryOtaUpdate(currentVersion, manifest.version);
+    return { available, mandatory, currentVersion, manifest, isNativeAndroid: Boolean(native) };
   } catch {
-    return { available: false, currentVersion, manifest: null, isNativeAndroid: Boolean(native) };
+    return { available: false, mandatory: false, currentVersion, manifest: null, isNativeAndroid: Boolean(native) };
   }
 }
 

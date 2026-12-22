@@ -23,6 +23,10 @@ import {
   type ArenaStageId,
   type BloodStainDecal,
   type GroundScorchDecal,
+  ImpactCoreVfx,
+  ShockwaveVfx,
+  InkSmokeWispVfx,
+  FloorDustPuffVfx,
   type CrackleBoltVfx,
   type EnergyBeamVfx,
   type FallingBladeVfx,
@@ -830,6 +834,12 @@ export class DojoRenderer {
         this.drawGroundScorch(ctx, gs);
       }
 
+      // 4a-2. Low Dark Ground Dust Plumes (Goi 1: 5-Layer Impact)
+      for (const fd of sim.floorDustPuffs) {
+        if (!fd.active) continue;
+        this.drawFloorDustPuff(ctx, fd);
+      }
+
       // 4b. Persistent Horse Mud/Splat Decals (capped <= 30 total persistent decals)
       for (const sd of sim.horseSplatDecals) {
         if (!sd.active) continue;
@@ -1049,47 +1059,19 @@ export class DojoRenderer {
       }
       ctx.globalAlpha = 1;
 
-      // Additive background shockwaves, kinetic air-pressure cones & sparks
+      // Goi 1: Dark Calligraphic Ink-Smoke Afterimage Wisps (rendered behind bright slashes/impacts)
+      for (const sw of sim.inkSmokeWisps) {
+        if (!sw.active) continue;
+        this.drawInkSmokeWisp(ctx, sw);
+      }
+
+      // Additive organic shockwaves, kinetic air-shear crescents, tapered ink slashes & needle sparks
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
 
       for (const w of sim.shockwaves) {
         if (!w.active) continue;
-        const t = w.life / w.maxLife;
-        const ry = w.radius * w.ovalY;
-        // Layer 1: Wide additive outer halo
-        ctx.globalAlpha = t * 0.28;
-        ctx.strokeStyle = w.color;
-        ctx.lineWidth = w.lineWidth * t * 2.4 + 2.4;
-        ctx.beginPath();
-        ctx.ellipse(w.x, w.y, w.radius * 1.03, ry * 1.03, 0, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Layer 2: Primary crisp shockwave ring
-        ctx.globalAlpha = t * 0.88;
-        ctx.strokeStyle = w.color;
-        ctx.lineWidth = w.lineWidth * t + 1.2;
-        ctx.beginPath();
-        ctx.ellipse(w.x, w.y, w.radius, ry, 0, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Layer 3: Inner white-hot leading edge
-        ctx.globalAlpha = t * 0.72;
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = Math.max(0.9, w.lineWidth * 0.34 * t);
-        ctx.beginPath();
-        ctx.ellipse(w.x, w.y, w.radius * 0.94, ry * 0.94, 0, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Layer 4: Staggered refraction echo ring
-        if (w.distortion) {
-          ctx.globalAlpha = t * 0.44;
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = Math.max(1, w.lineWidth * 0.44 * t);
-          ctx.beginPath();
-          ctx.ellipse(w.x, w.y, w.radius * 1.16, ry * 1.16, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
+        this.drawOrganicShockwave(ctx, w);
       }
 
       for (const kc of sim.kineticCones) {
@@ -1102,30 +1084,49 @@ export class DojoRenderer {
         this.drawSlashVfx(ctx, arc);
       }
 
-      ctx.lineCap = 'round';
+      // Goi 1: Tapered Velocity-Aligned Diamond Needle Sparks (replaces plain line+dot geometry)
       for (const s of sim.sparks) {
         if (!s.active) continue;
         const st = s.life / s.maxLife;
-        const tailX = s.x - s.vx * 0.026 * s.streak;
-        const tailY = s.y - s.vy * 0.026 * s.streak;
-        ctx.globalAlpha = Math.min(1, st * 1.5);
-        ctx.strokeStyle = s.color;
-        ctx.lineWidth = s.size;
-        ctx.beginPath();
-        ctx.moveTo(s.x, s.y);
-        ctx.lineTo(tailX, tailY);
-        ctx.stroke();
+        const speed = Math.hypot(s.vx, s.vy);
+        const angle = speed > 1 ? Math.atan2(s.vy, s.vx) : 0;
+        const tailLen = Math.max(5, Math.min(46, speed * 0.032 * s.streak));
+        const halfW = Math.max(0.85, s.size * (0.48 + st * 0.42));
 
-        if (st > 0.45) {
-          ctx.globalAlpha = Math.min(0.95, (st - 0.45) * 1.9);
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.rotate(angle);
+        ctx.globalAlpha = Math.min(1, st * 1.55);
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.moveTo(halfW * 1.9, 0);
+        ctx.lineTo(0, -halfW);
+        ctx.lineTo(-tailLen, 0);
+        ctx.lineTo(0, halfW);
+        ctx.closePath();
+        ctx.fill();
+
+        if (st > 0.38) {
+          ctx.globalAlpha = Math.min(0.98, (st - 0.35) * 1.65);
           ctx.fillStyle = '#ffffff';
           ctx.beginPath();
-          ctx.arc(s.x, s.y, Math.max(1.1, s.size * 0.55), 0, Math.PI * 2);
+          ctx.moveTo(halfW * 1.4, 0);
+          ctx.lineTo(0, -halfW * 0.45);
+          ctx.lineTo(-tailLen * 0.55, 0);
+          ctx.lineTo(0, halfW * 0.45);
+          ctx.closePath();
           ctx.fill();
         }
+        ctx.restore();
       }
 
       ctx.restore();
+
+      // Goi 1: Razor-Sharp Asymmetric Hot-Core Impact Stars (never giant white discs!)
+      for (const ic of sim.impactCores) {
+        if (!ic.active) continue;
+        this.drawImpactCore(ctx, ic);
+      }
 
       const afterStride = this.qualityTier === 'LOW' ? 3 : this.qualityTier === 'MEDIUM' ? 2 : 1;
       for (let ai = 0; ai < sim.afterimages.length; ai += afterStride) {
@@ -8826,52 +8827,241 @@ export class DojoRenderer {
     ctx.restore();
   }
 
+  private drawFloorDustPuff(ctx: CanvasRenderingContext2D, fd: FloorDustPuffVfx): void {
+    const t = fd.life / fd.maxLife;
+    if (t <= 0.01) return;
+    const alpha = Math.min(0.62, Math.sin(t * Math.PI) * 0.72);
+    const rx = fd.radius * fd.stretchX;
+    const ry = fd.radius * 0.48;
+
+    ctx.save();
+    ctx.translate(fd.x, fd.y);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = fd.color;
+
+    // Multi-lobe low cauliflower dust hugging ARENA.FLOOR_Y (never a single flat circle)
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, Math.PI, Math.PI * 2);
+    ctx.ellipse(-rx * 0.48, 2, rx * 0.56, ry * 0.72, 0, Math.PI, Math.PI * 2);
+    ctx.ellipse(rx * 0.46, 2, rx * 0.52, ry * 0.68, 0, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft top rim highlight
+    ctx.globalAlpha = alpha * 0.32;
+    ctx.strokeStyle = '#d4d4d8';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(0, -ry * 0.15, rx * 0.78, ry * 0.7, 0, Math.PI * 1.12, Math.PI * 1.88);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawInkSmokeWisp(ctx: CanvasRenderingContext2D, sw: InkSmokeWispVfx): void {
+    const t = sw.life / sw.maxLife;
+    if (t <= 0.01) return;
+    const alpha = Math.min(0.7, t * 1.15);
+    const r = sw.radius;
+
+    ctx.save();
+    ctx.translate(sw.x, sw.y);
+    ctx.rotate(sw.rotation);
+    ctx.scale(sw.stretch, 0.74);
+
+    // Torn 10-point calligraphic dark ink cloud (organic sumi-e wake)
+    ctx.globalAlpha = alpha * 0.78;
+    ctx.fillStyle = sw.color;
+    ctx.beginPath();
+    const pts = 10;
+    for (let i = 0; i < pts; i++) {
+      const a = (i / pts) * Math.PI * 2;
+      const jag = 0.72 + 0.34 * Math.sin(i * 2.7 + sw.rotSpeed * 3.1) + 0.16 * Math.cos(i * 4.1);
+      const px = Math.cos(a) * r * jag;
+      const py = Math.sin(a) * r * jag;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle colored energy rim catching nearby slash light
+    ctx.globalAlpha = alpha * 0.42;
+    ctx.strokeStyle = sw.rimColor;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawImpactCore(ctx: CanvasRenderingContext2D, ic: ImpactCoreVfx): void {
+    const t = ic.life / ic.maxLife;
+    if (t <= 0.01) return;
+    const alpha = Math.min(1, t * 1.9);
+    const expand = 0.75 + (1 - t) * 0.45;
+    const s = ic.scale * expand;
+
+    ctx.save();
+    ctx.translate(ic.x, ic.y);
+    ctx.rotate(ic.angle);
+
+    // 1. Compact dark ink contrast backing so the white-hot core pops cleanly on any stage
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = alpha * 0.65;
+    ctx.fillStyle = '#09070d';
+    const traceSakugaStar = (lenMain: number, lenCross: number, waist: number) => {
+      ctx.beginPath();
+      ctx.moveTo(lenMain, 0);
+      ctx.lineTo(waist, -waist);
+      ctx.lineTo(0, -lenCross);
+      ctx.lineTo(-waist, -waist);
+      ctx.lineTo(-lenMain * 0.78, 0);
+      ctx.lineTo(-waist, waist);
+      ctx.lineTo(0, lenCross);
+      ctx.lineTo(waist, waist);
+      ctx.closePath();
+      ctx.fill();
+    };
+    traceSakugaStar(36 * s, 21 * s, 5.2 * s);
+
+    // 2. Saturated outer energy star
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha * 0.92;
+    ctx.fillStyle = ic.color;
+    traceSakugaStar(32 * s, 18 * s, 4.1 * s);
+
+    // 3. Diagonal secondary micro-spikes on heavy/finisher hits
+    if (ic.heavy) {
+      ctx.save();
+      ctx.rotate(0.68 + (ic.seed % 0.4));
+      ctx.globalAlpha = alpha * 0.75;
+      traceSakugaStar(24 * s, 11 * s, 2.4 * s);
+      ctx.restore();
+    }
+
+    // 4. Needle-sharp white-hot core (small, never hides fighter body)
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = ic.coreColor;
+    traceSakugaStar(20 * s, 10 * s, 2.5 * s);
+    ctx.restore();
+  }
+
+  private drawOrganicShockwave(ctx: CanvasRenderingContext2D, w: ShockwaveVfx): void {
+    const t = w.life / w.maxLife;
+    if (t <= 0.01) return;
+    const ry = w.radius * w.ovalY;
+    const segs = 28;
+    const seed = (w.x * 0.013 + w.y * 0.017) % 10;
+
+    const tracePerturbedRing = (rMult: number, jagAmp: number) => {
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const a = u * Math.PI * 2;
+        const noise =
+          1 +
+          jagAmp * Math.sin(a * 5 + seed) +
+          jagAmp * 0.55 * Math.cos(a * 9 - seed * 1.7);
+        const px = w.x + Math.cos(a) * w.radius * rMult * noise;
+        const py = w.y + Math.sin(a) * ry * rMult * noise;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    };
+
+    // Layer 1: Wide outer atmospheric halo
+    ctx.globalAlpha = t * 0.24;
+    ctx.strokeStyle = w.color;
+    ctx.lineWidth = w.lineWidth * t * 2.2 + 2.0;
+    tracePerturbedRing(1.03, 0.045);
+    ctx.stroke();
+
+    // Layer 2: Organic ragged pressure ring
+    ctx.globalAlpha = t * 0.86;
+    ctx.strokeStyle = w.color;
+    ctx.lineWidth = w.lineWidth * t + 1.1;
+    tracePerturbedRing(1.0, 0.055);
+    ctx.stroke();
+
+    // Layer 3: Asymmetric white-hot leading crescent segments (not a uniform compass circle)
+    ctx.globalAlpha = t * 0.78;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(0.9, w.lineWidth * 0.36 * t);
+    for (let arcIdx = 0; arcIdx < 3; arcIdx++) {
+      const aStart = seed + arcIdx * 2.1;
+      const aEnd = aStart + 1.15;
+      ctx.beginPath();
+      for (let k = 0; k <= 8; k++) {
+        const a = aStart + (aEnd - aStart) * (k / 8);
+        const n = 1 + 0.04 * Math.sin(a * 5 + seed);
+        const px = w.x + Math.cos(a) * w.radius * 0.94 * n;
+        const py = w.y + Math.sin(a) * ry * 0.94 * n;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    // Layer 4: Outer refraction echo with broken wind ticks on heavy impacts
+    if (w.distortion) {
+      ctx.globalAlpha = t * 0.42;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.9, w.lineWidth * 0.38 * t);
+      tracePerturbedRing(1.15, 0.065);
+      ctx.stroke();
+    }
+  }
+
   private drawKineticCone(ctx: CanvasRenderingContext2D, kc: KineticConeVfx): void {
     const t = kc.life / kc.maxLife;
+    if (t <= 0.01) return;
     const alpha = Math.min(1, t * 1.65);
-    const len = kc.length * (0.68 + (1 - t) * 0.48);
-    const halfW = kc.width * 0.5 * (0.45 + 0.55 * t);
+    const len = kc.length * (0.72 + (1 - t) * 0.46);
+    const halfW = kc.width * 0.5 * (0.48 + 0.52 * t);
 
     ctx.save();
     ctx.translate(kc.x, kc.y);
     ctx.rotate(kc.angle);
 
-    // 1. Outer translucent kinetic air-pressure cone
-    ctx.globalAlpha = alpha * 0.42;
-    ctx.fillStyle = kc.color;
+    // 1. Dark torn wind-shear wake underlay (eliminates flat geometric triangle look)
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = alpha * 0.34;
+    ctx.fillStyle = '#09070e';
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(len, -halfW * 1.15);
-    ctx.quadraticCurveTo(len * 1.14, 0, len, halfW * 1.15);
+    ctx.moveTo(-6, 0);
+    ctx.quadraticCurveTo(len * 0.45, -halfW * 1.05, len * 0.92, -halfW * 0.72);
+    ctx.quadraticCurveTo(len * 0.62, 0, len * 0.92, halfW * 0.72);
+    ctx.quadraticCurveTo(len * 0.45, halfW * 1.05, -6, 0);
     ctx.closePath();
     ctx.fill();
 
-    // 2. Crisp forward Mach shock chevron rim
-    ctx.globalAlpha = alpha * 0.9;
-    ctx.strokeStyle = kc.color;
-    ctx.lineWidth = Math.max(1.5, 4.2 * t);
+    // 2. 3 Staggered Mach compression air-shear crescents
+    ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(len * 0.32, -halfW * 0.82);
-    ctx.quadraticCurveTo(len * 1.06, 0, len * 0.32, halfW * 0.82);
-    ctx.stroke();
+    const bands = [
+      { pos: 0.95, span: 1.05, width: 3.6, a: 0.9, col: kc.color },
+      { pos: 0.62, span: 0.82, width: 2.6, a: 0.68, col: kc.coreColor },
+      { pos: 0.34, span: 0.56, width: 1.8, a: 0.45, col: kc.color },
+    ];
+    for (const b of bands) {
+      ctx.globalAlpha = alpha * b.a;
+      ctx.strokeStyle = b.col;
+      ctx.lineWidth = Math.max(1.1, b.width * t);
+      ctx.beginPath();
+      ctx.moveTo(len * (b.pos - 0.34), -halfW * b.span);
+      ctx.quadraticCurveTo(len * (b.pos + 0.08), 0, len * (b.pos - 0.34), halfW * b.span);
+      ctx.stroke();
+    }
 
-    // 3. White-hot fist/foot kinetic spear core
+    // 3. Needle-tapered white-hot kinetic spear core
     ctx.globalAlpha = alpha;
-    ctx.strokeStyle = kc.coreColor;
-    ctx.lineWidth = Math.max(1.2, 3.2 * t);
+    ctx.fillStyle = kc.coreColor;
     ctx.beginPath();
-    ctx.moveTo(4, 0);
-    ctx.lineTo(len * 0.94, 0);
-    ctx.stroke();
-
-    // 4. Compact radial pressure oval near apex
-    ctx.globalAlpha = alpha * 0.75;
-    ctx.strokeStyle = kc.coreColor;
-    ctx.lineWidth = Math.max(1, 2.2 * t);
-    ctx.beginPath();
-    ctx.ellipse(len * 0.46, 0, Math.max(4, len * 0.12), halfW * 0.62, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.moveTo(len * 1.02, 0);
+    ctx.lineTo(len * 0.25, -Math.max(1.5, halfW * 0.22));
+    ctx.lineTo(0, 0);
+    ctx.lineTo(len * 0.25, Math.max(1.5, halfW * 0.22));
+    ctx.closePath();
+    ctx.fill();
 
     ctx.restore();
   }
@@ -8882,67 +9072,90 @@ export class DojoRenderer {
     const alpha = Math.min(1, t * 1.55);
 
     if (arc.kind === 'line') {
-      // Razor-tapered calligraphic cut ribbon with additive halo, white-hot core, and dissolving ember flecks
+      // Razor-tapered calligraphic cut ribbon with dark ink underlay, white-hot core & diamond ember shards
       const w = arc.thickness * (0.28 + t * 0.88);
       const midX = (arc.x + arc.x2) * 0.5;
       const midY = (arc.y + arc.y2) * 0.5;
       const dx = arc.x2 - arc.x;
       const dy = arc.y2 - arc.y;
       const len = Math.hypot(dx, dy) || 1;
+      const ang = Math.atan2(dy, dx);
       const nx = -dy / len;
       const ny = dx / len;
-      // Subtle calligraphic bow so line slashes feel hand-swept rather than rigid polygons
-      const bow = Math.min(18, len * 0.045);
+      const bow = Math.min(20, len * 0.052);
 
       ctx.save();
+      // 0. Dark ink contrast wake behind blade line
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = alpha * 0.48;
+      ctx.fillStyle = '#09070e';
+      ctx.beginPath();
+      ctx.moveTo(arc.x, arc.y);
+      ctx.quadraticCurveTo(midX + nx * (w * 1.4 + bow), midY + ny * (w * 1.4 + bow), arc.x2, arc.y2);
+      ctx.quadraticCurveTo(midX - nx * (w * 1.15 - bow), midY - ny * (w * 1.15 - bow), arc.x, arc.y);
+      ctx.closePath();
+      ctx.fill();
+
       // 1. Wide additive outer color wake
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = alpha * 0.36;
       ctx.fillStyle = arc.color;
       ctx.beginPath();
       ctx.moveTo(arc.x, arc.y);
-      ctx.quadraticCurveTo(midX + nx * (w * 1.55 + bow), midY + ny * (w * 1.55 + bow), arc.x2, arc.y2);
-      ctx.quadraticCurveTo(midX - nx * (w * 1.35 - bow), midY - ny * (w * 1.35 - bow), arc.x, arc.y);
+      ctx.quadraticCurveTo(midX + nx * (w * 1.62 + bow), midY + ny * (w * 1.62 + bow), arc.x2, arc.y2);
+      ctx.quadraticCurveTo(midX - nx * (w * 1.28 - bow), midY - ny * (w * 1.28 - bow), arc.x, arc.y);
       ctx.closePath();
       ctx.fill();
 
       // 2. Rich saturated blade ribbon
       ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = alpha * 0.9;
+      ctx.globalAlpha = alpha * 0.92;
       ctx.fillStyle = arc.color;
       ctx.beginPath();
       ctx.moveTo(arc.x, arc.y);
       ctx.quadraticCurveTo(midX + nx * (w + bow), midY + ny * (w + bow), arc.x2, arc.y2);
-      ctx.quadraticCurveTo(midX - nx * (w * 0.82 - bow), midY - ny * (w * 0.82 - bow), arc.x, arc.y);
+      ctx.quadraticCurveTo(midX - nx * (w * 0.72 - bow), midY - ny * (w * 0.72 - bow), arc.x, arc.y);
       ctx.closePath();
       ctx.fill();
 
-      // 3. Needle-sharp white-hot core
+      // 3. Needle-sharp white-hot core shifted toward cutting edge
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = alpha;
       ctx.fillStyle = arc.coreColor;
       ctx.beginPath();
       ctx.moveTo(arc.x, arc.y);
-      ctx.quadraticCurveTo(midX + nx * (w * 0.38 + bow), midY + ny * (w * 0.38 + bow), arc.x2, arc.y2);
-      ctx.quadraticCurveTo(midX - nx * (w * 0.24 - bow), midY - ny * (w * 0.24 - bow), arc.x, arc.y);
+      ctx.quadraticCurveTo(midX + nx * (w * 0.44 + bow), midY + ny * (w * 0.44 + bow), arc.x2, arc.y2);
+      ctx.quadraticCurveTo(midX - nx * (w * 0.14 - bow), midY - ny * (w * 0.14 - bow), arc.x, arc.y);
       ctx.closePath();
       ctx.fill();
 
-      // 4. Dissolving ember flecks along wake
+      // 4. Oriented diamond ember shards along wake (zero flat rectangles)
       ctx.fillStyle = arc.coreColor;
-      for (let i = 0; i < 4; i++) {
-        const u = 0.2 + i * 0.2;
-        const spread = (i % 2 === 0 ? 1 : -1) * w * (0.55 + (1 - t) * 1.1);
+      for (let i = 0; i < 5; i++) {
+        const u = 0.16 + i * 0.17;
+        const spread = (i % 2 === 0 ? 1 : -1) * w * (0.52 + (1 - t) * 1.18);
         const ex = arc.x + dx * u + nx * (spread + bow * 0.5);
         const ey = arc.y + dy * u + ny * (spread + bow * 0.5);
-        ctx.globalAlpha = alpha * 0.7;
-        ctx.fillRect(ex - 2, ey - 1.2, 4.2 * t + 1, 2.2 * t + 0.8);
+        const sl = (4.5 + (i % 3) * 2.2) * t + 1.2;
+        const sw = (1.3 + (i % 2) * 0.6) * t + 0.5;
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.rotate(ang);
+        ctx.globalAlpha = alpha * (0.55 + (i % 2) * 0.3);
+        ctx.beginPath();
+        ctx.moveTo(sl, 0);
+        ctx.lineTo(0, -sw);
+        ctx.lineTo(-sl, 0);
+        ctx.lineTo(0, sw);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       }
       ctx.restore();
       return;
     }
 
-    // Cinema-Grade 14-Segment Sampled Tapered Bezier Ribbon Slash Trail (Zero Flat Polygons)
+    // Goi 1: Calligraphic Sumi-e + Sakuga 18-Segment Ragged Tapered Motion Ribbon
     ctx.save();
     ctx.translate(arc.x, arc.y);
     ctx.scale(arc.facing, 1);
@@ -8950,27 +9163,27 @@ export class DojoRenderer {
 
     const a0 = arc.startAngle;
     const a1 = arc.endAngle;
-    const segs = 14;
-    const baseThickness = arc.thickness * (0.48 + 0.62 * t);
+    const segs = 18;
+    const baseThickness = arc.thickness * (0.46 + 0.64 * t);
+    const seed = (arc.radius * 0.17 + arc.tilt * 13.7) % 10;
 
-    // Helper to draw a smoothly tapered curved ribbon along [a0..a1] with needle-sharp 0px ends
     const fillTaperedArcRibbon = (
       outerMult: number,
       innerMult: number,
       radialBias: number,
       fillStyle: string,
-      layerAlpha: number
+      layerAlpha: number,
+      raggedInner: number
     ) => {
       ctx.globalAlpha = layerAlpha;
       ctx.fillStyle = fillStyle;
       ctx.beginPath();
 
-      // Forward sweep along outer cutting edge
+      // Forward sweep along outer razor cutting edge
       for (let i = 0; i <= segs; i++) {
         const u = i / segs;
         const ang = a0 + (a1 - a0) * u;
-        // Calligraphic sakuga taper: needle 0px at tail & tip, fullest near leading 65% of arc
-        const taper = Math.pow(Math.sin(u * Math.PI), 0.72) * (0.52 + 0.48 * u);
+        const taper = Math.pow(Math.sin(u * Math.PI), 0.68) * (0.48 + 0.52 * u);
         const r = arc.radius + radialBias * taper + baseThickness * outerMult * taper;
         const px = Math.cos(ang) * r;
         const py = Math.sin(ang) * r;
@@ -8978,44 +9191,85 @@ export class DojoRenderer {
         else ctx.lineTo(px, py);
       }
 
-      // Return sweep along inner trailing edge back to needle start point
+      // Return sweep along ragged calligraphic trailing edge (organic ink-brush tears, never compass-smooth)
       for (let i = segs; i >= 0; i--) {
         const u = i / segs;
         const ang = a0 + (a1 - a0) * u;
-        const taper = Math.pow(Math.sin(u * Math.PI), 0.72) * (0.52 + 0.48 * u);
-        const r = Math.max(12, arc.radius + radialBias * taper - baseThickness * innerMult * taper);
+        const taper = Math.pow(Math.sin(u * Math.PI), 0.68) * (0.48 + 0.52 * u);
+        const brushTear =
+          raggedInner > 0
+            ? 1 + raggedInner * (Math.sin(i * 2.3 + seed) * 0.58 + Math.cos(i * 4.7 - seed) * 0.42)
+            : 1;
+        const r = Math.max(
+          12,
+          arc.radius + radialBias * taper - baseThickness * innerMult * taper * brushTear
+        );
         ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
       }
       ctx.closePath();
       ctx.fill();
     };
 
+    // 0. Dark ink contrast wake underlay (makes bright slashes pop with crisp depth on any stage)
+    ctx.globalCompositeOperation = 'source-over';
+    fillTaperedArcRibbon(0.92, 0.92, -3, '#09070e', alpha * 0.46, 0.36);
+
     // 1. Wide luminous outer energy wake
     ctx.globalCompositeOperation = 'lighter';
-    fillTaperedArcRibbon(1.18, 0.72, 2, arc.color, alpha * 0.34);
+    fillTaperedArcRibbon(1.22, 0.74, 2, arc.color, alpha * 0.34, 0.24);
 
-    // 2. Rich saturated calligraphic main ribbon
+    // 2. Rich saturated calligraphic main blade ribbon with torn ink trailing edge
     ctx.globalCompositeOperation = 'source-over';
-    fillTaperedArcRibbon(0.76, 0.44, 3, arc.color, alpha * 0.88);
+    fillTaperedArcRibbon(0.76, 0.48, 3, arc.color, alpha * 0.9, 0.28);
 
-    // 3. White-hot leading razor core shifted subtly toward outer cutting edge
+    // 3. White-hot leading razor core shifted toward outer cutting edge
     ctx.globalCompositeOperation = 'lighter';
-    fillTaperedArcRibbon(0.42, 0.04, 6, arc.coreColor, alpha * 0.98);
+    fillTaperedArcRibbon(0.4, 0.03, 6.5, arc.coreColor, alpha * 0.98, 0.08);
 
-    // 4. Dissolving spark/ember flecks trailing off the back wake of the ribbon
-    const emberCount = 5;
+    // 4. Staggered outer wind-shear pressure filaments racing ahead of the blade
+    ctx.lineCap = 'round';
+    for (let f = 0; f < 2; f++) {
+      const fStart = a0 + (a1 - a0) * (0.28 + f * 0.14);
+      const fEnd = a0 + (a1 - a0) * (0.86 + f * 0.11);
+      const fR = arc.radius + baseThickness * (0.72 + f * 0.36) + (1 - t) * 14;
+      ctx.globalAlpha = alpha * (0.58 - f * 0.22);
+      ctx.strokeStyle = f === 0 ? arc.coreColor : arc.color;
+      ctx.lineWidth = Math.max(0.8, (2.0 - f * 0.65) * t);
+      ctx.beginPath();
+      for (let k = 0; k <= 8; k++) {
+        const ang = fStart + (fEnd - fStart) * (k / 8);
+        const px = Math.cos(ang) * fR;
+        const py = Math.sin(ang) * fR;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    // 5. Oriented diamond ember shards peeling off the trailing wake
+    const emberCount = 6;
     for (let i = 0; i < emberCount; i++) {
-      const u = 0.14 + i * 0.16;
+      const u = 0.12 + i * 0.15;
       const ang = a0 + (a1 - a0) * u;
-      const driftR = arc.radius + ((i % 2 === 0 ? 1 : -1) * baseThickness * (0.45 + (1 - t) * 0.95));
+      const driftR =
+        arc.radius + ((i % 2 === 0 ? 1 : -1) * baseThickness * (0.45 + (1 - t) * 1.05));
       const ex = Math.cos(ang) * driftR;
       const ey = Math.sin(ang) * driftR;
-      const er = (1.6 + (i % 3) * 0.85) * t;
-      ctx.globalAlpha = alpha * (0.55 + (i % 2) * 0.3);
+      const sl = (3.4 + (i % 3) * 1.8) * t + 0.8;
+      const sw = (1.1 + (i % 2) * 0.5) * t + 0.4;
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(ang + Math.PI * 0.5);
+      ctx.globalAlpha = alpha * (0.58 + (i % 2) * 0.3);
       ctx.fillStyle = i % 2 === 0 ? arc.coreColor : arc.color;
       ctx.beginPath();
-      ctx.ellipse(ex, ey, er * 2.1, er * 0.75, ang + Math.PI * 0.5, 0, Math.PI * 2);
+      ctx.moveTo(sl, 0);
+      ctx.lineTo(0, -sw);
+      ctx.lineTo(-sl, 0);
+      ctx.lineTo(0, sw);
+      ctx.closePath();
       ctx.fill();
+      ctx.restore();
     }
 
     ctx.restore();

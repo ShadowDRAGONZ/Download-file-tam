@@ -2643,6 +2643,49 @@ export interface GroundScorchDecal {
   hotColor: string;
 }
 
+export interface ImpactCoreVfx {
+  active: boolean;
+  x: number;
+  y: number;
+  angle: number;
+  scale: number;
+  color: string;
+  coreColor: string;
+  life: number;
+  maxLife: number;
+  seed: number;
+  heavy: boolean;
+}
+
+export interface InkSmokeWispVfx {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  rotation: number;
+  rotSpeed: number;
+  stretch: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  rimColor: string;
+}
+
+export interface FloorDustPuffVfx {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  stretchX: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
 export interface AfterimageVfx {
   active: boolean;
   pose: SkeletonPose;
