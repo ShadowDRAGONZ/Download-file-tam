@@ -37,7 +37,7 @@ import {
   type AdminSpikeVfx,
   type AdminTagVfx,
   type AdminTerminalPortalVfx,
-  type CrimsonDomainState,
+  type CrimsonWallExecState,
   type AfterimageVfx,
   type AmericanBombPlumeVfx,
   type AmericanCasingVfx,
@@ -504,16 +504,28 @@ export class DojoSimulation {
   public horseSplatDecals: HorseSplatDecal[] = [];
   public severZones: SeverZoneVfx[] = [];
   public crimsonUltS1ActiveSlot: 'player' | 'opponent' | null = null;
-  public crimsonDomain: CrimsonDomainState = {
+  public crimsonWallExec: CrimsonWallExecState = {
     active: false,
     ownerSlot: 'player',
-    centerX: ARENA.WIDTH * 0.5,
-    radius: 285,
+    phase: 'none',
     timer: 0,
-    maxDuration: 7.5,
-    trappedOpponent: false,
-    barrierHitFlash: 0,
-    barrierHitSide: 0,
+    phaseDuration: 0.5,
+    throwDir: 1,
+    bladeX: 0,
+    bladeY: 0,
+    bladeStartX: 0,
+    targetWallX: ARENA.RIGHT_WALL - 26,
+    wallPinY: ARENA.FLOOR_Y - 78,
+    impaleStartX: 0,
+    impaleStartY: ARENA.FLOOR_Y,
+    bloodJetTimer: 0,
+    bloodJetX: 0,
+    bloodJetY: 0,
+    bloodJetDir: -1,
+    bloodJetStrength: 1,
+    flameIntensity: 0,
+    yankApplied: false,
+    cleaveApplied: false,
   };
   public magmaPillars: MagmaPillarVfx[] = [];
   public voidRifts: VoidRiftVfx[] = [];
@@ -714,10 +726,10 @@ export class DojoSimulation {
       crimsonUltS1Hidden: false,
       crimsonUltS1TargetX: 0,
       crimsonUltS1TargetY: 0,
-      crimsonDomainPhase: 'none',
-      crimsonDomainTimer: 0,
-      crimsonDomainBareHand: false,
-      crimsonDomainDisarmed: false,
+      crimsonWallExecPhase: 'none',
+      crimsonWallExecTimer: 0,
+      crimsonWallPinTimer: 0,
+      crimsonKatanaThrown: false,
       realManPhase: 'none',
       realManTimer: 0,
       realManFlurryHits: 0,
@@ -2246,15 +2258,16 @@ export class DojoSimulation {
       f.crimsonUltS1Phase = 'none';
       f.crimsonUltS1Timer = 0;
       f.crimsonUltS1Hidden = false;
-      f.crimsonDomainPhase = 'none';
-      f.crimsonDomainTimer = 0;
-      f.crimsonDomainBareHand = false;
-      f.crimsonDomainDisarmed = false;
+      f.crimsonWallExecPhase = 'none';
+      f.crimsonWallExecTimer = 0;
+      f.crimsonWallPinTimer = 0;
+      f.crimsonKatanaThrown = false;
       this.crimsonUltS1ActiveSlot = null;
-      this.crimsonDomain.active = false;
-      this.crimsonDomain.timer = 0;
-      this.crimsonDomain.trappedOpponent = false;
-      this.crimsonDomain.barrierHitFlash = 0;
+      this.crimsonWallExec.active = false;
+      this.crimsonWallExec.phase = 'none';
+      this.crimsonWallExec.timer = 0;
+      this.crimsonWallExec.bloodJetTimer = 0;
+      this.crimsonWallExec.flameIntensity = 0;
       f.realManFlurryHits = 0;
       f.scarf = createScarf(targetX, ARENA.FLOOR_Y - 72, facing);
     };
@@ -6212,7 +6225,7 @@ export class DojoSimulation {
       );
     }
 
-    this.updateCrimsonDomain(simDt);
+    this.updateCrimsonWallExecAmbient(dt);
     this.emitAfterimages(this.player, this.playerPose, simDt);
     if (!this.dummy.isDummy || this.trainingDummyUseFighterVisuals) {
       this.emitAfterimages(this.dummy, this.dummyPose, simDt);
@@ -7081,7 +7094,7 @@ export class DojoSimulation {
 
     // 5. Trigger Awakening Cutscene -> 10s Awakening Mode at 100% Energy (sealed during 10s Skill Lockout or Horse Devolution!)
     const isDevolvedHorse = f.horseDevolutionTimer > 0;
-    const skillsLocked = f.skillLockoutTimer > 0 || isDevolvedHorse || f.crimsonDomainDisarmed;
+    const skillsLocked = f.skillLockoutTimer > 0 || isDevolvedHorse;
     if (f.skillLockoutTimer > 0) {
       f.attackBufferTimer = 0;
     }
@@ -9146,23 +9159,44 @@ export class DojoSimulation {
     }
 
     if (isAwakened) {
-      // Crimson Rework Package D — Awakened Skill 2: BLOOD-MOON DUELIST DOMAIN
-      // 1.5s two-handed overhead hilt charge (interruptible on hit!) -> plunge katana into ground -> un-escapable bare-hand domain ring!
+      // Crimson Rework v2.5.0 — Awakened Skill 2: CRIMSON WALL-PIN EXECUTION
+      // 0.50s interruptible backward-lean javelin windup (NO 15s CD yet!) -> throw katana (15.0s CD starts here!)
+      // Unblockable, Double-Jump dodgeable (<148px) -> impale chest -> fly to ACTUAL arena wall -> blink-teleport ->
+      // slow-mo blade yank ("phụt cà chua" #1, 50 DMG) -> overhead flaming katana -> slow-mo execution cleave ("phụt cà chua" #2, 110 DMG) = 200 DMG!
       f.action = 'skill2';
       f.actionTime = 0;
-      f.actionDuration = 1.98;
-      f.skill2Cooldown = 14.0;
+      f.actionDuration = 1.05;
       f.hitApplied = false;
-      f.crimsonDomainPhase = 'charge';
-      f.crimsonDomainTimer = 0;
+      f.crimsonWallExecPhase = 'windup';
+      f.crimsonWallExecTimer = 0;
+      f.crimsonKatanaThrown = false;
       f.vx = 0;
       f.vy = 0;
       f.squashX = 1.08;
       f.squashY = 0.92;
+
+      const ex = this.crimsonWallExec;
+      ex.active = true;
+      ex.ownerSlot = f.slot;
+      ex.phase = 'windup';
+      ex.timer = 0;
+      ex.phaseDuration = 0.5;
+      ex.throwDir = f.facing;
+      ex.bladeStartX = f.x + f.facing * 26;
+      ex.bladeX = ex.bladeStartX;
+      ex.bladeY = f.y - 54;
+      ex.targetWallX = f.facing === 1 ? ARENA.RIGHT_WALL - 26 : ARENA.LEFT_WALL + 26;
+      ex.wallPinY = ARENA.FLOOR_Y - 78;
+      ex.impaleStartX = opp.x;
+      ex.impaleStartY = opp.y;
+      ex.bloodJetTimer = 0;
+      ex.flameIntensity = 0;
+      ex.yankApplied = false;
+      ex.cleaveApplied = false;
+
       this.soundQueue.push({ type: 'skill2' });
       this.soundQueue.push({ type: 'crimson_lightning' });
-      this.spawnShockwave(f.x, f.y - 52, 120, '#ff1f44', 4.5, 0.24, 1, true);
-      this.spawnFloatingNumber(f.x, f.y - 118, 'CHARGING DOMAIN...', '#ff2a4b', 1.08, true);
+      this.spawnShockwave(f.x + f.facing * 22, f.y - 54, 110, '#ff1f44', 4.5, 0.22, 1, true);
       return;
     }
 
@@ -9850,18 +9884,18 @@ export class DojoSimulation {
           const cx = isAwakened ? f.x : f.x + f.facing * 30;
           const cy = f.y - 54;
           if (stepIdx === 0) {
-            if (!f.crimsonDomainBareHand) this.spawnSlashArc(cx, cy, f.facing, isAwakened ? 196 : 152, -1.85, 0.88, isAwakened ? 36 : 30, '#9333ea', '#fda4af', 0.15, 0.14);
+            this.spawnSlashArc(cx, cy, f.facing, isAwakened ? 196 : 152, -1.85, 0.88, isAwakened ? 36 : 30, '#9333ea', '#fda4af', 0.15, 0.14);
             if (isAwakened) {
-              if (!f.crimsonDomainBareHand) this.spawnSlashArc(cx, cy, (-f.facing as 1 | -1), 192, -1.85, 0.88, 30, '#e11d48', '#f5d0fe', 0.15, -0.14);
+              this.spawnSlashArc(cx, cy, (-f.facing as 1 | -1), 192, -1.85, 0.88, 30, '#e11d48', '#f5d0fe', 0.15, -0.14);
             }
           } else if (stepIdx === 1) {
-            if (!f.crimsonDomainBareHand) this.spawnSlashArc(cx + (isAwakened ? 0 : f.facing * 6), cy - 4, f.facing, isAwakened ? 202 : 160, 1.05, -1.78, isAwakened ? 38 : 32, '#e11d48', '#f5d0fe', 0.16, -0.18);
+            this.spawnSlashArc(cx + (isAwakened ? 0 : f.facing * 6), cy - 4, f.facing, isAwakened ? 202 : 160, 1.05, -1.78, isAwakened ? 38 : 32, '#e11d48', '#f5d0fe', 0.16, -0.18);
             if (isAwakened) {
-              if (!f.crimsonDomainBareHand) this.spawnSlashArc(cx, cy - 4, (-f.facing as 1 | -1), 196, 1.05, -1.78, 32, '#9333ea', '#f5d0fe', 0.16, 0.16);
+              this.spawnSlashArc(cx, cy - 4, (-f.facing as 1 | -1), 196, 1.05, -1.78, 32, '#9333ea', '#f5d0fe', 0.16, 0.16);
             }
           } else {
-            if (!f.crimsonDomainBareHand) this.spawnSlashArc(cx + (isAwakened ? 0 : f.facing * 10), cy - 6, f.facing, isAwakened ? 218 : 184, -2.15, 0.96, 46, '#e11d48', '#ffffff', 0.18, 0.1);
-            if (!f.crimsonDomainBareHand) this.spawnSlashArc(cx + (isAwakened ? 0 : f.facing * 10), cy - 6, isAwakened ? (-f.facing as 1 | -1) : f.facing, isAwakened ? 212 : 168, 1.25, -1.85, 36, '#9333ea', '#f5d0fe', 0.17, -0.14);
+            this.spawnSlashArc(cx + (isAwakened ? 0 : f.facing * 10), cy - 6, f.facing, isAwakened ? 218 : 184, -2.15, 0.96, 46, '#e11d48', '#ffffff', 0.18, 0.1);
+            this.spawnSlashArc(cx + (isAwakened ? 0 : f.facing * 10), cy - 6, isAwakened ? (-f.facing as 1 | -1) : f.facing, isAwakened ? 212 : 168, 1.25, -1.85, 36, '#9333ea', '#f5d0fe', 0.17, -0.14);
             this.spawnShockwave(cx + (isAwakened ? 0 : f.facing * 54), cy - 6, isAwakened ? 195 : 130, '#e11d48', 4.8, 0.18, 0.65, true);
             if (f.grounded) {
               this.spawnMoltenScar(f.x - (isAwakened ? 140 : -10) * f.facing, ARENA.FLOOR_Y + 2, f.x + f.facing * 155, ARENA.FLOOR_Y + 2, 5.2, 'ground');
@@ -9889,7 +9923,7 @@ export class DojoSimulation {
             }
 
             // Launch spinning crimson crescent blade (only when katana is in hand — bare-hand Domain fights pure fists!)
-            if (!f.crimsonDomainBareHand) this.spawnProjectile(
+            this.spawnProjectile(
               f.slot,
               'crimson_crescent',
               f.x + f.facing * 56,
@@ -12601,9 +12635,9 @@ export class DojoSimulation {
         return;
       }
 
-      // Crimson Rework Package D — Awakened Skill 2: Blood-Moon Duelist Domain
-      if (f.crimsonDomainPhase !== 'none') {
-        this.updateCrimsonDomainSkill(f, opp, dt);
+      // Crimson Rework v2.5.0 — Awakened Skill 2: Crimson Wall-Pin Execution
+      if (f.crimsonWallExecPhase !== 'none') {
+        this.updateCrimsonWallExecSkill(f, opp, dt);
         return;
       }
 
@@ -13123,145 +13157,364 @@ export class DojoSimulation {
     }
   }
 
-  private updateCrimsonDomainSkill(f: FighterState, opp: FighterState, dt: number): void {
-    if (f.fighterId !== 'crimson' || f.crimsonDomainPhase === 'none') return;
-    const t = f.actionTime;
-    f.vx = approach(f.vx, 0, 1800 * dt);
+  private updateCrimsonWallExecSkill(f: FighterState, opp: FighterState, dt: number): void {
+    if (f.fighterId !== 'crimson' || f.crimsonWallExecPhase === 'none') return;
+    const ex = this.crimsonWallExec;
+    if (!ex.active || ex.ownerSlot !== f.slot) {
+      f.crimsonWallExecPhase = 'none';
+      f.crimsonWallExecTimer = 0;
+      f.crimsonKatanaThrown = false;
+      return;
+    }
 
-    // Stage 1 (0.00s - 1.50s): Two-handed overhead hilt charge (INTERRUPTIBLE on hit!)
-    if (t < 1.5) {
-      f.crimsonDomainPhase = 'charge';
-      f.crimsonDomainTimer = clamp(t / 1.5, 0, 1);
+    ex.timer += dt;
+    f.vx = approach(f.vx, 0, 2200 * dt);
+
+    // Pause Awakening timer during connected execution cutscene so Ult never expires mid-execution!
+    if (ex.phase !== 'windup' && ex.phase !== 'throw' && f.awakeningTimer > 0) {
+      f.awakeningTimer = Math.min(COMBAT_TUNING.AWAKENING_DURATION, f.awakeningTimer + dt);
+      this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.78, dt * 6);
+    }
+
+    // ==================== PHASE 1: 0.50s INTERRUPTIBLE WINDUP ====================
+    if (ex.phase === 'windup') {
+      f.crimsonWallExecPhase = 'windup';
+      f.crimsonWallExecTimer = clamp(ex.timer / 0.5, 0, 1);
+      ex.throwDir = f.facing;
+      ex.bladeX = f.x + f.facing * 26;
+      ex.bladeY = f.y - 54;
+
       f.afterimageSpawnTimer -= dt;
       if (f.afterimageSpawnTimer <= 0) {
-        f.afterimageSpawnTimer = 0.14;
-        this.spawnSparkBurst(f.x + f.facing * 10, f.y - 82, 5, '#ff1f44', 180, -Math.PI * 0.5, 1.4);
+        f.afterimageSpawnTimer = 0.1;
+        this.spawnSparkBurst(ex.bladeX + f.facing * 26, ex.bladeY, 4, '#ff1f44', 180, f.facing === 1 ? 0 : Math.PI, 0.9);
+      }
+
+      if (ex.timer >= 0.5) {
+        // 0.50s complete! NOW start 15.0s cooldown & lock un-interruptible throw!
+        f.skill2Cooldown = 15.0;
+        f.invulnTimer = 0.48;
+        f.crimsonKatanaThrown = true;
+        ex.phase = 'throw';
+        ex.timer = 0;
+        ex.phaseDuration = 0.44;
+        ex.bladeStartX = f.x + ex.throwDir * 30;
+        ex.bladeX = ex.bladeStartX;
+        ex.bladeY = f.y - 54;
+        f.crimsonWallExecPhase = 'throw';
+        f.crimsonWallExecTimer = 0;
+        this.soundQueue.push({ type: 'dash' });
+        this.soundQueue.push({ type: 'swing_heavy' });
+        this.spawnShockwave(ex.bladeX, ex.bladeY, 130, '#ff2a4b', 5.2, 0.2, 1, true);
+        this.spawnSparkBurst(ex.bladeX, ex.bladeY, 14, '#fef08a', 420, ex.throwDir === 1 ? 0 : Math.PI, 0.65);
       }
       return;
     }
 
-    // Stage 2 (1.50s - 1.98s): Explosive downward katana plunge -> ERUPT BLOOD-MOON DUELIST DOMAIN!
-    f.crimsonDomainPhase = 'plunge';
-    const p = clamp((t - 1.5) / 0.48, 0, 1);
-    f.crimsonDomainTimer = p;
-    f.invulnTimer = Math.max(f.invulnTimer, 0.25);
+    // ==================== PHASE 2: KATANA JAVELIN THROW (Unblockable, Double-Jump Dodgeable!) ====================
+    if (ex.phase === 'throw') {
+      f.crimsonWallExecPhase = 'throw';
+      f.crimsonWallExecTimer = clamp(ex.timer / ex.phaseDuration, 0, 1);
+      ex.bladeX += ex.throwDir * 1650 * dt;
 
-    if (!f.hitApplied && p >= 0.22) {
-      f.hitApplied = true;
-      const radius = 285;
-      const centerX = clamp(f.x + f.facing * 26, ARENA.LEFT_WALL + radius + 16, ARENA.RIGHT_WALL - radius - 16);
-      const caught = Math.abs(opp.x - centerX) <= radius + 55;
+      const oppAltitude = ARENA.FLOOR_Y - opp.y;
+      const hitOpp =
+        !f.hitApplied &&
+        opp.invulnTimer <= 0 &&
+        oppAltitude < 148 &&
+        Math.abs(ex.bladeX - opp.x) <= 62;
 
-      this.crimsonDomain.active = true;
-      this.crimsonDomain.ownerSlot = f.slot;
-      this.crimsonDomain.centerX = centerX;
-      this.crimsonDomain.radius = radius;
-      this.crimsonDomain.timer = 7.5;
-      this.crimsonDomain.maxDuration = 7.5;
-      this.crimsonDomain.trappedOpponent = caught;
-      this.crimsonDomain.barrierHitFlash = 0.35;
-      this.crimsonDomain.barrierHitSide = 0;
+      if (hitOpp) {
+        f.hitApplied = true;
+        // REAL spatial wall calculation (ZERO guessing!)
+        ex.targetWallX = ex.throwDir === 1 ? ARENA.RIGHT_WALL - 26 : ARENA.LEFT_WALL + 26;
+        ex.wallPinY = ARENA.FLOOR_Y - 78;
+        ex.impaleStartX = opp.x;
+        ex.impaleStartY = opp.y;
+        const distToWall = Math.abs(ex.targetWallX - opp.x);
+        ex.phaseDuration = clamp(distToWall / 1950, 0.1, 0.45);
+        ex.phase = 'impale_flight';
+        ex.timer = 0;
+        f.crimsonWallExecPhase = 'impale_flight';
+        f.crimsonWallExecTimer = 0;
+        f.actionDuration = 6.5;
+        f.invulnTimer = 4.5;
 
-      f.crimsonDomainBareHand = true;
-      if (caught) {
-        opp.x = clamp(opp.x, centerX - radius + 28, centerX + radius - 28);
-        opp.crimsonDomainDisarmed = true;
+        // Lock victim impaled in chest
+        opp.action = 'hurt';
+        opp.grounded = false;
+        opp.vx = 0;
+        opp.vy = 0;
+        opp.facing = (ex.throwDir === 1 ? -1 : 1) as 1 | -1;
+        opp.crimsonWallPinTimer = 3.5;
+        opp.suspendedTimer = 3.5;
+        opp.hitstunTimer = 3.5;
+
+        // Hit 1: Chest Impale (40 DMG, Unblockable!)
         this.applyHit(f, opp, {
-          damage: 16,
+          damage: 40,
           knockbackX: 0,
-          knockbackY: -120,
+          knockbackY: 0,
           energyGain: 0,
-          hitstop: 0.055,
+          hitstop: 0.045,
           isHeavy: true,
           isFinisher: false,
           piercesBlock: true,
           impactX: opp.x,
-          impactY: opp.y - 46,
-          slashAngle: Math.PI * 0.5,
+          impactY: opp.y - 48,
+          slashAngle: ex.throwDir === 1 ? 0 : Math.PI,
           accentColor: '#ff1f44',
-          hitSound: 'stone_slam',
+          hitSound: 'hit_slash',
           allowParry: false,
         });
+        this.spawnShockwave(opp.x, opp.y - 48, 170, '#ff1f44', 6, 0.24, 1, true);
+        this.spawnSparkBurst(opp.x, opp.y - 48, 18, '#dc2626', 440, ex.throwDir === 1 ? 0 : Math.PI, 0.85);
+        return;
       }
 
-      this.triggerImpactFlash('crimson_black', 3);
-      this.addShake(0.92, 0, 1);
-      this.soundQueue.push({ type: 'eclipse_boom' });
-      this.soundQueue.push({ type: 'stone_slam' });
-      this.spawnStoneCrack('floor', centerX, ARENA.FLOOR_Y, 1.85, true, f.facing);
-      this.spawnMoltenScar(centerX - radius, ARENA.FLOOR_Y + 2, centerX + radius, ARENA.FLOOR_Y + 2, 7.5, 'ground');
-      this.spawnShockwave(centerX, ARENA.FLOOR_Y - 6, radius * 1.15, '#ff1f44', 8, 0.38, 0.32, true);
-      this.spawnShockwave(centerX, ARENA.FLOOR_Y - 6, radius * 0.72, '#fef08a', 5, 0.28, 0.32, true);
-      this.spawnSparkBurst(centerX, ARENA.FLOOR_Y - 12, 26, '#fb923c', 520, -Math.PI * 0.5, 1.8);
-      this.spawnFloatingNumber(centerX, ARENA.FLOOR_Y - 148, 'BLOOD-MOON DOMAIN!', '#ff1f44', 1.32, true);
+      // Whiff check: reached wall or max travel time without hitting -> clean recovery!
+      const hitWallMiss = ex.bladeX <= ARENA.LEFT_WALL + 12 || ex.bladeX >= ARENA.RIGHT_WALL - 12;
+      if (ex.timer >= ex.phaseDuration || hitWallMiss) {
+        ex.active = false;
+        ex.phase = 'none';
+        f.crimsonWallExecPhase = 'none';
+        f.crimsonWallExecTimer = 0;
+        f.crimsonKatanaThrown = false;
+        f.action = 'idle';
+        f.actionTime = 0;
+        f.actionDuration = 0;
+        f.recoveryTimer = 0.22;
+      }
+      return;
     }
 
-    if (t >= f.actionDuration - 0.02) {
-      f.crimsonDomainPhase = 'none';
-      f.crimsonDomainTimer = 0;
+    // ==================== PHASE 3: IMPALED FLIGHT TO ACTUAL ARENA WALL ====================
+    if (ex.phase === 'impale_flight') {
+      f.crimsonWallExecPhase = 'impale_flight';
+      const p = clamp(ex.timer / ex.phaseDuration, 0, 1);
+      f.crimsonWallExecTimer = p;
+      const ease = 1 - Math.pow(1 - p, 2.2);
+      opp.x = ex.impaleStartX + (ex.targetWallX - ex.impaleStartX) * ease;
+      opp.y = ex.impaleStartY + (ex.wallPinY - ex.impaleStartY) * ease;
+      opp.grounded = false;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.crimsonWallPinTimer = Math.max(opp.crimsonWallPinTimer, 1.5);
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 1.5);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 1.5);
+      ex.bladeX = opp.x;
+      ex.bladeY = opp.y - 48;
+
+      if (p >= 1) {
+        // WALL SLAM! Katana pins opponent straight into the wall!
+        ex.phase = 'wall_pin';
+        ex.timer = 0;
+        ex.phaseDuration = 0.58;
+        f.crimsonWallExecPhase = 'wall_pin';
+        f.crimsonWallExecTimer = 0;
+        const wallX = ex.throwDir === 1 ? ARENA.RIGHT_WALL : ARENA.LEFT_WALL;
+        this.spawnStoneCrack('wall', wallX, ex.wallPinY - 46, 1.8, true, ex.throwDir);
+        this.spawnRockDebris(ex.targetWallX, ex.wallPinY - 46, 14, (-ex.throwDir as 1 | -1), 460, true);
+        this.spawnShockwave(ex.targetWallX, ex.wallPinY - 46, 210, '#ff1f44', 7, 0.28, 1, true);
+        this.addShake(0.88, ex.throwDir, 0);
+        this.soundQueue.push({ type: 'stone_slam' });
+        this.soundQueue.push({ type: 'hit_heavy' });
+      }
+      return;
+    }
+
+    // ==================== PHASE 4: WALL-PINNED HELPLESS STRUGGLE + BLINK TELEPORT ====================
+    if (ex.phase === 'wall_pin') {
+      f.crimsonWallExecPhase = 'wall_pin';
+      const p = clamp(ex.timer / ex.phaseDuration, 0, 1);
+      f.crimsonWallExecTimer = p;
+      opp.x = ex.targetWallX;
+      opp.y = ex.wallPinY;
+      opp.grounded = false;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.crimsonWallPinTimer = Math.max(opp.crimsonWallPinTimer, 1.5);
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 1.5);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 1.5);
+      ex.bladeX = ex.targetWallX;
+      ex.bladeY = ex.wallPinY - 48;
+
+      // Blink-teleport right in front of the wall-pinned opponent at p >= 0.42!
+      const standX = ex.targetWallX - ex.throwDir * 66;
+      if (p >= 0.42 && Math.abs(f.x - standX) > 4) {
+        const poseBefore = f.slot === 'player' ? this.playerPose : this.dummyPose;
+        this.spawnAfterimage(poseBefore, f.fighterId, '#ff1f44', 0.28);
+        this.spawnShockwave(f.x, f.y - 46, 110, '#991b1b', 4.5, 0.22, 1, true);
+        f.x = standX;
+        f.y = ARENA.FLOOR_Y;
+        f.grounded = true;
+        f.facing = ex.throwDir;
+        this.soundQueue.push({ type: 'dash' });
+        this.spawnShockwave(f.x, f.y - 46, 125, '#ff1f44', 5, 0.24, 1, true);
+        this.spawnSparkBurst(f.x, f.y - 46, 14, '#dc2626', 320, 0, Math.PI * 2);
+      }
+
+      if (p >= 1) {
+        ex.phase = 'yank_slowmo';
+        ex.timer = 0;
+        ex.phaseDuration = 0.68;
+        f.crimsonWallExecPhase = 'yank_slowmo';
+        f.crimsonWallExecTimer = 0;
+      }
+      return;
+    }
+
+    // ==================== PHASE 5: SLOW-MO BLADE YANK ("PHỤT CÀ CHUA" #1 — 50 DMG) ====================
+    if (ex.phase === 'yank_slowmo') {
+      f.crimsonWallExecPhase = 'yank_slowmo';
+      const p = clamp(ex.timer / ex.phaseDuration, 0, 1);
+      f.crimsonWallExecTimer = p;
+      f.x = ex.targetWallX - ex.throwDir * 66;
+      f.y = ARENA.FLOOR_Y;
+      f.facing = ex.throwDir;
+      opp.x = ex.targetWallX;
+      opp.y = ex.yankApplied ? ex.wallPinY + Math.min(28, (p - 0.32) * 56) : ex.wallPinY;
+      opp.grounded = false;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.crimsonWallPinTimer = Math.max(opp.crimsonWallPinTimer, 1.2);
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 1.2);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 1.2);
+
+      if (!ex.yankApplied && p >= 0.32) {
+        ex.yankApplied = true;
+        f.crimsonKatanaThrown = false;
+        this.triggerSlowMo(0.32, true);
+        this.soundQueue.push({ type: 'hit_slash' });
+        this.soundQueue.push({ type: 'ult_slash' });
+        this.addShake(0.76, -ex.throwDir, 0);
+
+        // Arterial "Phụt cà chua" #1 bursting from chest wound!
+        ex.bloodJetTimer = 0.5;
+        ex.bloodJetX = ex.targetWallX - ex.throwDir * 10;
+        ex.bloodJetY = ex.wallPinY - 48;
+        ex.bloodJetDir = (-ex.throwDir as 1 | -1);
+        ex.bloodJetStrength = 1.05;
+
+        this.applyHit(f, opp, {
+          damage: 50,
+          knockbackX: 0,
+          knockbackY: 0,
+          energyGain: 0,
+          hitstop: 0.05,
+          isHeavy: true,
+          isFinisher: false,
+          piercesBlock: true,
+          impactX: ex.targetWallX,
+          impactY: ex.wallPinY - 48,
+          slashAngle: ex.throwDir === 1 ? Math.PI : 0,
+          accentColor: '#dc2626',
+          hitSound: 'hit_slash',
+          allowParry: false,
+        });
+        this.spawnShockwave(ex.targetWallX, ex.wallPinY - 48, 190, '#dc2626', 6, 0.28, 1, true);
+        this.spawnSparkBurst(ex.targetWallX, ex.wallPinY - 48, 24, '#ef4444', 520, ex.throwDir === 1 ? Math.PI : 0, 0.95);
+      }
+
+      if (p >= 1) {
+        ex.phase = 'flame_cleave';
+        ex.timer = 0;
+        ex.phaseDuration = 0.96;
+        f.crimsonWallExecPhase = 'flame_cleave';
+        f.crimsonWallExecTimer = 0;
+        this.soundQueue.push({ type: 'crimson_lightning' });
+        this.soundQueue.push({ type: 'magma_erupt' });
+      }
+      return;
+    }
+
+    // ==================== PHASE 6: OVERHEAD FLAME IGNITION -> SLOW-MO EXECUTION CLEAVE ("PHỤT CÀ CHUA" #2 — 110 DMG) ====================
+    f.crimsonWallExecPhase = 'flame_cleave';
+    const p = clamp(ex.timer / ex.phaseDuration, 0, 1);
+    f.crimsonWallExecTimer = p;
+    f.x = ex.targetWallX - ex.throwDir * 66;
+    f.y = ARENA.FLOOR_Y;
+    f.facing = ex.throwDir;
+
+    if (p < 0.48) {
+      ex.flameIntensity = clamp(p / 0.42, 0, 1);
+      opp.x = ex.targetWallX;
+      opp.y = ex.wallPinY + 28;
+      opp.grounded = false;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.crimsonWallPinTimer = Math.max(opp.crimsonWallPinTimer, 0.4);
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 0.4);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 0.4);
+    } else {
+      ex.flameIntensity = Math.max(0, 1 - (p - 0.48) * 1.8);
+    }
+
+    if (!ex.cleaveApplied && p >= 0.48) {
+      ex.cleaveApplied = true;
+      opp.crimsonWallPinTimer = 0;
+      opp.suspendedTimer = 0;
+
+      this.triggerImpactFlash('crimson_black', 5);
+      this.triggerSlowMo(COMBAT_TUNING.SLOWMO_FINISHER, true);
+      this.soundQueue.push({ type: 'ult_slash' });
+      this.soundQueue.push({ type: 'eclipse_boom' });
+      this.addShake(1.0, ex.throwDir, 0.4);
+
+      // Massive "Phụt cà chua" #2 + roaring flame execution slash!
+      ex.bloodJetTimer = 0.65;
+      ex.bloodJetX = ex.targetWallX - ex.throwDir * 14;
+      ex.bloodJetY = ex.wallPinY - 22;
+      ex.bloodJetDir = (-ex.throwDir as 1 | -1);
+      ex.bloodJetStrength = 1.5;
+
+      const cx = ex.targetWallX;
+      const cy = ex.wallPinY - 20;
+      this.spawnSlashLine(cx - ex.throwDir * 220, cy - 200, cx + ex.throwDir * 140, cy + 145, 36, '#ff1f44', '#ffffff', 0.36);
+      this.spawnSlashLine(cx - ex.throwDir * 190, cy - 160, cx + ex.throwDir * 130, cy + 120, 20, '#fb923c', '#fef08a', 0.3);
+      this.spawnMoltenScar(cx - ex.throwDir * 160, ARENA.FLOOR_Y + 2, cx + ex.throwDir * 40, ARENA.FLOOR_Y + 2, 8.0, 'ground');
+      this.spawnShockwave(cx, cy, 340, '#ff1f44', 9, 0.38, 1, true);
+      this.spawnShockwave(cx, cy, 240, '#fb923c', 6, 0.3, 1, true);
+      this.spawnSparkBurst(cx, cy, 34, '#fef08a', 640, -ex.throwDir === 1 ? 0 : Math.PI, 1.4);
+
+      // Hit 3 Finisher: 110 DMG (40 + 50 + 110 = 200 DMG exact!)
+      this.applyHit(f, opp, {
+        damage: 110,
+        knockbackX: -ex.throwDir * 660,
+        knockbackY: -360,
+        energyGain: 0,
+        hitstop: COMBAT_TUNING.HITSTOP_HEAVY,
+        isHeavy: true,
+        isFinisher: true,
+        piercesBlock: true,
+        impactX: cx,
+        impactY: cy,
+        slashAngle: ex.throwDir === 1 ? 0.85 : Math.PI - 0.85,
+        accentColor: '#ff1f44',
+        hitSound: 'hit_heavy',
+        allowParry: false,
+      });
+    }
+
+    if (p >= 1) {
+      ex.active = false;
+      ex.phase = 'none';
+      ex.flameIntensity = 0;
+      f.crimsonWallExecPhase = 'none';
+      f.crimsonWallExecTimer = 0;
+      f.crimsonKatanaThrown = false;
+      f.action = 'idle';
+      f.actionTime = 0;
+      f.actionDuration = 0;
+      f.recoveryTimer = 0.24;
     }
   }
 
-  private updateCrimsonDomain(dt: number): void {
-    const dom = this.crimsonDomain;
-    if (!dom.active) {
-      this.player.crimsonDomainBareHand = false;
-      this.player.crimsonDomainDisarmed = false;
-      this.dummy.crimsonDomainBareHand = false;
-      this.dummy.crimsonDomainDisarmed = false;
-      return;
-    }
-
-    const owner = dom.ownerSlot === 'player' ? this.player : this.dummy;
-    const opp = dom.ownerSlot === 'player' ? this.dummy : this.player;
-
-    dom.timer = Math.max(0, dom.timer - dt);
-    dom.barrierHitFlash = Math.max(0, dom.barrierHitFlash - dt);
-
-    if (dom.timer <= 0 || owner.hp <= 0 || opp.hp <= 0 || owner.fighterId !== 'crimson') {
-      dom.active = false;
-      dom.trappedOpponent = false;
-      owner.crimsonDomainBareHand = false;
-      opp.crimsonDomainDisarmed = false;
-      this.spawnShockwave(owner.x, owner.y - 46, 120, '#ff1f44', 4.5, 0.22, 1, true);
-      this.soundQueue.push({ type: 'dash' });
-      return;
-    }
-
-    owner.crimsonDomainBareHand = true;
-    const minX = dom.centerX - dom.radius + 22;
-    const maxX = dom.centerX + dom.radius - 22;
-
-    // If opponent was trapped or enters the circle, lock them inside & strip all skills/ult/weapon!
-    if (dom.trappedOpponent || (opp.x >= minX - 18 && opp.x <= maxX + 18)) {
-      dom.trappedOpponent = true;
-      opp.crimsonDomainDisarmed = true;
-      if (opp.x < minX) {
-        opp.x = minX;
-        if (opp.vx < 0) {
-          opp.vx = 95;
-          dom.barrierHitFlash = 0.28;
-          dom.barrierHitSide = -1;
-          this.spawnSparkBurst(dom.centerX - dom.radius, opp.y - 48, 8, '#ff2a4b', 260, 0, 0.8);
-        }
-      } else if (opp.x > maxX) {
-        opp.x = maxX;
-        if (opp.vx > 0) {
-          opp.vx = -95;
-          dom.barrierHitFlash = 0.28;
-          dom.barrierHitSide = 1;
-          this.spawnSparkBurst(dom.centerX + dom.radius, opp.y - 48, 8, '#ff2a4b', 260, Math.PI, 0.8);
-        }
-      }
-    }
-
-    // Keep Crimson inside the ring while dueling
-    if (owner.x < minX) {
-      owner.x = minX;
-      if (owner.vx < 0) owner.vx = 0;
-    } else if (owner.x > maxX) {
-      owner.x = maxX;
-      if (owner.vx > 0) owner.vx = 0;
+  private updateCrimsonWallExecAmbient(dt: number): void {
+    this.player.crimsonWallPinTimer = Math.max(0, this.player.crimsonWallPinTimer - dt);
+    this.dummy.crimsonWallPinTimer = Math.max(0, this.dummy.crimsonWallPinTimer - dt);
+    if (this.crimsonWallExec.bloodJetTimer > 0) {
+      this.crimsonWallExec.bloodJetTimer = Math.max(0, this.crimsonWallExec.bloodJetTimer - dt);
     }
   }
 
@@ -16165,26 +16418,23 @@ export class DojoSimulation {
     if (this.physicistScene.activeSkill !== 'none' && this.physicistScene.ownerSlot === defender.slot) {
       this.cleanupPhysicistAll();
     }
-    // Interrupt-on-Hit: hitting Crimson during his 1.5s Blood-Moon Domain charge immediately cancels the skill!
-    if (defender.crimsonDomainPhase === 'charge') {
-      defender.crimsonDomainPhase = 'none';
-      defender.crimsonDomainTimer = 0;
+    // Interrupt-on-Hit: hitting Crimson during his 0.50s Wall-Pin Execution windup immediately cancels the skill (NO 15s CD consumed!)
+    if (defender.crimsonWallExecPhase === 'windup') {
+      defender.crimsonWallExecPhase = 'none';
+      defender.crimsonWallExecTimer = 0;
+      defender.crimsonKatanaThrown = false;
+      if (this.crimsonWallExec.ownerSlot === defender.slot) {
+        this.crimsonWallExec.active = false;
+        this.crimsonWallExec.phase = 'none';
+      }
       this.spawnFloatingNumber(defender.x, defender.y - 110, 'INTERRUPTED!', '#fde047', 1.15, true);
     }
-    // Apply outgoing damage modifiers: Real Man debuffs + Crimson Blood-Moon Domain (+20% bare-hand Crimson / -20% disarmed opponent)
+    // Apply outgoing damage dealt reduction from Real Man's Aura Walk (-20% for 60s) & Cancelled on "Z" (-40% for 20s)!
     const auraDmgMult =
       attacker.auraWalkDebuffTimer > 0 ? COMBAT_TUNING.REALMAN_AURA_WALK_DMG_MULT : 1;
     const cancelledZDmgMult =
       attacker.cancelledZDebuffTimer > 0 ? COMBAT_TUNING.REALMAN_Z_DMG_MULT : 1;
-    const domainDmgMult = attacker.crimsonDomainBareHand
-      ? 1.2
-      : attacker.crimsonDomainDisarmed
-        ? 0.8
-        : 1;
-    const effectiveDamage = Math.max(
-      1,
-      Math.round(opts.damage * auraDmgMult * cancelledZDmgMult * domainDmgMult)
-    );
+    const effectiveDamage = Math.max(1, Math.round(opts.damage * auraDmgMult * cancelledZDmgMult));
     const estStun = opts.isFinisher
       ? COMBAT_TUNING.HITSTUN_HEAVY
       : opts.isHeavy
@@ -17367,6 +17617,10 @@ export class DojoSimulation {
       crimsonUltActor.crimsonUltS1Phase !== 'none' &&
       crimsonUltActor.crimsonUltS1Phase !== 'windup' &&
       crimsonUltActor.crimsonUltS1Phase !== 'lunge';
+    const inCrimsonWallExec =
+      this.crimsonWallExec.active &&
+      this.crimsonWallExec.phase !== 'none' &&
+      this.crimsonWallExec.phase !== 'windup';
     const inLockoutGrab = this.lockoutGrab.active;
     const inSuplexGrab = this.americanSuplexGrab.active;
     const inStrengthKnee = this.strengthKneeGrab.active;
@@ -17399,6 +17653,16 @@ export class DojoSimulation {
       } else {
         targetZoom = 1.02;
       }
+    } else if (inCrimsonWallExec) {
+      const ph = this.crimsonWallExec.phase;
+      targetZoom =
+        ph === 'yank_slowmo'
+          ? 1.54
+          : ph === 'flame_cleave'
+          ? 1.44
+          : ph === 'wall_pin'
+          ? 1.42
+          : 1.16;
     } else if (inLockoutGrab) {
       targetZoom = 1.44;
     } else if (inRealManSniperSlowMo) {
@@ -17451,6 +17715,15 @@ export class DojoSimulation {
           : crimsonUltActor.crimsonUltS1Phase === 'vanish_pan'
           ? crimsonUltActor.crimsonUltS1TargetY - 42
           : crimsonUltActor.crimsonUltS1TargetY - 72;
+    } else if (inCrimsonWallExec) {
+      const ex = this.crimsonWallExec;
+      if (ex.phase === 'throw' || ex.phase === 'impale_flight') {
+        focusX = ex.bladeX;
+        focusY = ex.bladeY - 12;
+      } else {
+        focusX = ex.targetWallX - ex.throwDir * 36;
+        focusY = ex.wallPinY - 38;
+      }
     } else if (inLockoutGrab) {
       // Position locked fighters in lower-center so the holographic Target Inspector sits cleanly directly above them
       focusX = this.lockoutGrab.centerX;

@@ -1613,10 +1613,10 @@ export interface FighterState {
   crimsonUltS1Hidden: boolean;
   crimsonUltS1TargetX: number;
   crimsonUltS1TargetY: number;
-  crimsonDomainPhase: 'none' | 'charge' | 'plunge';
-  crimsonDomainTimer: number;
-  crimsonDomainBareHand: boolean;
-  crimsonDomainDisarmed: boolean;
+  crimsonWallExecPhase: CrimsonWallExecPhase;
+  crimsonWallExecTimer: number;
+  crimsonWallPinTimer: number;
+  crimsonKatanaThrown: boolean;
   realManPhase:
     | 'none'
     | 'comb'
@@ -3440,14 +3440,35 @@ export const COMBAT_TUNING = {
   IMPACT_FLASH_FRAMES: 2,
 } as const;
 
-export interface CrimsonDomainState {
+export type CrimsonWallExecPhase =
+  | 'none'
+  | 'windup'
+  | 'throw'
+  | 'impale_flight'
+  | 'wall_pin'
+  | 'yank_slowmo'
+  | 'flame_cleave';
+
+export interface CrimsonWallExecState {
   active: boolean;
   ownerSlot: 'player' | 'opponent';
-  centerX: number;
-  radius: number;
+  phase: CrimsonWallExecPhase;
   timer: number;
-  maxDuration: number;
-  trappedOpponent: boolean;
-  barrierHitFlash: number;
-  barrierHitSide: -1 | 0 | 1;
+  phaseDuration: number;
+  throwDir: 1 | -1;
+  bladeX: number;
+  bladeY: number;
+  bladeStartX: number;
+  targetWallX: number;
+  wallPinY: number;
+  impaleStartX: number;
+  impaleStartY: number;
+  bloodJetTimer: number;
+  bloodJetX: number;
+  bloodJetY: number;
+  bloodJetDir: 1 | -1;
+  bloodJetStrength: number;
+  flameIntensity: number;
+  yankApplied: boolean;
+  cleaveApplied: boolean;
 }

@@ -1802,7 +1802,7 @@ export class DojoRenderer {
     this.drawCrimsonUltS1WorldVfx(ctx, sim.dummy, sim.worldTime);
     this.drawCrimsonUltS1Clones(ctx, sim.player, sim.worldTime);
     this.drawCrimsonUltS1Clones(ctx, sim.dummy, sim.worldTime);
-    this.drawCrimsonDomainVfx(ctx, sim);
+    this.drawCrimsonWallExecVfx(ctx, sim);
 
     if (!isImpactFrame && sim.player.gaggingStunTimer > 0) {
       this.drawGaggingStatusIcon(
@@ -1990,6 +1990,15 @@ export class DojoRenderer {
     }
     if (sim.crimsonUltS1ActiveSlot && !isImpactFrame) {
       this.drawCrimsonUltS1Letterbox(ctx, viewW, viewH, sim);
+    }
+    if (
+      sim.crimsonWallExec.active &&
+      sim.crimsonWallExec.phase !== 'none' &&
+      sim.crimsonWallExec.phase !== 'windup' &&
+      sim.crimsonWallExec.phase !== 'throw' &&
+      !isImpactFrame
+    ) {
+      this.drawCrimsonWallExecLetterbox(ctx, viewW, viewH, sim);
     }
     if (sim.realManZFeed.active && !isImpactFrame) {
       this.drawRealManZFeedOverlay(ctx, viewW, viewH, sim);
@@ -2575,218 +2584,318 @@ export class DojoRenderer {
     ctx.restore();
   }
 
-  private drawCrimsonDomainVfx(ctx: CanvasRenderingContext2D, sim: DojoSimulation): void {
+  private drawCrimsonWallExecVfx(ctx: CanvasRenderingContext2D, sim: DojoSimulation): void {
+    const ex = sim.crimsonWallExec;
     const t = sim.worldTime;
 
-    // 1. Charge-up vortex around Crimson during 1.5s two-handed overhead hilt charge
-    for (const f of [sim.player, sim.dummy]) {
-      if (f.fighterId === 'crimson' && f.crimsonDomainPhase === 'charge') {
-        const p = f.crimsonDomainTimer;
-        const cx = f.x + f.facing * 12;
-        const cy = f.y - 78;
+    // 1. Arterial "Phụt Cà Chua" Multi-Layer Blood Fountain (renders even briefly after cleave ends!)
+    if (ex.bloodJetTimer > 0) {
+      const p = Math.min(1, ex.bloodJetTimer / 0.55);
+      const bx = ex.bloodJetX;
+      const by = ex.bloodJetY;
+      const dir = ex.bloodJetDir;
+      const str = ex.bloodJetStrength;
+
+      ctx.save();
+      // Layer A: Soft crimson mist billow around wound
+      const mistR = (44 + (1 - p) * 58) * str;
+      const mistG = ctx.createRadialGradient(bx + dir * 24, by, 4, bx + dir * 24, by, mistR);
+      mistG.addColorStop(0, `rgba(185, 28, 28, ${(0.62 * p).toFixed(3)})`);
+      mistG.addColorStop(0.55, `rgba(127, 29, 29, ${(0.34 * p).toFixed(3)})`);
+      mistG.addColorStop(1, 'rgba(69, 10, 10, 0)');
+      ctx.fillStyle = mistG;
+      ctx.beginPath();
+      ctx.arc(bx + dir * 24, by, mistR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Layer B: High-velocity directional arterial spray jets streaking outward
+      const jetCount = Math.round(12 * str);
+      for (let i = 0; i < jetCount; i++) {
+        const spread = ((seededNoise(i, 11) - 0.5) * 1.15);
+        const speed = (110 + seededNoise(i, 19) * 180) * str;
+        const age = 1 - p;
+        const jx = bx + dir * Math.cos(spread) * speed * (0.25 + age * 0.85);
+        const jy = by + Math.sin(spread) * speed * (0.25 + age * 0.7) + age * age * 95;
+        const tailX = bx + dir * Math.cos(spread) * speed * Math.max(0, age * 0.45);
+        const tailY = by + Math.sin(spread) * speed * Math.max(0, age * 0.35) + age * age * 28;
+
+        ctx.globalAlpha = Math.min(1, p * 1.15);
+        ctx.strokeStyle = i % 3 === 0 ? '#EF4444' : i % 2 === 0 ? '#DC2626' : '#7F1D1D';
+        ctx.lineWidth = (2.2 + (i % 4) * 1.3) * p;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(jx, jy);
+        ctx.stroke();
+
+        // Gravity droplet head
+        ctx.fillStyle = i % 2 === 0 ? '#DC2626' : '#991B1B';
+        ctx.beginPath();
+        ctx.arc(jx, jy, (2.4 + (i % 3) * 1.4) * p, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Layer C: Wall splatter streaks clinging behind pinned opponent
+      const wallX = ex.throwDir === 1 ? ARENA.RIGHT_WALL - 8 : ARENA.LEFT_WALL + 8;
+      ctx.globalAlpha = 0.72 * p;
+      ctx.fillStyle = '#7F1D1D';
+      for (let s = 0; s < 6; s++) {
+        const sy = by + (s - 2.5) * 18;
+        ctx.beginPath();
+        ctx.ellipse(wallX, sy + (1 - p) * 26, 4 + (s % 3) * 2, 12 + (s % 2) * 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (!ex.active || ex.phase === 'none') return;
+    const owner = ex.ownerSlot === 'player' ? sim.player : sim.dummy;
+    const ownerPose = ex.ownerSlot === 'player' ? sim.playerPose : sim.dummyPose;
+    const dir = ex.throwDir;
+
+    ctx.save();
+
+    // 2. Windup (0.0s - 0.50s): Forward-pointing pressure rings & converging energy ahead of katana tip
+    if (ex.phase === 'windup') {
+      const p = owner.crimsonWallExecTimer;
+      const tipX = ex.bladeX + dir * 48;
+      const tipY = ex.bladeY;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.35 + p * 0.55;
+      ctx.strokeStyle = '#FF1F44';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(tipX, tipY, 8 + p * 8, 22 + p * 14, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(tipX - dir * 18, tipY);
+      ctx.lineTo(tipX + dir * (48 + p * 42), tipY);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Thrown / Impaled / Wall-Pinned Katana (rendered in world-space while out of Crimson's hand!)
+    if (
+      ex.phase === 'throw' ||
+      ex.phase === 'impale_flight' ||
+      ex.phase === 'wall_pin' ||
+      (ex.phase === 'yank_slowmo' && !ex.yankApplied)
+    ) {
+      const kx = ex.bladeX;
+      const ky = ex.bladeY;
+
+      // Blazing crimson mach trail behind flying katana
+      if (ex.phase === 'throw' || ex.phase === 'impale_flight') {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-
-        // Converging crimson-gold energy wisps spiraling into the raised hilt
-        for (let i = 0; i < 6; i++) {
-          const ang = t * 5.2 + (i / 6) * Math.PI * 2;
-          const rOuter = 68 - p * 34;
-          const sx = cx + Math.cos(ang) * rOuter;
-          const sy = cy + Math.sin(ang) * rOuter * 0.72;
-          ctx.globalAlpha = 0.35 + p * 0.55;
-          ctx.strokeStyle = i % 2 === 0 ? '#FF1F44' : '#FB923C';
-          ctx.lineWidth = 2.6 + p * 2.2;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(sx, sy);
-          ctx.quadraticCurveTo(cx + Math.cos(ang + 0.6) * 24, cy + Math.sin(ang + 0.6) * 18, cx, cy);
-          ctx.stroke();
-        }
-
-        // Pulsing floor domain preview ring expanding under Crimson's feet
-        const previewR = 75 + p * 210;
-        ctx.globalAlpha = 0.24 + p * 0.48;
-        ctx.strokeStyle = '#FF2A4B';
-        ctx.lineWidth = 3.2;
-        ctx.setLineDash([18, 12]);
+        const trailLen = ex.phase === 'impale_flight' ? 165 : 135;
+        const tg = ctx.createLinearGradient(kx - dir * trailLen, ky, kx + dir * 24, ky);
+        tg.addColorStop(0, 'rgba(255, 31, 68, 0)');
+        tg.addColorStop(0.65, 'rgba(255, 31, 68, 0.72)');
+        tg.addColorStop(1, 'rgba(255, 255, 255, 0.96)');
+        ctx.strokeStyle = tg;
+        ctx.lineWidth = 16;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.ellipse(f.x + f.facing * 18, ARENA.FLOOR_Y - 2, previewR, previewR * 0.12, 0, 0, Math.PI * 2);
+        ctx.moveTo(kx - dir * trailLen, ky);
+        ctx.lineTo(kx + dir * 22, ky);
         ctx.stroke();
-        ctx.setLineDash([]);
+
+        // Mach shock-cone ring around flying tip
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(kx + dir * 18, ky, 7, 22, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw the actual horizontal Katana lodged straight through chest / flying!
+      ctx.save();
+      ctx.translate(kx, ky);
+      if (dir === -1) ctx.scale(-1, 1);
+
+      // Blade (steel core + glowing crimson edge)
+      ctx.fillStyle = '#E2E8F0';
+      ctx.beginPath();
+      ctx.moveTo(-26, -2.2);
+      ctx.lineTo(36, -1.6);
+      ctx.lineTo(44, 0);
+      ctx.lineTo(36, 2.2);
+      ctx.lineTo(-26, 2.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#FF2A4B';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Gold tsuba guard & crimson-wrapped tsuka hilt protruding in front of chest (where victim's 2 hands clutch!)
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(-26, -9);
+      ctx.lineTo(-26, 9);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#991B1B';
+      ctx.lineWidth = 4.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-26, 0);
+      ctx.lineTo(-46, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Flame Cleave: Temperature-ramped ROARING FIRE on Crimson's overhead katana + 220-deg blazing execution arc!
+    if (ex.phase === 'flame_cleave') {
+      const p = owner.crimsonWallExecTimer;
+      if (ex.flameIntensity > 0.04) {
+        const bx = ownerPose.swordBase.x;
+        const by = ownerPose.swordBase.y;
+        const tx = ownerPose.swordTip.x;
+        const ty = ownerPose.swordTip.y;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        // Buoyancy-driven roaring flame tongues along the katana blade (white-hot -> yellow -> orange -> crimson!)
+        for (let k = 0; k < 8; k++) {
+          const frac = k / 7;
+          const fx = bx + (tx - bx) * frac;
+          const fy = by + (ty - by) * frac;
+          const rise = (16 + Math.sin(t * 28 + k * 1.9) * 9 + frac * 14) * ex.flameIntensity;
+          const sway = Math.cos(t * 22 + k * 2.4) * 7;
+
+          // Outer crimson flame plume
+          ctx.globalAlpha = 0.72 * ex.flameIntensity;
+          ctx.fillStyle = '#FF1F44';
+          ctx.beginPath();
+          ctx.moveTo(fx - 9, fy);
+          ctx.quadraticCurveTo(fx + sway, fy - rise * 1.25, fx + sway * 0.6, fy - rise * 1.65);
+          ctx.quadraticCurveTo(fx + 10, fy - rise * 0.6, fx + 9, fy);
+          ctx.closePath();
+          ctx.fill();
+
+          // Mid orange-gold flame core
+          ctx.globalAlpha = 0.85 * ex.flameIntensity;
+          ctx.fillStyle = '#FB923C';
+          ctx.beginPath();
+          ctx.moveTo(fx - 5, fy);
+          ctx.quadraticCurveTo(fx + sway * 0.5, fy - rise * 0.85, fx + sway * 0.3, fy - rise * 1.1);
+          ctx.quadraticCurveTo(fx + 5, fy - rise * 0.4, fx + 5, fy);
+          ctx.closePath();
+          ctx.fill();
+
+          // White-hot blade spine core
+          ctx.globalAlpha = 0.95 * ex.flameIntensity;
+          ctx.fillStyle = '#FEF08A';
+          ctx.beginPath();
+          ctx.arc(fx, fy, 4.2 * ex.flameIntensity, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Massive 220-deg blazing flame-and-blood crescent cleave arc on contact!
+      if (p >= 0.44 && p <= 0.96) {
+        const aAlpha = Math.sin(((p - 0.44) / 0.52) * Math.PI);
+        ctx.save();
+        ctx.translate(ex.targetWallX - dir * 34, ex.wallPinY - 24);
+        if (dir === -1) ctx.scale(-1, 1);
+        ctx.globalCompositeOperation = 'lighter';
+
+        ctx.globalAlpha = aAlpha * 0.88;
+        ctx.strokeStyle = '#FF1F44';
+        ctx.lineWidth = 34;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 0, 118, -2.5, 0.95, false);
+        ctx.stroke();
+
+        ctx.globalAlpha = aAlpha * 0.92;
+        ctx.strokeStyle = '#FB923C';
+        ctx.lineWidth = 16;
+        ctx.beginPath();
+        ctx.arc(0, 0, 120, -2.35, 0.88, false);
+        ctx.stroke();
+
+        ctx.globalAlpha = aAlpha;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 122, -2.1, 0.8, false);
+        ctx.stroke();
         ctx.restore();
       }
     }
 
-    // 2. Active Blood-Moon Duelist Domain Ring (3D perspective rune floor + planted katana + crimson barrier curtains!)
-    const dom = sim.crimsonDomain;
-    if (!dom.active) return;
+    ctx.restore();
+  }
 
-    const cx = dom.centerX;
-    const r = dom.radius;
-    const fy = ARENA.FLOOR_Y;
-    const fadeOut = dom.timer < 0.75 ? dom.timer / 0.75 : 1;
+  private drawCrimsonWallExecLetterbox(
+    ctx: CanvasRenderingContext2D,
+    viewW: number,
+    viewH: number,
+    sim: DojoSimulation
+  ): void {
+    const ex = sim.crimsonWallExec;
+    const owner = ex.ownerSlot === 'player' ? sim.player : sim.dummy;
+    const p = owner.crimsonWallExecTimer;
+    const barEase =
+      ex.phase === 'impale_flight'
+        ? Math.min(1, p * 2.5)
+        : ex.phase === 'flame_cleave' && p > 0.72
+        ? Math.max(0, 1 - (p - 0.72) / 0.28)
+        : 1;
+    const barH = Math.round(52 * barEase);
 
     ctx.save();
+    // Dark crimson cinema tension vignette
+    const vig = ctx.createRadialGradient(
+      viewW * 0.5,
+      viewH * 0.5,
+      Math.min(viewW, viewH) * 0.25,
+      viewW * 0.5,
+      viewH * 0.5,
+      Math.max(viewW, viewH) * 0.72
+    );
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, `rgba(45, 4, 12, ${(0.56 * barEase).toFixed(3)})`);
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, viewW, viewH);
 
-    // 2a. Dark scorched inner sanctum floor ellipse
-    const floorGrad = ctx.createRadialGradient(cx, fy, 12, cx, fy, r);
-    floorGrad.addColorStop(0, `rgba(185, 28, 28, ${(0.34 * fadeOut).toFixed(3)})`);
-    floorGrad.addColorStop(0.68, `rgba(69, 10, 18, ${(0.28 * fadeOut).toFixed(3)})`);
-    floorGrad.addColorStop(1, `rgba(255, 31, 68, ${(0.42 * fadeOut).toFixed(3)})`);
-    ctx.fillStyle = floorGrad;
-    ctx.beginPath();
-    ctx.ellipse(cx, fy, r, 34, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 2b. Counter-rotating calligraphic crimson rune arcs (brush-stroke broken segments, NOT a plain geometric ring!)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (let ring = 0; ring < 2; ring++) {
-      const rx = ring === 0 ? r : r * 0.74;
-      const ry = ring === 0 ? 34 : 24;
-      const dir = ring === 0 ? 1 : -1;
-      const segs = ring === 0 ? 10 : 7;
-      for (let s = 0; s < segs; s++) {
-        const a0 = t * (0.65 + ring * 0.45) * dir + (s / segs) * Math.PI * 2;
-        const a1 = a0 + (Math.PI * 2) / segs * 0.62;
-        ctx.globalAlpha = (ring === 0 ? 0.78 : 0.48) * fadeOut;
-        ctx.strokeStyle = ring === 0 ? '#FF1F44' : '#FB923C';
-        ctx.lineWidth = ring === 0 ? 4.2 : 2.2;
-        ctx.lineCap = 'round';
+    // Radial anime speed-lines during yank_slowmo & flame_cleave
+    if (ex.phase === 'yank_slowmo' || ex.phase === 'flame_cleave') {
+      const cx = viewW * 0.5;
+      const cy = viewH * 0.5;
+      const maxR = Math.hypot(cx, cy);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 28; i++) {
+        const a = (i / 28) * Math.PI * 2 + Math.sin(sim.worldTime * 18 + i * 2.7) * 0.03;
+        const innerR = maxR * (0.48 + ((i * 29) % 17) * 0.015);
+        ctx.globalAlpha = (ex.phase === 'flame_cleave' ? 0.34 : 0.2) * barEase;
+        ctx.strokeStyle = i % 3 === 0 ? '#FEF08A' : '#FF1F44';
+        ctx.lineWidth = i % 4 === 0 ? 2.6 : 1.4;
         ctx.beginPath();
-        ctx.ellipse(cx, fy, rx, ry, 0, a0, a1);
+        ctx.moveTo(cx + Math.cos(a) * innerR, cy + Math.sin(a) * innerR);
+        ctx.lineTo(cx + Math.cos(a) * maxR, cy + Math.sin(a) * maxR);
         ctx.stroke();
       }
-    }
-
-    // 2c. Vertical Crimson Energy Barrier Curtains at left & right edges (centerX ± radius)
-    const drawBarrierWall = (wx: number, side: -1 | 1) => {
-      const hitBoost = dom.barrierHitFlash > 0 && (dom.barrierHitSide === side || dom.barrierHitSide === 0) ? dom.barrierHitFlash / 0.28 : 0;
-      const wallH = 215 + Math.sin(t * 9 + side) * 12 + hitBoost * 38;
-      const wGrad = ctx.createLinearGradient(wx, fy, wx, fy - wallH);
-      wGrad.addColorStop(0, `rgba(255, 31, 68, ${((0.68 + hitBoost * 0.32) * fadeOut).toFixed(3)})`);
-      wGrad.addColorStop(0.55, `rgba(220, 38, 38, ${((0.28 + hitBoost * 0.35) * fadeOut).toFixed(3)})`);
-      wGrad.addColorStop(1, 'rgba(255, 31, 68, 0)');
-      ctx.fillStyle = wGrad;
-      ctx.fillRect(wx - 12 - hitBoost * 6, fy - wallH, 24 + hitBoost * 12, wallH);
-
-      // Wavy rising energy filament inside barrier wall
-      ctx.globalAlpha = (0.72 + hitBoost * 0.28) * fadeOut;
-      ctx.strokeStyle = hitBoost > 0.2 ? '#FFFFFF' : '#FDA4AF';
-      ctx.lineWidth = 2.4 + hitBoost * 2.4;
-      ctx.beginPath();
-      ctx.moveTo(wx, fy);
-      for (let step = 1; step <= 6; step++) {
-        const sy = fy - (step / 6) * wallH;
-        const sx = wx + Math.sin(t * 14 + step * 1.3 + side) * (5 + hitBoost * 4);
-        ctx.lineTo(sx, sy);
-      }
-      ctx.stroke();
-    };
-    drawBarrierWall(cx - r, -1);
-    drawBarrierWall(cx + r, 1);
-
-    // Rising embers across the domain perimeter
-    for (let e = 0; e < 12; e++) {
-      const ex = cx + ((seededNoise(e, 7) - 0.5) * 2) * r;
-      const ey = fy - ((t * (42 + (e % 4) * 18) + e * 33) % 165);
-      ctx.globalAlpha = (0.45 + 0.4 * Math.sin(t * 8 + e)) * fadeOut;
-      ctx.fillStyle = e % 3 === 0 ? '#FEF08A' : '#FF2A4B';
-      ctx.beginPath();
-      ctx.arc(ex, ey, 1.8 + (e % 2), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    // 2d. Planted Crimson Katana physically embedded upright in the center of the Domain!
-    ctx.save();
-    ctx.translate(cx, fy);
-    ctx.rotate(-0.07);
-    ctx.globalAlpha = fadeOut;
-
-    // Glowing molten ground pool around embedded blade tip
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const bladeGlow = ctx.createRadialGradient(0, -18, 2, 0, -18, 44);
-    bladeGlow.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
-    bladeGlow.addColorStop(0.45, 'rgba(255, 31, 68, 0.55)');
-    bladeGlow.addColorStop(1, 'rgba(255, 31, 68, 0)');
-    ctx.fillStyle = bladeGlow;
-    ctx.beginPath();
-    ctx.arc(0, -18, 44, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Steel katana blade driven into the floor
-    ctx.fillStyle = '#E2E8F0';
-    ctx.beginPath();
-    ctx.moveTo(-2.4, 2);
-    ctx.lineTo(-3.2, -52);
-    ctx.lineTo(2.4, -52);
-    ctx.lineTo(1.8, 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#FF2A4B';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-
-    // Forged gold tsuba guard + crimson-wrapped tsuka hilt
-    ctx.strokeStyle = '#F59E0B';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(-9, -52);
-    ctx.lineTo(9, -52);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#991B1B';
-    ctx.lineWidth = 4.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, -52);
-    ctx.lineTo(0, -72);
-    ctx.stroke();
-
-    // Flowing crimson cloth ribbon tied to the planted katana hilt
-    ctx.strokeStyle = '#FF1F44';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(0, -70);
-    ctx.quadraticCurveTo(
-      18,
-      -76 + Math.sin(t * 11) * 7,
-      36,
-      -64 + Math.cos(t * 9) * 9
-    );
-    ctx.stroke();
-    ctx.restore();
-
-    // 2e. Subtle overhead status tags for Crimson (+20% FIST) & Disarmed Opponent (-20% FIST ONLY)
-    const drawBadge = (bx: number, by: number, text: string, bg: string, fg: string) => {
-      ctx.save();
-      ctx.globalAlpha = 0.88 * fadeOut;
-      ctx.font = 'bold 10px ui-sans-serif, system-ui, sans-serif';
-      const w = ctx.measureText(text).width + 12;
-      ctx.fillStyle = bg;
-      ctx.fillRect(bx - w * 0.5, by - 9, w, 16);
-      ctx.strokeStyle = fg;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bx - w * 0.5, by - 9, w, 16);
-      ctx.fillStyle = fg;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(text, bx, by - 1);
       ctx.restore();
-    };
-    const owner = dom.ownerSlot === 'player' ? sim.player : sim.dummy;
-    const opp = dom.ownerSlot === 'player' ? sim.dummy : sim.player;
-    const closeBadges = Math.abs(owner.x - opp.x) < 126;
-    if (owner.crimsonDomainBareHand) {
-      drawBadge(owner.x, owner.y - 108, 'FIST +20%', 'rgba(69,10,18,0.86)', '#FEF08A');
-    }
-    if (opp.crimsonDomainDisarmed) {
-      drawBadge(opp.x, opp.y - (closeBadges ? 128 : 108), 'DISARMED -20%', 'rgba(15,23,42,0.88)', '#FDA4AF');
     }
 
+    // Cinematic black letterbox bars with crimson trim
+    ctx.fillStyle = '#050203';
+    ctx.fillRect(0, 0, viewW, barH);
+    ctx.fillRect(0, viewH - barH, viewW, barH);
+    if (barH > 4) {
+      ctx.fillStyle = 'rgba(255, 31, 68, 0.78)';
+      ctx.fillRect(0, barH - 1.5, viewW, 1.5);
+      ctx.fillRect(0, viewH - barH, viewW, 1.5);
+    }
     ctx.restore();
   }
 
@@ -3791,7 +3900,7 @@ export class DojoRenderer {
       ctx.restore();
 
       // 2. Giant Flaming Sword Projection during Crimson Meteor Descent (Awakened Skill 2)
-      if (!isImpactFrame && fighter.action === 'skill2' && fighter.awakeningTimer > 0 && fighter.crimsonDomainPhase === 'none') {
+      if (!isImpactFrame && fighter.action === 'skill2' && fighter.awakeningTimer > 0 && fighter.crimsonWallExecPhase === 'none') {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.translate(pose.handR.x, pose.handR.y);
@@ -8077,22 +8186,6 @@ export class DojoRenderer {
       ctx.moveTo(pose.head.x - 9.8, pose.head.y - 3.2);
       ctx.lineTo(pose.head.x + 9.8, pose.head.y - 3.2);
       ctx.stroke();
-    }
-    if (fighterId === 'crimson' && fighter?.crimsonDomainBareHand && drawRim) {
-      // Blazing crimson bare-hand duelist fist aura (+20% damage!)
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      for (const h of [pose.handL, pose.handR]) {
-        const g = ctx.createRadialGradient(h.x, h.y, 1, h.x, h.y, 15);
-        g.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
-        g.addColorStop(0.45, 'rgba(255, 31, 68, 0.65)');
-        g.addColorStop(1, 'rgba(255, 31, 68, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(h.x, h.y, 15, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
     }
     if (fighterId === 'crimson' && pose.hasSword) {
 

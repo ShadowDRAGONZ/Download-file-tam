@@ -565,25 +565,25 @@ test('Phase 6A: Crimson 4.5s Unskippable 3-Act Awakening Cutscene -> 10s Mode (X
     'Reworked Awakened S1 aerial ambush must deal full burst damage'
   );
 
-  // Awakened Skill 2 (Rework Package D): Blood-Moon Duelist Domain (1.5s two-handed charge -> floor plunge -> bare-hand ring!)
+  // Awakened Skill 2 (v2.5.0 Rework): Crimson Wall-Pin Execution (0.5s interruptible windup -> 15s CD -> 200 DMG wall-pin execution!)
   sim.hitstopTimer = 0;
   sim.slowMoTimer = 0;
   sim.player.action = 'idle';
   sim.player.recoveryTimer = 0;
   sim.player.finisherRecoveryActive = false;
   sim.player.x = 780;
-  sim.dummy.x = 940;
+  sim.dummy.x = 960;
   sim.dummy.y = ARENA.FLOOR_Y;
   sim.dummy.grounded = true;
   sim.player.facing = 1;
-  const hpBeforeDomain = sim.dummy.hp;
+  const hpBeforeExec = sim.dummy.hp;
   stepFrames(sim, 1, { skill2JustPressed: true });
-  assert.equal(sim.player.crimsonDomainPhase, 'charge', 'Awakened S2 must enter 1.5s two-handed hilt charge');
-  stepFrames(sim, 108);
-  assert.equal(sim.crimsonDomain.active, true, 'Awakened S2 plunge must activate Blood-Moon Duelist Domain');
-  assert.equal(sim.player.crimsonDomainBareHand, true, 'Crimson must switch to bare-hand (+20%) inside Domain');
-  assert.equal(sim.dummy.crimsonDomainDisarmed, true, 'Trapped opponent must be disarmed (-20%, skills/ult locked)');
-  assert.ok(sim.dummy.hp < hpBeforeDomain, 'Domain plunge shockwave must damage trapped opponent');
+  assert.equal(sim.player.crimsonWallExecPhase, 'windup', 'Awakened S2 must begin 0.50s interruptible windup');
+  assert.equal(sim.player.skill2Cooldown, 0, '15.0s cooldown must NOT start during the 0.50s windup');
+  stepFrames(sim, 34);
+  assert.ok(sim.player.skill2Cooldown >= 14.8, '15.0s cooldown must activate right after 0.50s windup completes');
+  stepFrames(sim, 220);
+  assert.equal(hpBeforeExec - sim.dummy.hp, 200, `Wall-Pin Execution must deal exact 200 DMG total (got ${hpBeforeExec - sim.dummy.hp})`);
 });
 
 test('Phase 6B: Azure 4.5s Dragon Cutscene -> 10s Mode (Afterimage Rush, 15-Shot Ten-Thousand Dragon Fist, World-Breaker Stomp, ZERO slash arcs)', () => {
@@ -5141,25 +5141,23 @@ test('92. Crimson Rework Package C: Awakened S1 lunge can be cleanly dodged by D
   assert.equal(sim.dummy.hp, startHp, 'Dodged opponent must take zero damage');
 });
 
-test('93. Crimson Rework Package D: Awakened S2 1.5s charge is interrupted if Crimson takes a hit', () => {
+test('93. Crimson Ult S2 v2.5.0: 0.50s windup is interruptible (NO 15s CD consumed), and Double-Jump dodges thrown katana', () => {
   const sim = new DojoSimulation();
   sim.selectFighter('crimson', true);
   sim.setPhase('playing');
   sim.player.awakeningTimer = 10;
   sim.player.x = 800;
-  sim.dummy.x = 890;
+  sim.dummy.x = 900;
   sim.dummy.facing = -1;
   sim.player.facing = 1;
 
+  // A) Hit during 0.50s windup -> cancels cleanly with ZERO 15s CD consumed!
   stepFrames(sim, 1, { skill2JustPressed: true });
-  assert.equal(sim.player.crimsonDomainPhase, 'charge', 'Must begin 1.5s charge phase');
-  stepFrames(sim, 30);
-  assert.equal(sim.player.crimsonDomainPhase, 'charge', 'Must still be charging at 0.5s');
-
-  // Opponent hits Crimson mid-charge -> MUST interrupt and cancel Domain!
+  assert.equal(sim.player.crimsonWallExecPhase, 'windup');
+  stepFrames(sim, 15);
   (sim as any).applyHit(sim.dummy, sim.player, {
     damage: 14,
-    knockbackX: -120,
+    knockbackX: -100,
     knockbackY: 0,
     energyGain: 0,
     hitstop: 0.02,
@@ -5173,81 +5171,62 @@ test('93. Crimson Rework Package D: Awakened S2 1.5s charge is interrupted if Cr
     hitSound: 'hit_punch',
     allowParry: false,
   });
-  assert.equal(sim.player.crimsonDomainPhase, 'none', 'Taking a hit during 1.5s charge must cancel Domain');
-  stepFrames(sim, 90);
-  assert.equal(sim.crimsonDomain.active, false, 'Interrupted charge must NEVER spawn the Domain ring');
+  assert.equal(sim.player.crimsonWallExecPhase, 'none', 'Hit during 0.50s windup must interrupt skill');
+  assert.equal(sim.player.skill2Cooldown, 0, 'Interrupted windup must NOT trigger 15.0s cooldown');
+
+  // B) Double-Jump high overhead (>= 148px) dodges the thrown katana cleanly (no ghost cutscene!)
+  sim.player.action = 'idle';
+  sim.player.hitstunTimer = 0;
+  sim.player.recoveryTimer = 0;
+  sim.player.x = 760;
+  sim.dummy.x = 960;
+  sim.dummy.y = ARENA.FLOOR_Y - 195;
+  sim.dummy.grounded = false;
+  sim.dummy.vy = 0;
+  const hpBeforeDodge = sim.dummy.hp;
+  stepFrames(sim, 1, { skill2JustPressed: true });
+  for (let i = 0; i < 65; i++) {
+    sim.dummy.y = ARENA.FLOOR_Y - 195;
+    sim.dummy.vy = 0;
+    stepFrames(sim, 1);
+  }
+  assert.equal(sim.dummy.hp, hpBeforeDodge, 'Double-Jump overhead must cleanly dodge thrown katana');
+  assert.equal(sim.crimsonWallExec.active, false, 'Whiffed throw must recover cleanly without ghost cutscene');
 });
 
-test('94. Crimson Rework Package D: Blood-Moon Domain traps opponent inside ring, strips skills/ult, applies +20%/-20% dmg, and expires cleanly', () => {
+test('94. Crimson Ult S2 v2.5.0: Unblockable throw impales chest, slams into ACTUAL arena wall, deals exact 200 DMG & pauses Awakened timer', () => {
   const sim = new DojoSimulation();
   sim.selectFighter('crimson', true);
   sim.setPhase('playing');
-  sim.player.awakeningTimer = 10;
-  sim.player.x = 820;
-  sim.dummy.x = 960;
+  sim.player.awakeningTimer = 8.0;
+  sim.player.x = 720;
+  sim.dummy.x = 940;
   sim.dummy.y = ARENA.FLOOR_Y;
   sim.dummy.grounded = true;
-  sim.dummy.energy = 100;
+  sim.dummy.action = 'block'; // Must pierce block!
   sim.player.facing = 1;
 
+  const hpStart = sim.dummy.hp;
+  let sawWallPin = false;
+  let sawYank = false;
+  let sawFlameCleave = false;
+  let pinnedWallX = 0;
+
   stepFrames(sim, 1, { skill2JustPressed: true });
-  stepFrames(sim, 112);
-  assert.equal(sim.crimsonDomain.active, true, 'Domain must activate after 1.5s charge + plunge');
-  assert.equal(sim.crimsonDomain.trappedOpponent, true, 'Nearby opponent must be trapped inside ring');
-  assert.equal(sim.dummy.crimsonDomainDisarmed, true, 'Trapped opponent must be disarmed');
-  assert.equal(sim.player.crimsonDomainBareHand, true, 'Crimson must be bare-handed (+20%)');
+  for (let i = 0; i < 240; i++) {
+    stepFrames(sim, 1);
+    if (sim.crimsonWallExec.phase === 'wall_pin') {
+      sawWallPin = true;
+      pinnedWallX = sim.dummy.x;
+    }
+    if (sim.crimsonWallExec.phase === 'yank_slowmo') sawYank = true;
+    if (sim.crimsonWallExec.phase === 'flame_cleave') sawFlameCleave = true;
+  }
 
-  // Trying to escape far outside the ring must clamp opponent back inside boundary!
-  sim.dummy.x = sim.crimsonDomain.centerX + sim.crimsonDomain.radius + 220;
-  sim.dummy.vx = 500;
-  stepFrames(sim, 2);
-  assert.ok(
-    sim.dummy.x <= sim.crimsonDomain.centerX + sim.crimsonDomain.radius - 20,
-    `Trapped opponent must NOT escape ring (x=${sim.dummy.x})`
-  );
-
-  // Verify +20% Crimson bare-hand damage & -20% Disarmed opponent damage
-  const dHpBefore = sim.dummy.hp;
-  (sim as any).applyHit(sim.player, sim.dummy, {
-    damage: 100,
-    knockbackX: 0,
-    knockbackY: 0,
-    energyGain: 0,
-    hitstop: 0,
-    isHeavy: false,
-    isFinisher: false,
-    piercesBlock: true,
-    impactX: sim.dummy.x,
-    impactY: sim.dummy.y - 46,
-    slashAngle: 0,
-    accentColor: '#ff1f44',
-    hitSound: 'hit_punch',
-    allowParry: false,
-  });
-  assert.equal(dHpBefore - sim.dummy.hp, 120, 'Crimson bare-hand inside Domain must deal +20% damage');
-
-  const pHpBefore = sim.player.hp;
-  (sim as any).applyHit(sim.dummy, sim.player, {
-    damage: 100,
-    knockbackX: 0,
-    knockbackY: 0,
-    energyGain: 0,
-    hitstop: 0,
-    isHeavy: false,
-    isFinisher: false,
-    piercesBlock: true,
-    impactX: sim.player.x,
-    impactY: sim.player.y - 46,
-    slashAngle: 0,
-    accentColor: '#38bdf8',
-    hitSound: 'hit_punch',
-    allowParry: false,
-  });
-  assert.equal(pHpBefore - sim.player.hp, 80, 'Disarmed opponent inside Domain must deal -20% damage');
-
-  // Advance past 7.5s duration -> Domain expires cleanly and restores weapons/skills
-  stepFrames(sim, 470);
-  assert.equal(sim.crimsonDomain.active, false, 'Domain must expire after 7.5s');
-  assert.equal(sim.player.crimsonDomainBareHand, false, 'Crimson katana must return after Domain ends');
-  assert.equal(sim.dummy.crimsonDomainDisarmed, false, 'Opponent disarm must clear after Domain ends');
+  assert.equal(sawWallPin, true, 'Must reach wall_pin phase with victim pinned against actual wall');
+  assert.ok(Math.abs(pinnedWallX - (ARENA.RIGHT_WALL - 26)) <= 4, `Victim must pin at actual RIGHT_WALL (got x=${pinnedWallX})`);
+  assert.equal(sawYank, true, 'Must execute slow-mo blade yank phase');
+  assert.equal(sawFlameCleave, true, 'Must execute flaming overhead cleave phase');
+  assert.equal(hpStart - sim.dummy.hp, 200, `Total damage must be exact 200 DMG (got ${hpStart - sim.dummy.hp})`);
+  assert.ok(sim.player.awakeningTimer >= 6.8, 'Awakening timer must pause during connected execution cutscene');
 });
