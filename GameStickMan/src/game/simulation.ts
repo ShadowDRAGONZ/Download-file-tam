@@ -698,6 +698,10 @@ export class DojoSimulation {
       realManPhase: 'none',
       realManTimer: 0,
       realManFlurryHits: 0,
+      crimsonSpecialPhase: 'none',
+      crimsonSpecialTimer: 0,
+      crimsonAirComboWindow: 0,
+      crimsonSpecialCooldown: 0,
       horsePhase: 'none',
       horseTimer: 0,
       horseChainWindow: 'none',
@@ -1985,6 +1989,9 @@ export class DojoSimulation {
     d.realManPeaceSign = false;
     d.realManGlarePull = false;
     d.realManFlurryHits = 0;
+    d.crimsonSpecialPhase = 'none';
+    d.crimsonSpecialTimer = 0;
+    d.crimsonAirComboWindow = 0;
     d.horsePhase = 'none';
     d.horseTimer = 0;
     d.horseChainWindow = 'none';
@@ -2184,6 +2191,10 @@ export class DojoSimulation {
       f.flashGlareStunTimer = 0;
       f.flashGlareSourceSlot = null;
       f.auraWalkDebuffTimer = 0;
+      f.crimsonSpecialPhase = 'none';
+      f.crimsonSpecialTimer = 0;
+      f.crimsonAirComboWindow = 0;
+      f.crimsonSpecialCooldown = 0;
       f.horsePhase = 'none';
       f.horseTimer = 0;
       f.horseChainWindow = 'none';
@@ -6299,6 +6310,9 @@ export class DojoSimulation {
     f.auraWalkDebuffTimer = Math.max(0, f.auraWalkDebuffTimer - simDt);
     f.cancelledZDebuffTimer = Math.max(0, f.cancelledZDebuffTimer - simDt);
     f.crowdDogpileTimer = Math.max(0, f.crowdDogpileTimer - simDt);
+    // Fighter #1 Crimson Air Special window & cooldown
+    f.crimsonAirComboWindow = Math.max(0, f.crimsonAirComboWindow - simDt);
+    f.crimsonSpecialCooldown = Math.max(0, f.crimsonSpecialCooldown - simDt);
     // Fighter #9 Horse timers & universal victim debuffs
     if (f.horseChainTimer > 0) {
       f.horseChainTimer = Math.max(0, f.horseChainTimer - simDt);
@@ -6420,7 +6434,11 @@ export class DojoSimulation {
         f.realManSmokeVanished = false;
         f.realManPeaceSign = false;
         f.realManGlarePull = false;
-        f.horsePhase = 'none';
+        f.crimsonSpecialPhase = 'none';
+      f.crimsonSpecialTimer = 0;
+      f.crimsonAirComboWindow = 0;
+      f.crimsonSpecialCooldown = 0;
+      f.horsePhase = 'none';
         f.horseTimer = 0;
         f.horseChainWindow = 'none';
         f.horseChainTimer = 0;
@@ -7086,11 +7104,24 @@ export class DojoSimulation {
       f.skill1Cooldown <= 0 &&
       f.awakeningTimer <= 0 &&
       f.horsePhase === 'pounce_rear';
+    const canCrimsonAirSpecial =
+      !skillsLocked &&
+      f.fighterId === 'crimson' &&
+      f.awakeningTimer <= 0 &&
+      f.action === 'skill2' &&
+      !f.grounded &&
+      f.crimsonAirComboWindow > 0 &&
+      f.crimsonSpecialCooldown <= 0 &&
+      f.crimsonSpecialPhase === 'none';
     const canActFresh = !inCombatAction && f.recoveryTimer <= 0 && f.skillLockoutTimer <= 0;
     if (input.skill2JustPressed && (canInstantRewind || canRealManChainS2 || canHorseChainS2)) {
       f.recoveryTimer = 0;
       f.attackBufferTimer = 0;
       this.startSkill2(f, opp, input.moveX);
+    } else if (input.skill1JustPressed && canCrimsonAirSpecial) {
+      f.recoveryTimer = 0;
+      f.attackBufferTimer = 0;
+      this.startCrimsonAirSpecial(f, opp);
     } else if (input.skill1JustPressed && (canRealManChainS1 || canHorseChainS1)) {
       f.recoveryTimer = 0;
       f.attackBufferTimer = 0;
@@ -7204,7 +7235,11 @@ export class DojoSimulation {
             f.realManFlurryHits = 0;
           }
           if (f.fighterId === 'horse') {
-            f.horsePhase = 'none';
+            f.crimsonSpecialPhase = 'none';
+      f.crimsonSpecialTimer = 0;
+      f.crimsonAirComboWindow = 0;
+      f.crimsonSpecialCooldown = 0;
+      f.horsePhase = 'none';
             f.horseTimer = 0;
             f.horseBottleVisible = false;
             f.horseWhipVisible = false;
@@ -9097,11 +9132,14 @@ export class DojoSimulation {
       return;
     }
 
-    // Crimson Base Skill 2: Rising Crescent
+    // Crimson Base Skill 2: Rising Crescent (opens 0.5s Air Special combo window for S1!)
     f.action = 'skill2';
     f.actionTime = 0;
     f.actionDuration = COMBAT_TUNING.SKILL2_DURATION;
     f.skill2Cooldown = COMBAT_TUNING.SKILL2_COOLDOWN;
+    f.crimsonSpecialPhase = 'none';
+    f.crimsonSpecialTimer = 0;
+    f.crimsonAirComboWindow = 0.5;
     f.hitApplied = false;
     f.grounded = false;
     f.vx = f.facing * 240;
@@ -12586,6 +12624,12 @@ export class DojoSimulation {
         return;
       }
 
+      // Crimson Air Special: Heavenly Impale (Teleport -> Plunge Impale -> 1.0s Ground Pin -> Yank & Kick!)
+      if (f.crimsonSpecialPhase !== 'none') {
+        this.updateCrimsonAirSpecial(f, opp, dt);
+        return;
+      }
+
       // Crimson Base Skill 2: Rising Crescent
       if (!f.hitApplied && progress >= 0.14 && progress <= 0.62) {
         if (this.isTargetInMeleeRange(f, opp, 152, 130)) {
@@ -12606,6 +12650,182 @@ export class DojoSimulation {
           });
         }
       }
+    }
+  }
+
+  private startCrimsonAirSpecial(f: FighterState, opp: FighterState): void {
+    const poseNow = f.slot === 'player' ? this.playerPose : this.dummyPose;
+    this.spawnAfterimage(poseNow, f.fighterId, '#ff1f44', 0.24);
+    this.spawnShockwave(f.x, f.y - 54, 110, '#ff1f44', 4.2, 0.18, 0.85, false);
+
+    f.action = 'skill2';
+    f.actionTime = 0;
+    f.actionDuration = 1.9;
+    f.crimsonSpecialPhase = 'teleport_lock';
+    f.crimsonSpecialTimer = 0;
+    f.crimsonAirComboWindow = 0;
+    f.crimsonSpecialCooldown = 8.0;
+    f.skill1Cooldown = Math.max(f.skill1Cooldown, 8.0);
+    f.skill2Cooldown = Math.max(f.skill2Cooldown, 8.0);
+    f.hitApplied = false;
+    f.diveKickLaunched = false;
+    f.grounded = false;
+    f.vx = 0;
+    f.vy = 0;
+    f.facing = opp.x >= f.x ? 1 : -1;
+
+    // Suspend opponent mid-air so they NEVER fall early before the plunge connects!
+    const holdY = Math.min(opp.y, ARENA.FLOOR_Y - 155);
+    opp.grounded = false;
+    opp.y = clamp(holdY, 160, ARENA.FLOOR_Y - 130);
+    opp.vx = 0;
+    opp.vy = 0;
+    opp.suspendedTimer = Math.max(opp.suspendedTimer, 0.65);
+    opp.action = 'hurt';
+    opp.actionTime = 0;
+    opp.actionDuration = 1.75;
+    opp.hitstunTimer = Math.max(opp.hitstunTimer, 1.75);
+    opp.recoilStrength = 1.2;
+
+    // Teleport Crimson directly above the suspended opponent
+    f.x = clamp(opp.x - f.facing * 8, ARENA.LEFT_WALL + 36, ARENA.RIGHT_WALL - 36);
+    f.y = clamp(opp.y - 165, 90, ARENA.FLOOR_Y - 220);
+
+    this.soundQueue.push({ type: 'teleport' });
+    this.spawnShockwave(f.x, f.y - 40, 125, '#ff1f44', 4.6, 0.2, 0.9, true);
+    this.spawnSparkBurst(f.x, f.y - 40, 12, '#fef08a', 320, Math.PI * 0.5, 0.9);
+    this.spawnFloatingNumber(f.x, f.y - 96, 'HEAVENLY IMPALE!', '#ff2a4b', 1.28, true);
+  }
+
+  private updateCrimsonAirSpecial(f: FighterState, opp: FighterState, dt: number): void {
+    const t = f.actionTime;
+    // Phase 1 (0.00s - 0.24s): Mid-air lock, two hands converge gripping katana straight down
+    if (t < 0.24) {
+      f.crimsonSpecialPhase = 'teleport_lock';
+      f.crimsonSpecialTimer = clamp(t / 0.24, 0, 1);
+      f.vx = 0;
+      f.vy = 0;
+      f.grounded = false;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 0.35);
+      opp.recoilStrength = 1.1 + Math.sin(t * 42) * 0.18;
+      return;
+    }
+
+    // Phase 2 (0.24s - 0.52s): Vertical plunge straight down impaling opponent into the floor!
+    if (t < 0.52) {
+      const p = clamp((t - 0.24) / 0.28, 0, 1);
+      if (f.crimsonSpecialPhase !== 'plunge_impale') {
+        f.crimsonSpecialPhase = 'plunge_impale';
+        this.soundQueue.push({ type: 'swing_heavy' });
+        this.spawnSlashLine(f.x, f.y - 20, opp.x, ARENA.FLOOR_Y, 26, '#ff1f44', '#ffffff', 0.22);
+      }
+      f.crimsonSpecialTimer = p;
+      f.vx = 0;
+      f.vy = 0;
+      f.x = approach(f.x, clamp(opp.x - f.facing * 12, ARENA.LEFT_WALL + 28, ARENA.RIGHT_WALL - 28), 900 * dt);
+      f.y = approach(f.y, ARENA.FLOOR_Y, 2200 * dt);
+      if (f.y >= opp.y - 36) {
+        opp.y = clamp(f.y, 140, ARENA.FLOOR_Y);
+        opp.vy = 0;
+      }
+      if (!f.hitApplied && (f.y >= ARENA.FLOOR_Y - 12 || p >= 0.82)) {
+        f.hitApplied = true;
+        f.y = ARENA.FLOOR_Y;
+        f.grounded = true;
+        opp.y = ARENA.FLOOR_Y;
+        opp.grounded = true;
+        opp.suspendedTimer = 0;
+        opp.vx = 0;
+        opp.vy = 0;
+        this.applyHit(f, opp, {
+          damage: 28,
+          knockbackX: 0,
+          knockbackY: 0,
+          energyGain: COMBAT_TUNING.ENERGY_SKILL2_HIT,
+          hitstop: COMBAT_TUNING.HITSTOP_HEAVY * 0.85,
+          isHeavy: true,
+          isFinisher: false,
+          piercesBlock: false,
+          impactX: opp.x,
+          impactY: ARENA.FLOOR_Y - 28,
+          slashAngle: Math.PI * 0.5,
+          accentColor: '#ff1f44',
+          hitSound: 'hit_heavy',
+          allowParry: false,
+        });
+        // Keep opponent pinned cleanly to the ground for the 1.0s pin_hold phase
+        opp.vx = 0;
+        opp.vy = 0;
+        opp.grounded = true;
+        opp.hitstunTimer = Math.max(opp.hitstunTimer, 1.15);
+        this.soundQueue.push({ type: 'stone_slam' });
+        this.spawnStoneCrack('floor', opp.x, ARENA.FLOOR_Y, 1.35, true, f.facing);
+        this.spawnRockDebris(opp.x, ARENA.FLOOR_Y - 4, 10, f.facing, 420, true);
+        this.spawnShockwave(opp.x, ARENA.FLOOR_Y - 8, 210, '#ff1f44', 6.0, 0.28, 0.42, true);
+      }
+      return;
+    }
+
+    // Phase 3 (0.52s - 1.52s): Exact 1.0s ground pin hold with katana impaled into floor!
+    if (t < 1.52) {
+      f.crimsonSpecialPhase = 'pin_hold';
+      f.crimsonSpecialTimer = clamp((t - 0.52) / 1.0, 0, 1);
+      f.y = ARENA.FLOOR_Y;
+      f.grounded = true;
+      f.vx = 0;
+      f.vy = 0;
+      opp.y = ARENA.FLOOR_Y;
+      opp.grounded = true;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.action = 'hurt';
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 0.25);
+      if (this.rand() < dt * 7) {
+        this.spawnSparkBurst(opp.x, ARENA.FLOOR_Y - 12, 3, '#ff2a4b', 180, -Math.PI * 0.5, 1.1);
+      }
+      return;
+    }
+
+    // Phase 4 (1.52s - 1.90s): Yank katana upward out of the ground -> Kick opponent away!
+    const k = clamp((t - 1.52) / 0.38, 0, 1);
+    if (f.crimsonSpecialPhase !== 'yank_kick') {
+      f.crimsonSpecialPhase = 'yank_kick';
+      this.soundQueue.push({ type: 'hit_slash' });
+      this.spawnSparkBurst(opp.x, ARENA.FLOOR_Y - 24, 10, '#fef08a', 340, -Math.PI * 0.5, 0.85);
+      this.spawnSlashLine(opp.x, ARENA.FLOOR_Y, opp.x + f.facing * 24, ARENA.FLOOR_Y - 125, 18, '#ff2a4b', '#ffffff', 0.16);
+    }
+    f.crimsonSpecialTimer = k;
+    f.y = ARENA.FLOOR_Y;
+    f.grounded = true;
+    f.vx = 0;
+    f.vy = 0;
+
+    if (!f.diveKickLaunched && k >= 0.45) {
+      f.diveKickLaunched = true;
+      this.triggerSlowMo(COMBAT_TUNING.SLOWMO_FINISHER, true);
+      this.applyHit(f, opp, {
+        damage: 24,
+        knockbackX: f.facing * 760,
+        knockbackY: -360,
+        energyGain: COMBAT_TUNING.ENERGY_M1_FINISHER,
+        hitstop: COMBAT_TUNING.HITSTOP_HEAVY,
+        isHeavy: true,
+        isFinisher: true,
+        piercesBlock: true,
+        impactX: opp.x,
+        impactY: opp.y - 46,
+        slashAngle: -0.22,
+        accentColor: '#ff1f44',
+        hitSound: 'punch_heavy',
+        allowParry: false,
+      });
+      this.spawnShockwave(opp.x, opp.y - 46, 180, '#ff1f44', 5.8, 0.24, 1, true);
+    }
+    if (t >= f.actionDuration - 0.01) {
+      f.crimsonSpecialPhase = 'none';
+      f.crimsonSpecialTimer = 0;
     }
   }
 
@@ -15133,6 +15353,9 @@ export class DojoSimulation {
   }
 
   private cancelActiveSkillState(victim: FighterState, other: FighterState): void {
+    victim.crimsonSpecialPhase = 'none';
+    victim.crimsonSpecialTimer = 0;
+    victim.crimsonAirComboWindow = 0;
     victim.horsePhase = 'none';
     victim.horseTimer = 0;
     victim.horseChainWindow = 'none';

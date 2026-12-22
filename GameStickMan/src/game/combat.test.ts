@@ -4961,3 +4961,72 @@ test('86. Package 4 Adaptive Music: bar-synced normal<->intense transitions & cl
   audio.updateMusicState(false, false);
   assert.equal(audio.getTelemetry().musicIntensity, 'idle', 'Exiting combat resets music immediately to idle');
 });
+
+
+test('87. Crimson Rework Package A: Air S2 -> S1 within 0.5s triggers Heavenly Impale (mid-air suspension, 1.0s ground pin, yank & kick, 8s CD)', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', false);
+  sim.setGameMode('training');
+  sim.setPhase('playing');
+  sim.player.x = 760;
+  sim.dummy.x = 850;
+  sim.player.facing = 1;
+
+  // Press S2 (Rising Crescent launches airborne & opens 0.5s combo window)
+  const s2 = createEmptyInput();
+  s2.skill2JustPressed = true;
+  sim.step(ARENA.FIXED_DT, s2);
+  for (let i = 0; i < 12; i++) sim.step(ARENA.FIXED_DT, createEmptyInput());
+  assert.equal(sim.player.grounded, false, 'Crimson must be airborne during S2');
+  assert.ok(sim.player.crimsonAirComboWindow > 0, '0.5s Air Special window must be open');
+
+  // Press S1 within 0.5s -> triggers Heavenly Impale!
+  const s1 = createEmptyInput();
+  s1.skill1JustPressed = true;
+  sim.step(ARENA.FIXED_DT, s1);
+  assert.equal(sim.player.crimsonSpecialPhase, 'teleport_lock', 'Must enter teleport_lock phase');
+  assert.ok(sim.player.crimsonSpecialCooldown >= 7.8, 'Cooldown must be 8.0s');
+  assert.ok(sim.dummy.suspendedTimer > 0, 'Opponent must be suspended mid-air so they never fall early');
+  assert.equal(sim.dummy.grounded, false, 'Opponent must stay airborne during teleport_lock');
+
+  const seenPhases = new Set<string>([sim.player.crimsonSpecialPhase]);
+  let peakKickVx = 0;
+  const startHp = sim.dummy.hp;
+  for (let i = 0; i < 160; i++) {
+    sim.step(ARENA.FIXED_DT, createEmptyInput());
+    const curPhase: string = sim.player.crimsonSpecialPhase;
+    if (curPhase !== 'none') {
+      seenPhases.add(curPhase);
+    }
+    if (sim.dummy.vx > peakKickVx) peakKickVx = sim.dummy.vx;
+  }
+
+  assert.ok(seenPhases.has('plunge_impale'), 'Must execute plunge_impale phase');
+  assert.ok(seenPhases.has('pin_hold'), 'Must execute 1.0s pin_hold phase');
+  assert.ok(seenPhases.has('yank_kick'), 'Must execute yank_kick finisher phase');
+  assert.ok(sim.dummy.hp < startHp, 'Heavenly Impale must deal impale + kick damage');
+  assert.ok(peakKickVx >= 600, `Final kick must launch opponent away (>=600), got ${peakKickVx}`);
+  assert.equal(sim.player.crimsonSpecialPhase, 'none', 'Phase must reset cleanly to none on completion');
+});
+
+test('88. Crimson Rework Package A: Air Special does NOT trigger after 0.5s window expires', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', false);
+  sim.setGameMode('training');
+  sim.setPhase('playing');
+  sim.player.x = 760;
+  sim.dummy.x = 850;
+  sim.player.facing = 1;
+
+  const s2 = createEmptyInput();
+  s2.skill2JustPressed = true;
+  sim.step(ARENA.FIXED_DT, s2);
+  // Wait 0.55s (> 0.5s window)
+  for (let i = 0; i < 65; i++) sim.step(ARENA.FIXED_DT, createEmptyInput());
+  assert.equal(sim.player.crimsonAirComboWindow, 0, '0.5s window must expire');
+
+  const s1 = createEmptyInput();
+  s1.skill1JustPressed = true;
+  sim.step(ARENA.FIXED_DT, s1);
+  assert.equal(sim.player.crimsonSpecialPhase, 'none', 'Air Special must NOT trigger after 0.5s window expires');
+});
