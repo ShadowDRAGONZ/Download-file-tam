@@ -52,7 +52,7 @@ const manifest = {
   bundleUrl: 'https://crimson-edge.pages.dev/ota-bundle.zip',
   sha256,
   sizeBytes: zipBuffer.length,
-  notes: 'Thêm cổng telemetry chỉ đọc window.__CRIMSON_AI_STATE__() hỗ trợ AI Work Mode chơi thật qua trình duyệt, tự focus canvas khi vào trận.',
+  notes: 'Gói 1 VFX Overhaul: Dải chém vuốt nhọn nét cọ mực, va chạm 5 lớp (lõi sao, bụi sàn, khói hậu ảnh, mảnh vỡ), sóng xung kích tự nhiên & tự động cập nhật bắt buộc khi bản app cũ ≥ 0.5 version.',
 };
 
 fs.writeFileSync(path.join(distDir, 'ota-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');

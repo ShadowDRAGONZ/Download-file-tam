@@ -88,6 +88,9 @@ import {
   type ArenaStageId,
   type FeedbackTier,
   type GroundScorchDecal,
+  ImpactCoreVfx,
+  InkSmokeWispVfx,
+  FloorDustPuffVfx,
   type ScreenRippleVfx,
   type ShockwaveVfx,
   type SkeletonPose,
@@ -509,6 +512,9 @@ export class DojoSimulation {
   public shockwaves: ShockwaveVfx[] = [];
   public screenRipples: ScreenRippleVfx[] = [];
   public groundScorches: GroundScorchDecal[] = [];
+  public impactCores: ImpactCoreVfx[] = [];
+  public inkSmokeWisps: InkSmokeWispVfx[] = [];
+  public floorDustPuffs: FloorDustPuffVfx[] = [];
   public afterimages: AfterimageVfx[] = [];
   public floatingNumbers: FloatingNumberVfx[] = [];
 
@@ -1331,6 +1337,52 @@ export class DojoSimulation {
         maxLife: 0.34,
         color: '#ff2a4b',
         strength: 1,
+      });
+    }
+    for (let i = 0; i < 24; i++) {
+      this.impactCores.push({
+        active: false,
+        x: 0,
+        y: 0,
+        angle: 0,
+        scale: 1,
+        color: '#ff2a4b',
+        coreColor: '#ffffff',
+        life: 0,
+        maxLife: 0.14,
+        seed: i * 1.37,
+        heavy: false,
+      });
+    }
+    for (let i = 0; i < 56; i++) {
+      this.inkSmokeWisps.push({
+        active: false,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        radius: 14,
+        rotation: 0,
+        rotSpeed: 0,
+        stretch: 1.4,
+        life: 0,
+        maxLife: 0.28,
+        color: '#0b0a10',
+        rimColor: '#ef4444',
+      });
+    }
+    for (let i = 0; i < 36; i++) {
+      this.floorDustPuffs.push({
+        active: false,
+        x: 0,
+        y: ARENA.FLOOR_Y,
+        vx: 0,
+        vy: 0,
+        radius: 16,
+        stretchX: 1.7,
+        life: 0,
+        maxLife: 0.42,
+        color: '#27272a',
       });
     }
     for (let i = 0; i < 16; i++) {
@@ -2972,6 +3024,9 @@ export class DojoSimulation {
     for (const w of this.shockwaves) w.active = false;
     for (const sr of this.screenRipples) sr.active = false;
     for (const gs of this.groundScorches) gs.active = false;
+    for (const ic of this.impactCores) ic.active = false;
+    for (const sw of this.inkSmokeWisps) sw.active = false;
+    for (const fd of this.floorDustPuffs) fd.active = false;
     for (const i of this.afterimages) i.active = false;
     for (const n of this.floatingNumbers) n.active = false;
 
@@ -15400,6 +15455,8 @@ export class DojoSimulation {
       this.soundQueue.push({ type: 'block_clang' });
       this.spawnSparkBurst(opts.impactX, opts.impactY, 12, '#fde68a', 390, opts.slashAngle + Math.PI, 1.5);
       this.spawnShockwave(opts.impactX, opts.impactY, 76, '#fbbf24', 3.6, 0.18, 1, false);
+      this.spawnImpactCore(opts.impactX, opts.impactY, opts.slashAngle, 0.85, '#f59e0b', '#fef9c3', false);
+      this.spawnFloorDustPlume(defender.x, Math.sign(opts.knockbackX || attacker.facing), 2, 0.75);
       this.spawnFloatingNumber(defender.x, defender.y - 96, `BLOCK ${chip}`, '#fde68a', 0.9, false);
       return;
     }
@@ -15638,6 +15695,10 @@ export class DojoSimulation {
       this.cameraZoomKick = Math.max(this.cameraZoomKick, 0.12);
       this.spawnBloodBurst(opts.impactX, opts.impactY, knockDir, opts.slashAngle, true, true);
       this.spawnSparkBurst(opts.impactX, opts.impactY, 22, '#ffffff', 640, opts.slashAngle, Math.PI * 2);
+      this.spawnImpactCore(opts.impactX, opts.impactY, opts.slashAngle, 1.65, accent, '#ffffff', true);
+      this.spawnInkSmokeTrail(opts.impactX, opts.impactY, knockDir * 240, -90, 6, accent, 18);
+      this.spawnFloorDustPlume(defender.x, knockDir, 6, 1.4);
+      this.spawnGroundScorch(defender.x, ARENA.FLOOR_Y, 78, accent);
       this.spawnFloatingNumber(defender.x, defender.y - 104, 'K.O.!', '#FF2A4B', 1.75, true);
       return;
     }
@@ -15673,6 +15734,30 @@ export class DojoSimulation {
 
     if (opts.isHeavy || opts.isFinisher) {
       this.spawnRockDebris(defender.x, ARENA.FLOOR_Y - 4, opts.isFinisher ? 7 : 4, knockDir, 360, opts.isFinisher);
+    }
+    this.spawnImpactCore(
+      opts.impactX,
+      opts.impactY,
+      opts.slashAngle,
+      opts.isFinisher ? 1.45 : opts.isHeavy ? 1.18 : 0.88,
+      accent,
+      '#ffffff',
+      opts.isHeavy || opts.isFinisher
+    );
+    this.spawnInkSmokeTrail(
+      opts.impactX,
+      opts.impactY,
+      knockDir * (opts.isHeavy ? 185 : 115),
+      -42,
+      opts.isFinisher ? 5 : opts.isHeavy ? 4 : 2,
+      accent,
+      opts.isHeavy ? 15 : 11
+    );
+    if (defender.y >= ARENA.FLOOR_Y - 120) {
+      this.spawnFloorDustPlume(defender.x, knockDir, opts.isFinisher ? 5 : opts.isHeavy ? 4 : 2, opts.isFinisher ? 1.25 : opts.isHeavy ? 1.0 : 0.72);
+      if (opts.isHeavy || opts.isFinisher) {
+        this.spawnGroundScorch(defender.x, ARENA.FLOOR_Y, opts.isFinisher ? 64 : 46, accent);
+      }
     }
 
     const dmgText = opts.isFinisher ? `${effectiveDamage}!` : `${effectiveDamage}`;
@@ -16822,6 +16907,44 @@ export class DojoSimulation {
       a.life -= simDt;
       if (a.life <= 0) a.active = false;
     }
+    for (let i = 0; i < this.impactCores.length; i++) {
+      const ic = this.impactCores[i];
+      if (!ic.active) continue;
+      ic.life -= simDt;
+      if (ic.life <= 0) ic.active = false;
+    }
+    for (let i = 0; i < this.inkSmokeWisps.length; i++) {
+      const sw = this.inkSmokeWisps[i];
+      if (!sw.active) continue;
+      sw.life -= simDt;
+      if (sw.life <= 0) {
+        sw.active = false;
+        continue;
+      }
+      const drag = Math.pow(0.91, simDt * 60);
+      sw.vx *= drag;
+      sw.vy = sw.vy * drag - 32 * simDt;
+      sw.x += sw.vx * simDt;
+      sw.y += sw.vy * simDt;
+      sw.rotation += sw.rotSpeed * simDt;
+      sw.radius += 26 * simDt;
+    }
+    for (let i = 0; i < this.floorDustPuffs.length; i++) {
+      const fd = this.floorDustPuffs[i];
+      if (!fd.active) continue;
+      fd.life -= simDt;
+      if (fd.life <= 0) {
+        fd.active = false;
+        continue;
+      }
+      const drag = Math.pow(0.89, simDt * 60);
+      fd.vx *= drag;
+      fd.vy = fd.vy * drag - 18 * simDt;
+      fd.x += fd.vx * simDt;
+      fd.y = Math.min(ARENA.FLOOR_Y + 3, fd.y + fd.vy * simDt);
+      fd.radius += 22 * simDt;
+      fd.stretchX += 0.65 * simDt;
+    }
     for (let i = 0; i < this.kineticCones.length; i++) {
       const kc = this.kineticCones[i];
       if (!kc.active) continue;
@@ -17256,6 +17379,95 @@ export class DojoSimulation {
     }
   }
 
+  private spawnImpactCore(
+    x: number,
+    y: number,
+    angle: number,
+    scale: number,
+    color: string,
+    coreColor: string,
+    heavy: boolean
+  ): void {
+    let slot = this.impactCores.find((c) => !c.active);
+    if (!slot) {
+      slot = this.impactCores.reduce((a, b) => (a.life < b.life ? a : b));
+    }
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.angle = angle;
+    slot.scale = scale;
+    slot.color = color;
+    slot.coreColor = coreColor;
+    slot.life = heavy ? 0.16 : 0.11;
+    slot.maxLife = slot.life;
+    slot.seed = this.rand() * 100;
+    slot.heavy = heavy;
+  }
+
+  private spawnInkSmokeTrail(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    count: number,
+    rimColor: string,
+    baseRadius = 12
+  ): void {
+    const n = Math.min(8, Math.max(1, count));
+    for (let k = 0; k < n; k++) {
+      let slot = this.inkSmokeWisps.find((w) => !w.active);
+      if (!slot) {
+        slot = this.inkSmokeWisps.reduce((a, b) => (a.life < b.life ? a : b));
+      }
+      slot.active = true;
+      slot.x = x + (this.rand() - 0.5) * 20;
+      slot.y = y + (this.rand() - 0.5) * 20;
+      slot.vx = vx * (0.55 + this.rand() * 0.7) + (this.rand() - 0.5) * 75;
+      slot.vy = vy * (0.55 + this.rand() * 0.7) - 18 - this.rand() * 48;
+      slot.radius = baseRadius * (0.72 + this.rand() * 0.65);
+      slot.rotation = this.rand() * Math.PI * 2;
+      slot.rotSpeed = (this.rand() - 0.5) * 5.2;
+      slot.stretch = 1.25 + this.rand() * 0.75;
+      slot.life = 0.22 + this.rand() * 0.16;
+      slot.maxLife = slot.life;
+      slot.color = '#09080f';
+      slot.rimColor = rimColor;
+    }
+  }
+
+  private spawnFloorDustPlume(
+    x: number,
+    dir: number,
+    count: number,
+    intensity = 1
+  ): void {
+    const n = Math.min(7, Math.max(1, count));
+    const dustColor =
+      this.stageId === 'lava'
+        ? '#3b241e'
+        : this.stageId === 'pagoda'
+          ? '#1e2436'
+          : '#2b2520';
+    for (let k = 0; k < n; k++) {
+      let slot = this.floorDustPuffs.find((p) => !p.active);
+      if (!slot) {
+        slot = this.floorDustPuffs.reduce((a, b) => (a.life < b.life ? a : b));
+      }
+      const spreadDir = k === 0 ? -dir * 0.45 : dir * (0.4 + this.rand() * 0.95);
+      slot.active = true;
+      slot.x = x + (this.rand() - 0.5) * 26;
+      slot.y = ARENA.FLOOR_Y - 2 - this.rand() * 8;
+      slot.vx = spreadDir * (120 + this.rand() * 210) * intensity;
+      slot.vy = -(16 + this.rand() * 42) * intensity;
+      slot.radius = (11 + this.rand() * 11) * (0.85 + intensity * 0.25);
+      slot.stretchX = 1.55 + this.rand() * 0.75;
+      slot.life = 0.3 + this.rand() * 0.22;
+      slot.maxLife = slot.life;
+      slot.color = dustColor;
+    }
+  }
+
   private spawnSlashArc(
     x: number,
     y: number,
@@ -17286,6 +17498,10 @@ export class DojoSimulation {
         a.life = duration;
         a.maxLife = duration;
         a.tilt = tilt;
+        const midAng = (startAngle + endAngle) * 0.5;
+        const tipX = x + Math.cos(midAng) * radius * 0.78 * facing;
+        const tipY = y + Math.sin(midAng) * radius * 0.78;
+        this.spawnInkSmokeTrail(tipX, tipY, facing * 90, -24, thickness >= 34 ? 3 : 2, color, Math.min(18, thickness * 0.42));
         return;
       }
     }
