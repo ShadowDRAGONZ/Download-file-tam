@@ -3612,20 +3612,43 @@ export class DojoRenderer {
 
   private drawMagmaPillar(ctx: CanvasRenderingContext2D, mp: MagmaPillarVfx, worldTime: number): void {
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    const seed = (mp.x * 0.031) % 10;
 
     if (mp.delay > 0) {
-      // Glowing molten ground fissure telegraph before eruption
-      const pulse = 0.65 + Math.sin(worldTime * 36) * 0.35;
-      ctx.globalAlpha = 0.78 * pulse;
-      ctx.fillStyle = '#F97316';
+      // Jagged molten ground fissure telegraph + rising heat-ember motes (no flat orange oval)
+      const pulse = 0.68 + Math.sin(worldTime * 34 + seed) * 0.32;
+      const hw = mp.width * 0.65;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 0.72 * pulse;
+      ctx.strokeStyle = '#1c0907';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.ellipse(mp.x, ARENA.FLOOR_Y + 1, mp.width * 0.65, 9, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#FEF08A';
-      ctx.beginPath();
-      ctx.ellipse(mp.x, ARENA.FLOOR_Y + 1, mp.width * 0.32, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(mp.x - hw, ARENA.FLOOR_Y + 2);
+      ctx.lineTo(mp.x - hw * 0.35, ARENA.FLOOR_Y - 1);
+      ctx.lineTo(mp.x + hw * 0.25, ARENA.FLOOR_Y + 3);
+      ctx.lineTo(mp.x + hw, ARENA.FLOOR_Y + 1);
+      ctx.stroke();
+
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#F97316';
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Rising preview embers above fissure
+      for (let i = 0; i < 4; i++) {
+        const phase = (worldTime * 2.4 + i * 0.27 + seed) % 1;
+        const ex = mp.x + Math.sin(worldTime * 8 + i * 2.1) * hw * 0.45;
+        const ey = ARENA.FLOOR_Y - 6 - phase * 42;
+        ctx.globalAlpha = (1 - phase) * 0.85;
+        ctx.fillStyle = phase < 0.4 ? '#FEF9C3' : '#F97316';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 2.2 * (1 - phase * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
       return;
     }
@@ -3635,48 +3658,89 @@ export class DojoRenderer {
     const fade = Math.min(1, t * 2.6);
     const h = mp.maxHeight * grow;
     const hw = mp.width * 0.5 * (0.55 + 0.45 * fade);
+    const segs = 14;
 
-    // Outer crimson-orange volcanic column
-    ctx.globalAlpha = fade * 0.52;
-    ctx.fillStyle = '#DC2626';
-    ctx.beginPath();
-    ctx.moveTo(mp.x - hw * 1.4, ARENA.FLOOR_Y + 4);
-    ctx.lineTo(mp.x - hw * 0.9, ARENA.FLOOR_Y - h * 0.85);
-    ctx.lineTo(mp.x, ARENA.FLOOR_Y - h * 1.08);
-    ctx.lineTo(mp.x + hw * 0.9, ARENA.FLOOR_Y - h * 0.85);
-    ctx.lineTo(mp.x + hw * 1.4, ARENA.FLOOR_Y + 4);
-    ctx.closePath();
-    ctx.fill();
+    // 1. Layered dark cauliflower volcanic smoke framing base & flanks (lit softly by magma)
+    ctx.globalCompositeOperation = 'source-over';
+    for (let s = 0; s < 5; s++) {
+      const side = s % 2 === 0 ? -1 : 1;
+      const sy = ARENA.FLOOR_Y - h * (0.08 + s * 0.16);
+      const sx = mp.x + side * hw * (0.65 + (s % 3) * 0.22) + Math.sin(worldTime * 6 + s * 1.9) * 8;
+      const sr = hw * (0.52 + (1 - fade) * 0.35);
+      const grad = ctx.createRadialGradient(sx - side * sr * 0.25, sy, sr * 0.1, sx, sy, sr);
+      grad.addColorStop(0, 'rgba(180, 48, 16, 0.38)');
+      grad.addColorStop(0.55, 'rgba(24, 14, 14, 0.62)');
+      grad.addColorStop(1, 'rgba(15, 10, 12, 0)');
+      ctx.globalAlpha = fade * 0.72;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Seething magma body
-    ctx.globalAlpha = fade * 0.88;
-    ctx.fillStyle = '#F97316';
-    ctx.beginPath();
-    ctx.moveTo(mp.x - hw, ARENA.FLOOR_Y + 2);
-    ctx.lineTo(mp.x - hw * 0.58, ARENA.FLOOR_Y - h * 0.82);
-    ctx.lineTo(mp.x, ARENA.FLOOR_Y - h);
-    ctx.lineTo(mp.x + hw * 0.58, ARENA.FLOOR_Y - h * 0.82);
-    ctx.lineTo(mp.x + hw, ARENA.FLOOR_Y + 2);
-    ctx.closePath();
-    ctx.fill();
+    // Helper: buoyancy-stretched organic flame column (accelerates & narrows upward with curl turbulence)
+    const drawBuoyantFlameLayer = (
+      widthScale: number,
+      heightScale: number,
+      color: string,
+      layerAlpha: number,
+      turbAmp: number,
+      freq: number
+    ) => {
+      const lh = h * heightScale;
+      const lhw = hw * widthScale;
+      ctx.globalAlpha = fade * layerAlpha;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      // Left edge rising from root to tip
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        // Buoyancy curve: slower near fuel root, stretches upward
+        const y = ARENA.FLOOR_Y + 3 - lh * u;
+        const taper = Math.pow(1 - u, 0.62) * (1 + 0.14 * Math.sin(u * Math.PI));
+        const sway = Math.sin(u * freq - worldTime * 15 + seed) * turbAmp * u;
+        const edgeNoise = Math.sin(u * 13 - worldTime * 21 + seed * 1.7) * lhw * 0.16 * u;
+        const x = mp.x - lhw * taper + sway - edgeNoise;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      // Right edge descending from tip back to root
+      for (let i = segs; i >= 0; i--) {
+        const u = i / segs;
+        const y = ARENA.FLOOR_Y + 3 - lh * u;
+        const taper = Math.pow(1 - u, 0.62) * (1 + 0.14 * Math.sin(u * Math.PI));
+        const sway = Math.sin(u * freq - worldTime * 15 + seed) * turbAmp * u;
+        const edgeNoise = Math.cos(u * 11 - worldTime * 19 - seed) * lhw * 0.16 * u;
+        const x = mp.x + lhw * taper + sway + edgeNoise;
+        ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+    };
 
-    // Blinding incandescent gold-white core
-    ctx.globalAlpha = fade;
-    ctx.fillStyle = '#FEF9C3';
-    ctx.beginPath();
-    ctx.moveTo(mp.x - hw * 0.36, ARENA.FLOOR_Y);
-    ctx.lineTo(mp.x, ARENA.FLOOR_Y - h * 0.9);
-    ctx.lineTo(mp.x + hw * 0.36, ARENA.FLOOR_Y);
-    ctx.closePath();
-    ctx.fill();
+    // 2. Temperature color ramp: Deep Crimson -> Vibrant Orange -> Bright Yellow -> White-Hot Core
+    ctx.globalCompositeOperation = 'lighter';
+    drawBuoyantFlameLayer(1.36, 1.06, '#B91C1C', 0.56, 16, 6.5);
+    drawBuoyantFlameLayer(1.0, 0.96, '#F97316', 0.88, 12, 7.5);
+    drawBuoyantFlameLayer(0.62, 0.82, '#FACC15', 0.92, 8, 9.0);
+    drawBuoyantFlameLayer(0.32, 0.64, '#FEFCE8', 0.98, 5, 10.5);
 
-    // Base molten shock ring
-    ctx.globalAlpha = fade * 0.8;
-    ctx.strokeStyle = '#FDBA74';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(mp.x, ARENA.FLOOR_Y + 1, hw * 1.55, 10, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    // 3. Detached licking flame wisps & curl-drifting embers rising above the crest
+    for (let e = 0; e < 6; e++) {
+      const phase = (worldTime * 3.1 + e * 0.19 + seed) % 1;
+      const ex = mp.x + Math.sin(worldTime * 10 + e * 2.4) * hw * (0.45 + phase * 0.5);
+      const ey = ARENA.FLOOR_Y - h * (0.55 + phase * 0.62);
+      const er = (2.2 + (e % 3) * 1.4) * (1 - phase * 0.55);
+      ctx.globalAlpha = fade * (1 - phase) * 0.9;
+      ctx.fillStyle = phase < 0.35 ? '#FEF9C3' : phase < 0.7 ? '#F97316' : '#DC2626';
+      ctx.beginPath();
+      ctx.moveTo(ex, ey - er * 2.2);
+      ctx.lineTo(ex + er * 0.8, ey);
+      ctx.lineTo(ex, ey + er * 1.2);
+      ctx.lineTo(ex - er * 0.8, ey);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     ctx.restore();
   }
@@ -5853,14 +5917,21 @@ export class DojoRenderer {
 
   private drawCrackleBolt(ctx: CanvasRenderingContext2D, cb: CrackleBoltVfx): void {
     const t = cb.life / cb.maxLife;
-    const segments = 6;
-    const stepSeed = cb.seed + Math.floor(t * 12);
+    if (t <= 0.01) return;
+    // Stepped-leader rapid growth in first 22% of life -> return-stroke flare -> smooth afterglow
+    const age = 1 - t;
+    const leaderFrac = Math.min(1, age / 0.22);
+    const returnFlare = age >= 0.18 && age <= 0.36 ? 1.35 : 1.0;
+
+    const segments = 8;
+    // Quantized ~30 Hz bolt shape re-roll (never erratic 60Hz jitter)
+    const stepSeed = cb.seed + Math.floor((cb.maxLife - cb.life) * 30);
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'miter';
 
-    const dx = cb.x2 - cb.x1;
-    const dy = cb.y2 - cb.y1;
+    const dx = (cb.x2 - cb.x1) * leaderFrac;
+    const dy = (cb.y2 - cb.y1) * leaderFrac;
     const len = Math.hypot(dx, dy) || 1;
     const nx = -dy / len;
     const ny = dx / len;
@@ -5868,13 +5939,14 @@ export class DojoRenderer {
     const pts: Array<{ x: number; y: number }> = [{ x: cb.x1, y: cb.y1 }];
     for (let i = 1; i < segments; i++) {
       const f = i / segments;
-      const jitter = (seededNoise(stepSeed, i) - 0.5) * 28;
+      const env = Math.sin(f * Math.PI);
+      const jitter = (seededNoise(stepSeed, i) - 0.5) * 32 * (0.4 + 0.6 * env);
       pts.push({
         x: cb.x1 + dx * f + nx * jitter,
         y: cb.y1 + dy * f + ny * jitter,
       });
     }
-    pts.push({ x: cb.x2, y: cb.y2 });
+    pts.push({ x: cb.x1 + dx, y: cb.y1 + dy });
 
     const traceMain = () => {
       ctx.beginPath();
@@ -5882,44 +5954,63 @@ export class DojoRenderer {
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
     };
 
-    // Outer additive corona
+    // 1. Wide outer corona halo
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = Math.min(0.48, t * 0.65);
+    ctx.globalAlpha = Math.min(0.55, t * 0.72 * returnFlare);
     ctx.strokeStyle = cb.color;
-    ctx.lineWidth = 6.2 * t + 1.8;
+    ctx.lineWidth = (6.8 * t + 2.0) * returnFlare;
     traceMain();
     ctx.stroke();
 
-    // Saturated main trunk
-    ctx.globalAlpha = Math.min(1, t * 1.45);
+    // 2. Saturated main lightning trunk
+    ctx.globalAlpha = Math.min(1, t * 1.48 * returnFlare);
     ctx.strokeStyle = cb.color;
-    ctx.lineWidth = 2.7 * t + 0.85;
+    ctx.lineWidth = (2.8 * t + 0.9) * returnFlare;
     traceMain();
     ctx.stroke();
 
-    // 2 tapered mid-trunk side forks/branchlets
-    for (let b = 0; b < 2; b++) {
-      const anchor = pts[2 + b * 2];
-      const side = b === 0 ? 1 : -1;
-      const branchLen = len * (0.22 + seededNoise(stepSeed, 20 + b) * 0.16);
-      const bx = anchor.x + (dx / len) * branchLen * 0.65 + nx * side * branchLen * 0.72;
-      const by = anchor.y + (dy / len) * branchLen * 0.65 + ny * side * branchLen * 0.72;
-      const mx = (anchor.x + bx) * 0.5 + nx * side * 6;
-      const my = (anchor.y + by) * 0.5 + ny * side * 6;
-      ctx.globalAlpha = Math.min(0.85, t * 1.15);
+    // 3. Branching tree: 3 secondary forks + fine tertiary twigs
+    for (let b = 0; b < 3; b++) {
+      const anchorIdx = Math.min(pts.length - 2, 2 + b * 2);
+      const anchor = pts[anchorIdx];
+      const side = b % 2 === 0 ? 1 : -1;
+      const branchLen = len * (0.2 + seededNoise(stepSeed, 20 + b) * 0.18);
+      const mx = anchor.x + (dx / len) * branchLen * 0.45 + nx * side * branchLen * 0.42;
+      const my = anchor.y + (dy / len) * branchLen * 0.45 + ny * side * branchLen * 0.42;
+      const bx = anchor.x + (dx / len) * branchLen * 0.78 + nx * side * branchLen * 0.78;
+      const by = anchor.y + (dy / len) * branchLen * 0.78 + ny * side * branchLen * 0.78;
+
+      ctx.globalAlpha = Math.min(0.88, t * 1.15);
       ctx.strokeStyle = cb.color;
-      ctx.lineWidth = Math.max(0.8, 1.5 * t);
+      ctx.lineWidth = Math.max(0.85, 1.65 * t);
       ctx.beginPath();
       ctx.moveTo(anchor.x, anchor.y);
       ctx.lineTo(mx, my);
       ctx.lineTo(bx, by);
       ctx.stroke();
+
+      // White-hot inner filament on fork
+      ctx.globalAlpha = Math.min(0.85, t * 1.1);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.5, 0.75 * t);
+      ctx.stroke();
+
+      // Tertiary fine twig splitting off fork midpoint
+      const twigX = mx + (dx / len) * branchLen * 0.38 - nx * side * branchLen * 0.24;
+      const twigY = my + (dy / len) * branchLen * 0.38 - ny * side * branchLen * 0.24;
+      ctx.globalAlpha = Math.min(0.65, t * 0.85);
+      ctx.strokeStyle = cb.color;
+      ctx.lineWidth = Math.max(0.55, 0.9 * t);
+      ctx.beginPath();
+      ctx.moveTo(mx, my);
+      ctx.lineTo(twigX, twigY);
+      ctx.stroke();
     }
 
-    // White-hot filament core
-    ctx.globalAlpha = Math.min(1, t * 1.5);
+    // 4. Thin white-hot main filament core
+    ctx.globalAlpha = Math.min(1, t * 1.55);
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = Math.max(0.85, 1.15 * t);
+    ctx.lineWidth = Math.max(0.9, 1.25 * t * returnFlare);
     traceMain();
     ctx.stroke();
     ctx.restore();
@@ -6199,41 +6290,80 @@ export class DojoRenderer {
     ctx.translate(proj.x, proj.y);
 
     if (proj.kind === 'crimson_crescent' || proj.kind === 'code_crescent') {
-      // Asura X-Cross Blitz crimson crescent OR Admin > thread_slash emerald code-crescent
-      // proj.angle = Math.atan2(vy, vx) already encodes true 360deg flight direction; never double-flip with ctx.scale(proj.facing, 1)!
+      // Goi 2: Calligraphic razor sword-wave (proj.angle already encodes exact 360deg left/right flight direction!)
       const isCode = proj.kind === 'code_crescent';
       ctx.rotate(proj.angle);
-      ctx.globalAlpha = alpha * 0.5;
-      ctx.fillStyle = isCode ? '#059669' : '#DC2626';
+
+      // 0. Dark ink contrast wake behind crescent so sword wave pops on every stage
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = alpha * 0.52;
+      ctx.fillStyle = '#09070f';
       ctx.beginPath();
-      ctx.moveTo(-r * 0.55, -hh * 1.12);
-      ctx.quadraticCurveTo(r * 1.25, 0, -r * 0.55, hh * 1.12);
-      ctx.quadraticCurveTo(r * 0.25, 0, -r * 0.55, -hh * 1.12);
+      ctx.moveTo(-r * 0.85, -hh * 1.12);
+      ctx.quadraticCurveTo(r * 1.28, 0, -r * 0.85, hh * 1.12);
+      ctx.quadraticCurveTo(-r * 0.08, 0, -r * 0.85, -hh * 1.12);
       ctx.closePath();
       ctx.fill();
 
+      // 1. Wide luminous outer aura
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = alpha * 0.45;
+      ctx.fillStyle = isCode ? '#059669' : '#DC2626';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.6, -hh * 1.16);
+      ctx.quadraticCurveTo(r * 1.32, 0, -r * 0.6, hh * 1.16);
+      ctx.quadraticCurveTo(r * 0.2, 0, -r * 0.6, -hh * 1.16);
+      ctx.closePath();
+      ctx.fill();
+
+      // 2. Main saturated sword-wave body with ragged torn trailing edge
+      ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = alpha * 0.96;
       ctx.fillStyle = proj.color;
       ctx.beginPath();
-      ctx.moveTo(-r * 0.3, -hh);
-      ctx.quadraticCurveTo(r * 1.05, 0, -r * 0.3, hh);
-      ctx.quadraticCurveTo(r * 0.45, 0, -r * 0.3, -hh);
+      ctx.moveTo(-r * 0.34, -hh);
+      ctx.quadraticCurveTo(r * 1.08, 0, -r * 0.34, hh);
+      // Torn trailing edge notches
+      ctx.lineTo(r * 0.16, hh * 0.56);
+      ctx.lineTo(-r * 0.12, hh * 0.24);
+      ctx.lineTo(r * 0.36, 0);
+      ctx.lineTo(-r * 0.12, -hh * 0.24);
+      ctx.lineTo(r * 0.16, -hh * 0.56);
       ctx.closePath();
       ctx.fill();
 
+      // 3. Needle-sharp white-hot leading cutting edge
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = proj.coreColor;
-      ctx.lineWidth = isCode ? 3.5 : 4;
+      ctx.lineWidth = isCode ? 3.5 : 4.2;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-r * 0.12, -hh * 0.84);
-      ctx.quadraticCurveTo(r * 0.9, 0, -r * 0.12, hh * 0.84);
+      ctx.moveTo(-r * 0.14, -hh * 0.86);
+      ctx.quadraticCurveTo(r * 0.94, 0, -r * 0.14, hh * 0.86);
       ctx.stroke();
 
-      if (isCode) {
-        ctx.fillStyle = '#ECFDF5';
-        ctx.fillRect(-r * 0.4, -hh * 0.35, 6, 2);
-        ctx.fillRect(-r * 0.25, hh * 0.3, 5, 2);
+      // 4. Staggered outer wind-shear filament + oriented diamond ember shards
+      ctx.globalAlpha = alpha * 0.58;
+      ctx.strokeStyle = proj.coreColor;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.08, -hh * 0.98);
+      ctx.quadraticCurveTo(r * 1.22, 0, r * 0.08, hh * 0.98);
+      ctx.stroke();
+
+      ctx.fillStyle = isCode ? '#ECFDF5' : proj.coreColor;
+      for (let i = 0; i < 4; i++) {
+        const ey = (i - 1.5) * hh * 0.42;
+        const ex = -r * (0.45 + ((worldTime * 18 + i * 0.37) % 0.65));
+        ctx.globalAlpha = alpha * (0.45 + (i % 2) * 0.35);
+        ctx.beginPath();
+        ctx.moveTo(ex + 6, ey);
+        ctx.lineTo(ex, ey - 1.6);
+        ctx.lineTo(ex - 7, ey);
+        ctx.lineTo(ex, ey + 1.6);
+        ctx.closePath();
+        ctx.fill();
       }
 
       ctx.restore();
@@ -6241,11 +6371,10 @@ export class DojoRenderer {
     }
 
     if (proj.kind === 'dragon_head') {
-      // Azure Ten-Thousand Dragon Fist roaring spectral blue-white dragon head projectile (ZERO sword look!)
+      // Azure Ten-Thousand Dragon Fist roaring spectral blue-white dragon head projectile
       ctx.rotate(proj.angle);
       const pulse = 0.92 + Math.sin(worldTime * 42) * 0.08;
 
-      // Trailing spectral plasma mane
       ctx.globalAlpha = alpha * 0.45;
       ctx.fillStyle = '#0284C7';
       ctx.beginPath();
@@ -6257,7 +6386,6 @@ export class DojoRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Dragon skull & swept horns
       ctx.globalAlpha = alpha * 0.92;
       ctx.fillStyle = proj.color;
       ctx.beginPath();
@@ -6271,7 +6399,6 @@ export class DojoRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Glowing white dragon mouth blast & fierce eye
       ctx.globalAlpha = alpha;
       ctx.fillStyle = proj.coreColor;
       ctx.beginPath();
@@ -6286,41 +6413,60 @@ export class DojoRenderer {
     }
 
     if (proj.kind === 'shadow_spear') {
-      // Void Rift Annihilation converging spatial spear lance oriented along exact flight angle
+      // Goi 2: Faceted crystal/void spatial lance with dark core plane, bright leading facet & ink wake
       ctx.rotate(proj.angle);
-      const len = r * 3.1;
-      const hw = r * 0.42;
+      const len = r * 3.2;
+      const hw = r * 0.44;
 
-      // Outer violet-crimson space-tear wake
-      ctx.globalAlpha = alpha * 0.5;
-      ctx.fillStyle = '#9333EA';
+      // Dark void-ink torn wake
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = alpha * 0.55;
+      ctx.fillStyle = '#090612';
       ctx.beginPath();
-      ctx.moveTo(len * 0.65, 0);
-      ctx.lineTo(-len * 0.1, -hw * 1.5);
-      ctx.lineTo(-len * 0.95, 0);
-      ctx.lineTo(-len * 0.1, hw * 1.5);
+      ctx.moveTo(len * 0.72, 0);
+      ctx.lineTo(-len * 0.05, -hw * 1.45);
+      ctx.lineTo(-len * 1.05, -hw * 0.35);
+      ctx.lineTo(-len * 0.72, 0);
+      ctx.lineTo(-len * 1.05, hw * 0.35);
+      ctx.lineTo(-len * 0.05, hw * 1.45);
       ctx.closePath();
       ctx.fill();
 
-      // Main crimson-violet void spear blade
-      ctx.globalAlpha = alpha * 0.95;
+      // Upper lit crystal facet
+      ctx.globalAlpha = alpha * 0.96;
       ctx.fillStyle = proj.color;
       ctx.beginPath();
-      ctx.moveTo(len * 0.58, 0);
-      ctx.lineTo(0, -hw * 0.88);
-      ctx.lineTo(-len * 0.8, 0);
-      ctx.lineTo(0, hw * 0.88);
+      ctx.moveTo(len * 0.64, 0);
+      ctx.lineTo(0, -hw * 0.92);
+      ctx.lineTo(-len * 0.82, 0);
       ctx.closePath();
       ctx.fill();
 
-      // Blinding razor-white inner filament
+      // Lower darker shaded crystal facet
+      ctx.fillStyle = '#4C1D95';
+      ctx.beginPath();
+      ctx.moveTo(len * 0.64, 0);
+      ctx.lineTo(0, hw * 0.92);
+      ctx.lineTo(-len * 0.82, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // Crisp crystal ridge & fracture glints
+      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = proj.coreColor;
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = 2.6;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-len * 0.72, 0);
-      ctx.lineTo(len * 0.52, 0);
+      ctx.moveTo(-len * 0.76, 0);
+      ctx.lineTo(len * 0.6, 0);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#F5D0FE';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(len * 0.62, 0);
+      ctx.lineTo(0, -hw * 0.92);
       ctx.stroke();
 
       ctx.restore();
@@ -6328,85 +6474,112 @@ export class DojoRenderer {
     }
 
     if (proj.kind === 'plasma_meteor') {
-      // TDL Crimson Meteor Volley: high-velocity dark-red plasma fireball with jagged molten trail
+      // Goi 2: Buoyancy-turbulent fireball with temperature ramp (white -> gold -> orange -> crimson -> dark smoke)
       ctx.rotate(proj.angle);
       const pulse = 0.9 + Math.sin(worldTime * 46) * 0.1;
 
-      // Trailing dark-red plasma tail
+      // Dark charred smoke tail
+      ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = alpha * 0.55;
-      ctx.fillStyle = '#991B1B';
+      ctx.fillStyle = '#14090a';
       ctx.beginPath();
-      ctx.moveTo(r * 0.95, 0);
-      ctx.lineTo(-r * 0.25, -r * 0.95 * pulse);
-      ctx.lineTo(-r * 2.4, -r * 0.35);
-      ctx.lineTo(-r * 1.45, 0);
-      ctx.lineTo(-r * 2.4, r * 0.35);
-      ctx.lineTo(-r * 0.25, r * 0.95 * pulse);
+      ctx.moveTo(r * 0.7, 0);
+      ctx.quadraticCurveTo(-r * 0.4, -r * 1.15 * pulse, -r * 2.6, -r * 0.32);
+      ctx.lineTo(-r * 1.7, 0);
+      ctx.lineTo(-r * 2.6, r * 0.32);
+      ctx.quadraticCurveTo(-r * 0.4, r * 1.15 * pulse, r * 0.7, 0);
       ctx.closePath();
       ctx.fill();
 
-      // Blazing crimson fireball body
-      ctx.globalAlpha = alpha * 0.94;
-      ctx.fillStyle = proj.color;
+      // Crimson outer licking flames
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = alpha * 0.75;
+      ctx.fillStyle = '#DC2626';
       ctx.beginPath();
-      ctx.ellipse(r * 0.1, 0, r * 0.95, r * 0.72 * pulse, 0, 0, Math.PI * 2);
+      ctx.moveTo(r * 1.05, 0);
+      ctx.quadraticCurveTo(r * 0.1, -r * 0.98 * pulse, -r * 2.1, -r * 0.25);
+      ctx.lineTo(-r * 1.3, 0);
+      ctx.lineTo(-r * 2.1, r * 0.25);
+      ctx.quadraticCurveTo(r * 0.1, r * 0.98 * pulse, r * 1.05, 0);
+      ctx.closePath();
       ctx.fill();
 
-      // Incandescent white-rose plasma core
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = proj.coreColor;
+      // Orange-gold molten body
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.fillStyle = '#F97316';
       ctx.beginPath();
-      ctx.ellipse(r * 0.22, 0, r * 0.45, r * 0.34, 0, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.15, 0, r * 0.88, r * 0.64 * pulse, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // White-hot incandescent core
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#FEFCE8';
+      ctx.beginPath();
+      ctx.ellipse(r * 0.3, 0, r * 0.44, r * 0.3, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
       return;
     }
 
+    // Goi 2: Clear luminous hydro-plasma shockwave palm (dark inner edge + bright silver-cyan specular rim + trailing droplets)
     ctx.scale(proj.facing, 1);
 
-    // Outer electric wind aura (Azure Shockwave Palm)
+    // Dark contrast backing so cyan wave reads clearly
+    ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = alpha * 0.42;
-    ctx.fillStyle = proj.color;
+    ctx.fillStyle = '#081424';
     ctx.beginPath();
-    ctx.moveTo(r * 0.78, 0);
-    ctx.quadraticCurveTo(r * 0.15, -r * 1.25, -r * 0.95, -r * 0.72);
-    ctx.quadraticCurveTo(-r * 0.35, 0, -r * 0.95, r * 0.72);
-    ctx.quadraticCurveTo(r * 0.15, r * 1.25, r * 0.78, 0);
+    ctx.moveTo(r * 0.85, 0);
+    ctx.quadraticCurveTo(r * 0.12, -r * 1.25, -r * 1.02, -r * 0.72);
+    ctx.quadraticCurveTo(-r * 0.32, 0, -r * 1.02, r * 0.72);
+    ctx.quadraticCurveTo(r * 0.12, r * 1.25, r * 0.85, 0);
     ctx.closePath();
     ctx.fill();
 
-    // Main crescent shockwave front
-    ctx.globalAlpha = alpha * 0.92;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha * 0.48;
     ctx.fillStyle = proj.color;
     ctx.beginPath();
-    ctx.moveTo(r * 0.65, 0);
-    ctx.quadraticCurveTo(r * 0.12, -r * 0.88, -r * 0.52, -r * 0.56);
-    ctx.quadraticCurveTo(0, 0, -r * 0.52, r * 0.56);
-    ctx.quadraticCurveTo(r * 0.12, r * 0.88, r * 0.65, 0);
+    ctx.moveTo(r * 0.82, 0);
+    ctx.quadraticCurveTo(r * 0.15, -r * 1.2, -r * 0.92, -r * 0.68);
+    ctx.quadraticCurveTo(-r * 0.3, 0, -r * 0.92, r * 0.68);
+    ctx.quadraticCurveTo(r * 0.15, r * 1.2, r * 0.82, 0);
     ctx.closePath();
     ctx.fill();
 
-    // White-hot leading sonic rim
+    // Bright silver-cyan leading specular crescent
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = proj.coreColor;
-    ctx.lineWidth = 4.5;
+    ctx.lineWidth = 4.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-r * 0.25, -r * 0.52);
-    ctx.quadraticCurveTo(r * 0.62, 0, -r * 0.25, r * 0.52);
+    ctx.moveTo(-r * 0.22, -r * 0.56);
+    ctx.quadraticCurveTo(r * 0.7, 0, -r * 0.22, r * 0.56);
     ctx.stroke();
 
-    // Trailing wind slipstream rings
-    ctx.globalAlpha = alpha * 0.62;
+    // Staggered curved sonic slipstream arcs & aerated droplets
+    ctx.globalAlpha = alpha * 0.68;
     ctx.strokeStyle = proj.color;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.ellipse(-r * 0.55, 0, r * 0.16, r * 0.42, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(-r * 1.05, 0, r * 0.12, r * 0.26, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.lineWidth = 2.2;
+    for (let k = 0; k < 2; k++) {
+      const ox = -r * (0.48 + k * 0.48);
+      const sy = r * (0.46 - k * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(ox - r * 0.14, -sy);
+      ctx.quadraticCurveTo(ox + r * 0.22, 0, ox - r * 0.14, sy);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#E0F2FE';
+    for (let d = 0; d < 4; d++) {
+      const dx = -r * (0.5 + ((worldTime * 14 + d * 0.31) % 0.95));
+      const dy = (d - 1.5) * r * 0.34;
+      ctx.globalAlpha = alpha * 0.72;
+      ctx.beginPath();
+      ctx.ellipse(dx, dy, 3.6, 1.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.restore();
   }
@@ -6563,65 +6736,110 @@ export class DojoRenderer {
     const fade = Math.min(1, t * 2.8) * ramp;
     const flutter = 0.88 + Math.sin(worldTime * 68) * 0.12;
     const halfH = beam.thickness * 0.5 * (0.45 + 0.55 * fade) * flutter;
+    const segs = 16;
 
     ctx.save();
     ctx.translate(beam.x, beam.y);
     ctx.scale(beam.facing, 1);
 
-    // 1. Massive outer bloom (Vira-Core Cataclysm adds colossal dark-red scorch aura & glitch lightning)
+    // Helper: undulating organic plasma ribbon along beam.length (replaces flat fillRect bars)
+    const fillUndulatingBeam = (
+      hScale: number,
+      waveAmp: number,
+      phaseShift: number,
+      fillStyle: string,
+      layerAlpha: number
+    ) => {
+      ctx.globalAlpha = fade * layerAlpha;
+      ctx.fillStyle = fillStyle;
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const x = u * beam.length;
+        const muzzleFlare = u < 0.08 ? 0.7 + (u / 0.08) * 0.3 : 1;
+        const w = halfH * hScale * muzzleFlare + Math.sin(u * 14 - worldTime * 34 + phaseShift) * waveAmp;
+        if (i === 0) ctx.moveTo(x, -w);
+        else ctx.lineTo(x, -w);
+      }
+      for (let i = segs; i >= 0; i--) {
+        const u = i / segs;
+        const x = u * beam.length;
+        const muzzleFlare = u < 0.08 ? 0.7 + (u / 0.08) * 0.3 : 1;
+        const w = halfH * hScale * muzzleFlare + Math.cos(u * 13 - worldTime * 31 - phaseShift) * waveAmp;
+        ctx.lineTo(x, w);
+      }
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    // 0. Dark ink-corona framing envelope for crisp anime beam contrast
+    ctx.globalCompositeOperation = 'source-over';
+    fillUndulatingBeam(beam.isViraCore ? 1.95 : 1.62, halfH * 0.18, 0, '#09060d', 0.42);
+
+    // 1. Massive outer additive bloom
+    ctx.globalCompositeOperation = 'lighter';
     if (beam.isViraCore) {
-      // Floor-hugging molten crimson scorch glow across the entire beam path
       const floorDy = ARENA.FLOOR_Y - beam.y;
       ctx.globalAlpha = fade * 0.42;
       ctx.fillStyle = '#991B1B';
       ctx.fillRect(0, floorDy - 18, beam.length, 32);
-
-      // Colossal dark-crimson outer shock envelope
-      ctx.globalAlpha = fade * 0.45;
-      ctx.fillStyle = '#7F1D1D';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, halfH * 1.65, halfH * 2.05, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillRect(0, -halfH * 1.8, beam.length, halfH * 3.6);
+      fillUndulatingBeam(1.85, halfH * 0.22, 1.1, '#7F1D1D', 0.48);
     } else {
-      ctx.globalAlpha = fade * 0.36;
-      ctx.fillStyle = beam.color;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, halfH * 1.5, halfH * 1.85, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillRect(0, -halfH * 1.55, beam.length, halfH * 3.1);
+      fillUndulatingBeam(1.55, halfH * 0.16, 1.1, beam.color, 0.36);
     }
 
-    // 2. Main plasma cylinder
-    ctx.globalAlpha = fade * 0.9;
-    ctx.fillStyle = beam.color;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, halfH * 1.05, halfH * 1.15, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(0, -halfH, beam.length, halfH * 2);
+    // 2. Main undulating plasma stream
+    fillUndulatingBeam(1.02, halfH * 0.11, 2.4, beam.color, 0.9);
 
-    // 3. Blinding incandescent core
-    ctx.globalAlpha = fade;
+    // 3. Blinding vibrating white-hot core
+    fillUndulatingBeam(0.42, halfH * 0.06, 4.0, beam.coreColor, 1.0);
+
+    // 4. Muzzle starburst flare at origin (replaces flat ellipse cap)
+    ctx.globalAlpha = fade * 0.95;
     ctx.fillStyle = beam.coreColor;
     ctx.beginPath();
-    ctx.ellipse(0, 0, halfH * 0.6, halfH * 0.65, 0, 0, Math.PI * 2);
+    ctx.moveTo(halfH * 1.4, 0);
+    ctx.lineTo(halfH * 0.2, -halfH * 0.35);
+    ctx.lineTo(0, -halfH * 1.65);
+    ctx.lineTo(-halfH * 0.25, -halfH * 0.35);
+    ctx.lineTo(-halfH * 0.9, 0);
+    ctx.lineTo(-halfH * 0.25, halfH * 0.35);
+    ctx.lineTo(0, halfH * 1.65);
+    ctx.lineTo(halfH * 0.2, halfH * 0.35);
+    ctx.closePath();
     ctx.fill();
-    ctx.fillRect(0, -halfH * 0.42, beam.length, halfH * 0.84);
 
-    // 4. Compression shock rings pulsing along the beam (+ Vira-Core jagged glitch streaks)
-    ctx.globalAlpha = fade * 0.82;
+    // 5. Two counter-twisting helical energy ribbons spiraling down the beam axis
+    ctx.lineCap = 'round';
+    for (let hIdx = 0; hIdx < 2; hIdx++) {
+      ctx.globalAlpha = fade * (hIdx === 0 ? 0.78 : 0.56);
+      ctx.strokeStyle = hIdx === 0 ? beam.coreColor : beam.color;
+      ctx.lineWidth = Math.max(1.8, halfH * (hIdx === 0 ? 0.16 : 0.22));
+      ctx.beginPath();
+      for (let i = 0; i <= 24; i++) {
+        const u = i / 24;
+        const x = u * beam.length;
+        const y = Math.sin(u * 18 - worldTime * 28 + hIdx * Math.PI) * halfH * 0.88;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // 6. Pulsing shock compression arcs racing outward along beam
+    ctx.globalAlpha = fade * 0.75;
     ctx.strokeStyle = beam.coreColor;
-    ctx.lineWidth = beam.isViraCore ? 4 : 3.2;
+    ctx.lineWidth = beam.isViraCore ? 3.5 : 2.6;
     const spacing = beam.isViraCore ? 125 : 140;
     const offset = (worldTime * (beam.isViraCore ? 1450 : 1100)) % spacing;
     for (let rx = offset; rx < beam.length; rx += spacing) {
       ctx.beginPath();
-      ctx.ellipse(rx, 0, beam.isViraCore ? 18 : 14, halfH * 1.32, 0, 0, Math.PI * 2);
+      ctx.moveTo(rx - 14, -halfH * 1.25);
+      ctx.quadraticCurveTo(rx + 18, 0, rx - 14, halfH * 1.25);
       ctx.stroke();
     }
 
     if (beam.isViraCore) {
-      // Jagged red-white glitch-lightning veins tearing down the colossal annihilation beam
       const seedStep = Math.floor(worldTime * 30);
       ctx.strokeStyle = '#FF5252';
       ctx.lineWidth = 3;
@@ -6640,7 +6858,6 @@ export class DojoRenderer {
     }
 
     if (beam.isAdminBeam) {
-      // Streaming emerald binary code-laser dashes & digital scan brackets racing along > rm_beam
       ctx.font = '800 13px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
