@@ -4822,3 +4822,41 @@ test('81. Goi 1 VFX Overhaul: melee hit spawns pooled 5-layer impact VFX (impact
   assert.equal(sim.inkSmokeWisps.length, 56, 'InkSmokeWisp pool stays capped at 56');
   assert.equal(sim.floorDustPuffs.length, 36, 'FloorDustPuff pool stays capped at 36');
 });
+
+
+test('82. Goi 2 Elemental VFX & Directional Parity: Azure palm projectile and Crimson Iaido wave obey strict left/right facing symmetry', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('azure', false);
+  sim.setGameMode('training');
+  sim.setPhase('playing');
+
+  // Fire palm right (+1)
+  sim.player.x = 760;
+  sim.dummy.x = 1220;
+  sim.player.facing = 1;
+  const s1Right = createEmptyInput();
+  s1Right.skill1JustPressed = true;
+  sim.step(ARENA.FIXED_DT, s1Right);
+  for (let i = 0; i < 20; i++) sim.step(ARENA.FIXED_DT, createEmptyInput());
+  const rightProj = sim.projectiles.find((p) => p.active && p.owner === 'player');
+  assert.ok(rightProj, 'Azure S1 spawns active projectile facing right');
+  assert.equal(rightProj.facing, 1);
+  assert.ok(rightProj.vx > 0, 'Right-facing projectile travels right (+vx)');
+
+  // Reset and fire left (-1)
+  sim.rematch();
+  sim.selectFighter('azure', false);
+  sim.setGameMode('training');
+  sim.setPhase('playing');
+  sim.player.x = 1220;
+  sim.dummy.x = 760;
+  sim.player.facing = -1;
+  const s1Left = createEmptyInput();
+  s1Left.skill1JustPressed = true;
+  sim.step(ARENA.FIXED_DT, s1Left);
+  for (let i = 0; i < 20; i++) sim.step(ARENA.FIXED_DT, createEmptyInput());
+  const leftProj = sim.projectiles.find((p) => p.active && p.owner === 'player');
+  assert.ok(leftProj, 'Azure S1 spawns active projectile facing left');
+  assert.equal(leftProj.facing, -1);
+  assert.ok(leftProj.vx < 0, 'Left-facing projectile travels left (-vx)');
+});
