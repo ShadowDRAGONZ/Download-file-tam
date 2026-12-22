@@ -17399,7 +17399,7 @@ export class DojoSimulation {
     slot.scale = scale;
     slot.color = color;
     slot.coreColor = coreColor;
-    slot.life = heavy ? 0.16 : 0.11;
+    slot.life = heavy ? 0.21 : 0.15;
     slot.maxLife = slot.life;
     slot.seed = this.rand() * 100;
     slot.heavy = heavy;
@@ -17424,7 +17424,7 @@ export class DojoSimulation {
       slot.x = x + (this.rand() - 0.5) * 20;
       slot.y = y + (this.rand() - 0.5) * 20;
       slot.vx = vx * (0.55 + this.rand() * 0.7) + (this.rand() - 0.5) * 75;
-      slot.vy = vy * (0.55 + this.rand() * 0.7) - 18 - this.rand() * 48;
+      slot.vy = vy * (0.35 + this.rand() * 0.4) - 8 - this.rand() * 20;
       slot.radius = baseRadius * (0.72 + this.rand() * 0.65);
       slot.rotation = this.rand() * Math.PI * 2;
       slot.rotSpeed = (this.rand() - 0.5) * 5.2;
