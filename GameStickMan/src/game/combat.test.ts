@@ -4548,7 +4548,7 @@ test('71. Package 1+2 Game Feel: 3-tier feedback, overlapping hitstop deadline s
   assert.ok(sim.chromaKick >= 0.8, 'large tier should kick chromatic aberration');
   assert.ok(sim.cameraZoomKick >= 0.08, 'large tier should layer camera zoom kick');
   assert.ok(sim.screenRipples.some((r) => r.active), 'large tier should spawn screen ripple');
-  assert.ok(sim.groundScorches.some((g) => g.active), 'large tier should spawn cooling ground scorch');
+  assert.ok(!sim.groundScorches.some((g) => g.active), 'large tier must NOT spam ground scorch ovals on normal knockback/multi-hit');
 
   // Step 30ms real time during hitstop freeze -> shake & post-FX must decay on real dt
   const traumaBefore = sim.shakeTrauma;
@@ -4575,6 +4575,7 @@ test('71. Package 1+2 Game Feel: 3-tier feedback, overlapping hitstop deadline s
 
   // Idempotent reset cleanup clears lingering scorches & camera kick
   sim.triggerFeedbackTier('large', 800, 500, 1, 0, '#f97316');
+  sim.spawnGroundScorch(800, ARENA.FLOOR_Y, 54, '#f97316', true);
   assert.ok(sim.groundScorches.some((g) => g.active));
   sim.resetAndRefill();
   assert.ok(!sim.groundScorches.some((g) => g.active), 'resetAndRefill must clear all ground scorches');
@@ -4859,4 +4860,70 @@ test('82. Goi 2 Elemental VFX & Directional Parity: Azure palm projectile and Cr
   assert.ok(leftProj, 'Azure S1 spawns active projectile facing left');
   assert.equal(leftProj.facing, -1);
   assert.ok(leftProj.vx < 0, 'Left-facing projectile travels left (-vx)');
+});
+
+
+test('83. Awakened Crimson Swordsman M1 finisher preserves strong knockback even when flying crescent hits', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', false);
+  sim.setGameMode('training');
+  sim.setPhase('playing');
+  sim.player.awakeningTimer = 10;
+  sim.player.x = 760;
+  sim.dummy.x = 860;
+  sim.player.facing = 1;
+
+  // Trigger M1 3rd hit (attack3 finisher) directly in Awakened state
+  sim.player.action = 'attack3';
+  sim.player.actionTime = 0;
+  sim.player.actionDuration = 0.44;
+  sim.player.hitApplied = false;
+  sim.player.strikeLungeApplied = false;
+
+  let peakKnockbackVx = 0;
+  let finalDummyVx = 0;
+  let dummyMovedRight = false;
+  const startDummyX = sim.dummy.x;
+  for (let i = 0; i < 45; i++) {
+    sim.step(ARENA.FIXED_DT, createEmptyInput());
+    if (sim.dummy.vx > peakKnockbackVx) peakKnockbackVx = sim.dummy.vx;
+    if (sim.dummy.x > startDummyX + 60) dummyMovedRight = true;
+    finalDummyVx = sim.dummy.vx;
+  }
+
+  assert.ok(
+    peakKnockbackVx >= 600,
+    `Awakened Crimson M1 finisher must launch opponent with strong knockback (>=600), got peak ${peakKnockbackVx} (final ${finalDummyVx})`
+  );
+  assert.ok(dummyMovedRight, 'Dummy must visibly fly back on Awakened Crimson M1 finisher');
+});
+
+test('84. Rapid multi-hit combat throttles ground scorches, floor dust, and screen ripples (zero spam/lag) and caps impact flashes <= 3/s', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('crimson', false);
+  sim.setGameMode('training');
+  sim.setPhase('playing');
+
+  // Rapidly fire 12 heavy feedback bursts in 12 consecutive frames (simulating multi-hit beam)
+  for (let i = 0; i < 12; i++) {
+    sim.spawnGroundScorch(900 + i * 4, ARENA.FLOOR_Y, 54, '#ff2a4b');
+    sim.spawnScreenRipple(900 + i * 4, ARENA.FLOOR_Y - 50, 220, 0.3, '#ff2a4b', 1.0);
+    sim.step(ARENA.FIXED_DT, createEmptyInput());
+  }
+
+  const activeScorches = sim.groundScorches.filter((g) => g.active).length;
+  const activeRipples = sim.screenRipples.filter((r) => r.active).length;
+  assert.ok(activeScorches <= 2, `Ground scorches must be throttled on rapid multi-hit (<=2), got ${activeScorches}`);
+  assert.ok(activeRipples <= 2, `Screen ripples must be throttled on rapid multi-hit (<=2), got ${activeRipples}`);
+
+  // Verify <= 3 flashes/s photosensitivity cap on triggerImpactFlash
+  sim.reduceFlashing = false;
+  let triggeredCount = 0;
+  for (let i = 0; i < 6; i++) {
+    sim.impactFlashFrames = 0;
+    // Call via internal method cast for deterministic unit check
+    (sim as unknown as { triggerImpactFlash: (m: string, f: number) => void }).triggerImpactFlash('bw', 2);
+    if (sim.impactFlashFrames > 0) triggeredCount += 1;
+  }
+  assert.equal(triggeredCount, 3, `Impact flashes must be strictly capped at <=3 per second, got ${triggeredCount}`);
 });

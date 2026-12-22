@@ -278,6 +278,12 @@ export class DojoSimulation {
   public slowMoDuration = 0;
   public timeScale = 1;
   public impactFlashFrames = 0;
+  public impactEpicenterX = ARENA.WIDTH * 0.5;
+  public impactEpicenterY = ARENA.FLOOR_Y - 56;
+  private impactFlashTimestamps: number[] = [];
+  private groundScorchCooldown = 0;
+  private floorDustCooldown = 0;
+  private screenRippleCooldown = 0;
   public impactFlashInvert = false;
   public impactFlashMode: ImpactFlashMode = 'bw';
   public ultDarkenAlpha = 0;
@@ -2893,6 +2899,12 @@ export class DojoSimulation {
     this.slowMoDuration = 0;
     this.timeScale = 1;
     this.impactFlashFrames = 0;
+    this.impactEpicenterX = ARENA.WIDTH * 0.5;
+    this.impactEpicenterY = ARENA.FLOOR_Y - 56;
+    this.impactFlashTimestamps.length = 0;
+    this.groundScorchCooldown = 0;
+    this.floorDustCooldown = 0;
+    this.screenRippleCooldown = 0;
     this.impactFlashMode = 'bw';
     this.ultDarkenAlpha = 0;
     this.awakeningCutsceneTimer = 0;
@@ -9800,7 +9812,7 @@ export class DojoSimulation {
               this.spawnShockwave(f.x, f.y - 54, 88, '#ff1f44', 3.4, 0.14, 0.6, false);
             }
 
-            // Launch spinning crimson crescent blade!
+            // Launch spinning crimson crescent blade (preserves full finisher knockback on M1 hit 3!)
             this.spawnProjectile(
               f.slot,
               'crimson_crescent',
@@ -9813,7 +9825,10 @@ export class DojoSimulation {
               116,
               '#ff1f44',
               '#fef08a',
-              false
+              false,
+              undefined,
+              undefined,
+              isFinisher
             );
 
             // Dual-katana X-cross slash visual!
@@ -12753,14 +12768,15 @@ export class DojoSimulation {
             this.spawnCrackleCluster(pr.x, pr.y, isSpear || isMeteor ? 5 : 3, pr.coreColor);
           }
           const hitDir: 1 | -1 = pr.vx >= 0 ? 1 : -1;
+          const isCrescentFinisher = isCrescent && Boolean(pr.isFinisher);
           this.applyHit(attacker, target, {
             damage: pr.damage,
-            knockbackX: hitDir * (isPalm ? 620 : isSpear ? 320 : isMeteor ? 260 : isCrescent ? 240 : 120),
-            knockbackY: isPalm ? -240 : isSpear ? -170 : isMeteor ? -210 : isCrescent ? -90 : -75,
+            knockbackX: hitDir * (isCrescentFinisher ? 760 : isPalm ? 620 : isSpear ? 320 : isMeteor ? 260 : isCrescent ? 240 : 120),
+            knockbackY: isCrescentFinisher ? -370 : isPalm ? -240 : isSpear ? -170 : isMeteor ? -210 : isCrescent ? -90 : -75,
             energyGain: isPalm ? COMBAT_TUNING.ENERGY_SKILL1_HIT : isMeteor ? 2 : 0,
-            hitstop: isPalm ? COMBAT_TUNING.HITSTOP_HEAVY : isDragon ? 0.012 : COMBAT_TUNING.HITSTOP_LIGHT * 0.85,
-            isHeavy: isPalm || isSpear || isMeteor,
-            isFinisher: isPalm,
+            hitstop: isPalm || isCrescentFinisher ? COMBAT_TUNING.HITSTOP_HEAVY : isDragon ? 0.012 : COMBAT_TUNING.HITSTOP_LIGHT * 0.85,
+            isHeavy: isPalm || isSpear || isMeteor || isCrescentFinisher,
+            isFinisher: isPalm || isCrescentFinisher,
             piercesBlock: false,
             impactX: target.x,
             impactY: target.y - 54,
@@ -15340,9 +15356,10 @@ export class DojoSimulation {
       this.addShake(0.65, -attacker.facing, 0);
       this.soundQueue.push({ type: 'parry_clang' });
 
+      this.triggerImpactFlash('bw', 2, opts.impactX, opts.impactY);
       this.chromaKick = Math.max(this.chromaKick, 0.58);
       this.cameraZoomKick = Math.max(this.cameraZoomKick, 0.065);
-      this.spawnScreenRipple(opts.impactX, opts.impactY, 210, 0.3, '#fbbf24', 0.95);
+      this.spawnScreenRipple(opts.impactX, opts.impactY, 210, 0.3, '#fbbf24', 0.95, true);
       this.spawnShockwave(opts.impactX, opts.impactY, 140, '#fbbf24', 6, 0.22, 1, true);
       this.spawnShockwave(opts.impactX, opts.impactY, 85, '#ffffff', 3.5, 0.16, 1, false);
       this.spawnSparkBurst(opts.impactX, opts.impactY, 20, '#fef08a', 520, 0, Math.PI * 2);
@@ -15427,6 +15444,7 @@ export class DojoSimulation {
 
           this.hitstopTimer = Math.max(this.hitstopTimer, COMBAT_TUNING.HITSTOP_HEAVY);
           this.addShake(0.76, breakDir, 0);
+          this.triggerImpactFlash('crimson_black', 2, opts.impactX, opts.impactY);
           this.soundQueue.push({ type: 'guard_break' });
           this.spawnShockwave(opts.impactX, opts.impactY, 150, '#f59e0b', 6.2, 0.24, 1, true);
           this.spawnSparkBurst(opts.impactX, opts.impactY, 18, '#fef08a', 520, 0, Math.PI * 2);
@@ -15618,11 +15636,24 @@ export class DojoSimulation {
       this.botBrain.cancelOnHit(attacker.attackSeqId);
     }
 
-    defender.vx = opts.knockbackX;
-    defender.vy = opts.knockbackY;
-    if (opts.knockbackY < -110) {
+    // Never let a weaker follow-up projectile/tick downgrade an active same-direction launch!
+    const wasAlreadyLaunched =
+      defender.action === 'hurt' &&
+      defender.hitstunTimer > 0.12 &&
+      !opts.isFinisher &&
+      Math.sign(defender.vx) === Math.sign(opts.knockbackX) &&
+      Math.abs(defender.vx) > Math.abs(opts.knockbackX) + 80;
+    if (wasAlreadyLaunched) {
+      defender.vy = !defender.grounded && defender.vy < opts.knockbackY ? defender.vy : opts.knockbackY;
+    } else {
+      defender.vx = opts.knockbackX;
+      defender.vy = opts.knockbackY;
+    }
+    if (defender.vy < -110) {
       defender.grounded = false;
     }
+    this.impactEpicenterX = opts.impactX;
+    this.impactEpicenterY = opts.impactY;
     // Super Strength Realistic Continuous Gravity (g = 2400 px/s^2) & Zero Mid-Air Freeze!
     if (attacker.fighterId === 'strength') {
       defender.strengthHeavyGravity = true;
@@ -15677,7 +15708,7 @@ export class DojoSimulation {
       this.koSlowMoTimer = COMBAT_TUNING.KO_SLOWMO_DURATION;
       this.slowMoTimer = 0;
       this.hitstopTimer = Math.max(this.hitstopTimer, 0.095);
-      this.triggerImpactFlash();
+      this.triggerImpactFlash('crimson_black', 3, opts.impactX, opts.impactY);
       this.addShake(1.0, knockDir, -0.4);
       this.soundQueue.push({ type: 'ko_boom' });
 
@@ -15697,8 +15728,8 @@ export class DojoSimulation {
       this.spawnSparkBurst(opts.impactX, opts.impactY, 22, '#ffffff', 640, opts.slashAngle, Math.PI * 2);
       this.spawnImpactCore(opts.impactX, opts.impactY, opts.slashAngle, 1.65, accent, '#ffffff', true);
       this.spawnInkSmokeTrail(opts.impactX, opts.impactY, knockDir * 240, -90, 6, accent, 18);
-      this.spawnFloorDustPlume(defender.x, knockDir, 6, 1.4);
-      this.spawnGroundScorch(defender.x, ARENA.FLOOR_Y, 78, accent);
+      this.spawnFloorDustPlume(defender.x, knockDir, 6, 1.4, true);
+      this.spawnGroundScorch(defender.x, ARENA.FLOOR_Y, 62, accent, true);
       this.spawnFloatingNumber(defender.x, defender.y - 104, 'K.O.!', '#FF2A4B', 1.75, true);
       return;
     }
@@ -15754,10 +15785,7 @@ export class DojoSimulation {
       opts.isHeavy ? 15 : 11
     );
     if (defender.y >= ARENA.FLOOR_Y - 120) {
-      this.spawnFloorDustPlume(defender.x, knockDir, opts.isFinisher ? 5 : opts.isHeavy ? 4 : 2, opts.isFinisher ? 1.25 : opts.isHeavy ? 1.0 : 0.72);
-      if (opts.isHeavy || opts.isFinisher) {
-        this.spawnGroundScorch(defender.x, ARENA.FLOOR_Y, opts.isFinisher ? 64 : 46, accent);
-      }
+      this.spawnFloorDustPlume(defender.x, knockDir, opts.isFinisher ? 4 : opts.isHeavy ? 3 : 2, opts.isFinisher ? 1.15 : opts.isHeavy ? 0.92 : 0.68);
     }
 
     const dmgText = opts.isFinisher ? `${effectiveDamage}!` : `${effectiveDamage}`;
@@ -16023,7 +16051,8 @@ export class DojoSimulation {
     coreColor: string,
     piercing: boolean,
     customVx?: number,
-    customVy?: number
+    customVy?: number,
+    isFinisher = false
   ): void {
     for (let i = 0; i < this.projectiles.length; i++) {
       const pr = this.projectiles[i];
@@ -16033,6 +16062,7 @@ export class DojoSimulation {
         pr.active = true;
         pr.owner = owner;
         pr.kind = kind;
+        pr.isFinisher = isFinisher;
         pr.x = x;
         pr.y = y;
         pr.vx = vx;
@@ -16592,9 +16622,26 @@ export class DojoSimulation {
     }
   }
 
-  private triggerImpactFlash(mode: ImpactFlashMode = 'bw', frames: number = COMBAT_TUNING.IMPACT_FLASH_FRAMES): void {
+  private triggerImpactFlash(
+    mode: ImpactFlashMode = 'bw',
+    frames: number = COMBAT_TUNING.IMPACT_FLASH_FRAMES,
+    epicX?: number,
+    epicY?: number
+  ): void {
+    if (this.reduceFlashing) return;
+    // Strict photosensitivity cap: <= 3 flashes per rolling 1.0s window
+    const now = this.worldTime;
+    while (this.impactFlashTimestamps.length > 0 && now - this.impactFlashTimestamps[0] > 1.0) {
+      this.impactFlashTimestamps.shift();
+    }
+    if (this.impactFlashTimestamps.length >= 3) {
+      return;
+    }
+    this.impactFlashTimestamps.push(now);
+    if (epicX !== undefined) this.impactEpicenterX = epicX;
+    if (epicY !== undefined) this.impactEpicenterY = epicY;
     this.impactFlashMode = mode;
-    this.impactFlashFrames = Math.max(this.impactFlashFrames, frames);
+    this.impactFlashFrames = Math.max(this.impactFlashFrames, Math.min(4, frames));
     this.impactFlashInvert = mode === 'void_invert';
   }
 
@@ -16821,10 +16868,11 @@ export class DojoSimulation {
     if (applyHitstop) {
       this.hitstopTimer = Math.max(this.hitstopTimer, 0.105);
     }
+    this.impactEpicenterX = x;
+    this.impactEpicenterY = y;
     this.chromaKick = Math.max(this.chromaKick, 0.88);
     this.cameraZoomKick = Math.max(this.cameraZoomKick, 0.085);
     this.spawnScreenRipple(x, y, 240, 0.34, color, 1.0);
-    this.spawnGroundScorch(x, ARENA.FLOOR_Y, 54, color);
   }
 
   public spawnScreenRipple(
@@ -16833,8 +16881,11 @@ export class DojoSimulation {
     maxRadius: number,
     duration: number,
     color: string,
-    strength = 1
+    strength = 1,
+    bypassThrottle = false
   ): void {
+    if (!bypassThrottle && this.screenRippleCooldown > 0) return;
+    this.screenRippleCooldown = 0.2;
     let slot = this.screenRipples.find((r) => !r.active);
     if (!slot) {
       // Reuse oldest active ripple in ring buffer
@@ -16855,8 +16906,11 @@ export class DojoSimulation {
     x: number,
     y: number,
     radius: number,
-    hotColor: string
+    hotColor: string,
+    bypassThrottle = false
   ): void {
+    if (!bypassThrottle && this.groundScorchCooldown > 0) return;
+    this.groundScorchCooldown = 0.55;
     let slot = this.groundScorches.find((g) => !g.active);
     if (!slot) {
       slot = this.groundScorches.reduce((a, b) => (a.life < b.life ? a : b));
@@ -16871,6 +16925,9 @@ export class DojoSimulation {
   }
 
   public updatePostFx(realDt: number): void {
+    if (this.groundScorchCooldown > 0) this.groundScorchCooldown = Math.max(0, this.groundScorchCooldown - realDt);
+    if (this.floorDustCooldown > 0) this.floorDustCooldown = Math.max(0, this.floorDustCooldown - realDt);
+    if (this.screenRippleCooldown > 0) this.screenRippleCooldown = Math.max(0, this.screenRippleCooldown - realDt);
     if (this.chromaKick > 0) {
       this.chromaKick *= Math.exp(-8.5 * realDt);
       if (this.chromaKick < 0.005) this.chromaKick = 0;
@@ -17440,9 +17497,12 @@ export class DojoSimulation {
     x: number,
     dir: number,
     count: number,
-    intensity = 1
+    intensity = 1,
+    bypassThrottle = false
   ): void {
-    const n = Math.min(7, Math.max(1, count));
+    if (!bypassThrottle && this.floorDustCooldown > 0) return;
+    this.floorDustCooldown = 0.22;
+    const n = Math.min(5, Math.max(1, count));
     const dustColor =
       this.stageId === 'lava'
         ? '#3b241e'
