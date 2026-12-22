@@ -3257,7 +3257,60 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
       swordAngle = f === 1 ? -0.04 : Math.PI + 0.04;
     }
   } else if (fighter.action === 'skill2') {
-    if (fighter.awakeningTimer > 0) {
+    if (fighter.crimsonSpecialPhase !== 'none') {
+      const sp = fighter.crimsonSpecialTimer;
+      if (fighter.crimsonSpecialPhase === 'teleport_lock') {
+        // Mid-air lock: both hands converge gripping katana hilt with blade pointing straight DOWN (+PI/2)
+        const lockT = easeOutExpo(sp);
+        hipHeight = 42;
+        torsoLean = lerp(0.12, 0.28, lockT) * f;
+        footL = { x: -16 * f, y: -16 };
+        footR = { x: 14 * f, y: -12 };
+        handRTarget = { x: lerp(18, 12, lockT) * f, y: lerp(-18, -4, lockT) };
+        handLTarget = { x: lerp(-12, 6, lockT) * f, y: lerp(-10, -2, lockT) };
+        swordAngle = Math.PI * 0.5;
+      } else if (fighter.crimsonSpecialPhase === 'plunge_impale') {
+        // Vertical plunge straight down with two-handed katana drive
+        hipHeight = 38;
+        torsoLean = 0.34 * f;
+        footL = { x: -18 * f, y: -18 };
+        footR = { x: 16 * f, y: -14 };
+        handRTarget = { x: 12 * f, y: 10 };
+        handLTarget = { x: 6 * f, y: 8 };
+        swordAngle = Math.PI * 0.5;
+      } else if (fighter.crimsonSpecialPhase === 'pin_hold') {
+        // 1.0s ground pin: low planted stance, both hands pressing vertical katana into floor
+        const breathe = Math.sin(sp * Math.PI * 4) * 1.4;
+        hipHeight = 28 + breathe * 0.5;
+        torsoLean = 0.42 * f;
+        footL = { x: -24 * f, y: 0 };
+        footR = { x: 24 * f, y: 0 };
+        handRTarget = { x: 16 * f, y: 12 + breathe };
+        handLTarget = { x: 10 * f, y: 10 + breathe };
+        swordAngle = Math.PI * 0.5;
+      } else {
+        // yank_kick: sharp upward katana pull (0..0.45) -> spinning roundhouse kick launch (0.45..1.0)
+        if (sp < 0.45) {
+          const yank = easeOutExpo(sp / 0.45);
+          hipHeight = lerp(28, 40, yank);
+          torsoLean = lerp(0.42, -0.22, yank) * f;
+          footL = { x: -22 * f, y: 0 };
+          footR = { x: 20 * f, y: 0 };
+          handRTarget = { x: lerp(16, -8, yank) * f, y: lerp(12, -32, yank) };
+          handLTarget = { x: lerp(10, -18, yank) * f, y: lerp(10, 6, yank) };
+          swordAngle = f === 1 ? lerp(Math.PI * 0.5, -1.95, yank) : lerp(Math.PI * 0.5, Math.PI + 1.95, yank);
+        } else {
+          const kick = easeOutExpo((sp - 0.45) / 0.55);
+          hipHeight = 38;
+          torsoLean = lerp(-0.22, -0.38, kick) * f;
+          footL = { x: -16 * f, y: 0 };
+          footR = { x: lerp(10, 44, kick) * f, y: lerp(-4, -26, kick) };
+          handRTarget = { x: -14 * f, y: -22 };
+          handLTarget = { x: -20 * f, y: 8 };
+          swordAngle = f === 1 ? -2.1 : Math.PI + 2.1;
+        }
+      }
+    } else if (fighter.awakeningTimer > 0) {
       // Awakened Crimson: Crimson Meteor Descent — vaults skyward then plunges down with giant flaming sword!
       if (progress < 0.32) {
         const rise = easeOutExpo(progress / 0.32);

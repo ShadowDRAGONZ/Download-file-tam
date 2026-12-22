@@ -670,6 +670,8 @@ export const FIGHTER_ROSTER: Record<FighterId, FighterProfile> = {
   },
 };
 
+export type CrimsonSpecialPhase = 'none' | 'teleport_lock' | 'plunge_impale' | 'pin_hold' | 'yank_kick';
+
 export type HorsePhase =
   | 'none'
   | 'super_bomb_trot'
@@ -1641,6 +1643,11 @@ export interface FighterState {
   realManTimer: number;
   realManFlurryHits: number;
   // Fighter #9: Horse (Feral Quadruped -> Bipedal Gangster Stallion) & Universal Devolution State
+  // Fighter #1: Crimson Swordsman Air Special (S2 -> S1 within 0.5s mid-air)
+  crimsonSpecialPhase: CrimsonSpecialPhase;
+  crimsonSpecialTimer: number;
+  crimsonAirComboWindow: number;
+  crimsonSpecialCooldown: number;
   horsePhase: HorsePhase;
   horseTimer: number;
   horseChainWindow: HorseChainWindow;
