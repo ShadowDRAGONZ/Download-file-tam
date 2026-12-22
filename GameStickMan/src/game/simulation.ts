@@ -12881,7 +12881,10 @@ export class DojoSimulation {
           hitSound: 'punch_heavy',
           allowParry: false,
         });
-        this.spawnShockwave(opp.x, opp.y - 46, 175, '#ff2a4b', 5.5, 0.24, 1, true);
+        this.spawnShockwave(opp.x, opp.y - 46, 185, '#ff2a4b', 6.5, 0.26, 1, true);
+        this.spawnShockwave(f.x, ARENA.FLOOR_Y - 4, 150, '#fb923c', 4.5, 0.24, 0.38, true);
+        this.spawnSparkBurst(opp.x, opp.y - 42, 18, '#fef08a', 460, -Math.PI * 0.5, 0.85);
+        this.addShake(0.65, 0, -1);
         return;
       }
 
@@ -12898,14 +12901,14 @@ export class DojoSimulation {
     // ============ CONNECTED AERIAL CUTSCENE (2.62s) ============
     const anchorX = f.crimsonUltS1TargetX;
     const anchorY = f.crimsonUltS1TargetY;
-    this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.78, dt * 6);
+    this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.82, dt * 6);
 
-    // Phase 1 (0.00s - 0.42s): Kick opponent skyward & lock suspended mid-air
+    // Phase 1 (0.00s - 0.42s): Kinetic crescent roundhouse kick skyward + rising updraft sparks
     if (t < 0.42) {
       f.crimsonUltS1Phase = 'kick_launch';
       const p = clamp(t / 0.42, 0, 1);
       f.crimsonUltS1Timer = p;
-      const easeUp = 1 - Math.pow(1 - p, 3);
+      const easeUp = 1 - Math.pow(1 - Math.min(1, p * 1.15), 3);
       opp.x = opp.x + (anchorX - opp.x) * Math.min(1, dt * 14);
       opp.y = ARENA.FLOOR_Y + (anchorY - ARENA.FLOOR_Y) * easeUp;
       opp.grounded = false;
@@ -12916,10 +12919,19 @@ export class DojoSimulation {
       opp.hitstunTimer = Math.max(opp.hitstunTimer, 0.5);
       f.vx = 0;
       f.vy = 0;
+
+      // Rapid afterimages during the sweeping crescent kick + updraft sparks under launched victim
+      f.afterimageSpawnTimer -= dt;
+      if (f.afterimageSpawnTimer <= 0 && p >= 0.18 && p <= 0.78) {
+        f.afterimageSpawnTimer = 0.055;
+        const pose = f.slot === 'player' ? this.playerPose : this.dummyPose;
+        this.spawnAfterimage(pose, f.fighterId, '#ff1f44', 0.24);
+        this.spawnSparkBurst(opp.x, opp.y - 16, 4, '#fb923c', 220, -Math.PI * 0.5, 0.9);
+      }
       return;
     }
 
-    // Phase 2 (0.42s - 0.92s): Leap up, slash suspended opponent, then VANISH!
+    // Phase 2 (0.42s - 0.92s): Parabolic spring-leap, blazing 210-deg diagonal aerial slash, then INK-SMOKE VANISH!
     if (t < 0.92) {
       f.crimsonUltS1Phase = 'leap_slash';
       const p = clamp((t - 0.42) / 0.5, 0, 1);
@@ -12932,49 +12944,63 @@ export class DojoSimulation {
       opp.suspendedTimer = Math.max(opp.suspendedTimer, 0.5);
       opp.hitstunTimer = Math.max(opp.hitstunTimer, 0.5);
 
-      const leapEase = 1 - Math.pow(1 - Math.min(1, p * 2.2), 3);
-      const sxLeap = anchorX - f.facing * 56;
-      const exLeap = anchorX + f.facing * 48;
-      f.x = sxLeap + (exLeap - sxLeap) * p;
-      f.y = ARENA.FLOOR_Y + (anchorY + 8 - ARENA.FLOOR_Y) * leapEase;
+      const leapEase = 1 - Math.pow(1 - Math.min(1, p * 2.15), 3);
+      const arcLift = Math.sin(p * Math.PI) * 58;
+      const sxLeap = anchorX - f.facing * 68;
+      const exLeap = anchorX + f.facing * 62;
+      f.x = sxLeap + (exLeap - sxLeap) * (1 - (1 - p) * (1 - p));
+      f.y = ARENA.FLOOR_Y + (anchorY + 12 - ARENA.FLOOR_Y) * leapEase - arcLift;
       f.grounded = false;
       f.vx = 0;
       f.vy = 0;
 
-      if ((f.awakeningDashStep & 2) === 0 && p >= 0.42) {
+      // Rapid kinetic afterimages throughout the leap & slash
+      f.afterimageSpawnTimer -= dt;
+      if (f.afterimageSpawnTimer <= 0 && !f.crimsonUltS1Hidden) {
+        f.afterimageSpawnTimer = 0.042;
+        const pose = f.slot === 'player' ? this.playerPose : this.dummyPose;
+        this.spawnAfterimage(pose, f.fighterId, p < 0.32 ? '#fb923c' : '#ff1f44', 0.26);
+      }
+
+      if ((f.awakeningDashStep & 2) === 0 && p >= 0.36) {
         f.awakeningDashStep |= 2;
         this.applyHit(f, opp, {
           damage: 22,
           knockbackX: 0,
           knockbackY: 0,
           energyGain: 0,
-          hitstop: 0.04,
+          hitstop: 0.045,
           isHeavy: true,
           isFinisher: false,
           piercesBlock: true,
           impactX: anchorX,
           impactY: anchorY - 46,
-          slashAngle: -0.35,
+          slashAngle: -0.45,
           accentColor: '#ff2a4b',
           hitSound: 'hit_slash',
           allowParry: false,
         });
-        this.spawnSlashLine(anchorX - 95, anchorY - 12, anchorX + 95, anchorY - 82, 22, '#ff1f44', '#ffffff', 0.22);
-        this.spawnSparkBurst(anchorX, anchorY - 46, 16, '#fef08a', 420, 0, Math.PI * 2);
+        this.spawnSlashLine(anchorX - 130, anchorY + 8, anchorX + 135, anchorY - 102, 26, '#ff1f44', '#ffffff', 0.28);
+        this.spawnSlashLine(anchorX - 105, anchorY - 14, anchorX + 110, anchorY - 76, 14, '#fb923c', '#fef08a', 0.22);
+        this.spawnShockwave(anchorX, anchorY - 46, 155, '#ff2a4b', 5.5, 0.22, 1, true);
+        this.spawnSparkBurst(anchorX, anchorY - 46, 22, '#fef08a', 480, 0, Math.PI * 2);
+        this.addShake(0.55, f.facing, -0.4);
       }
-      if ((f.awakeningDashStep & 4) === 0 && p >= 0.86) {
+      if ((f.awakeningDashStep & 4) === 0 && p >= 0.84) {
         f.awakeningDashStep |= 4;
         f.crimsonUltS1Hidden = true;
         this.soundQueue.push({ type: 'dash' });
-        this.spawnSparkBurst(f.x, f.y - 46, 14, '#dc2626', 280, 0, Math.PI * 2);
+        this.spawnShockwave(f.x, f.y - 46, 110, '#991b1b', 4.5, 0.24, 1, true);
+        this.spawnSparkBurst(f.x, f.y - 46, 18, '#dc2626', 320, 0, Math.PI * 2);
       }
       return;
     }
 
-    // Phase 3 (0.92s - 1.48s): Crimson VANISHED — camera pans & zooms onto suspended opponent!
+    // Phase 3 (0.92s - 1.48s): Crimson VANISHED — camera pans & zooms onto suspended opponent + 4-vector lock-on!
     if (t < 1.48) {
       f.crimsonUltS1Phase = 'vanish_pan';
-      f.crimsonUltS1Timer = clamp((t - 0.92) / 0.56, 0, 1);
+      const p = clamp((t - 0.92) / 0.56, 0, 1);
+      f.crimsonUltS1Timer = p;
       f.crimsonUltS1Hidden = true;
       f.x = anchorX;
       f.y = anchorY - 135;
@@ -12988,10 +13014,15 @@ export class DojoSimulation {
       opp.vy = 0;
       opp.suspendedTimer = Math.max(opp.suspendedTimer, 0.5);
       opp.hitstunTimer = Math.max(opp.hitstunTimer, 0.5);
+      if ((f.awakeningDashStep & 32) === 0 && p >= 0.55) {
+        f.awakeningDashStep |= 32;
+        this.soundQueue.push({ type: 'crimson_lightning' });
+        this.spawnSparkBurst(anchorX, anchorY - 46, 12, '#ff1f44', 280, 0, Math.PI * 2);
+      }
       return;
     }
 
-    // Phase 4 (1.48s - 2.12s): 4 Clones rush from 4 directions while REAL Crimson hovers OVERHEAD pointing katana DOWN!
+    // Phase 4 (1.48s - 2.12s): 4 REAL Crimson Clones rush from 4 directions while REAL Crimson hovers OVERHEAD pointing katana DOWN!
     if (t < 2.12) {
       f.crimsonUltS1Phase = 'clones_rush';
       const p = clamp((t - 1.48) / 0.64, 0, 1);
@@ -13014,7 +13045,8 @@ export class DojoSimulation {
         f.awakeningDashStep |= 8;
         this.soundQueue.push({ type: 'crimson_lightning' });
         this.soundQueue.push({ type: 'skill1' });
-        this.spawnShockwave(anchorX, anchorY - 140, 145, '#ff1f44', 5, 0.24, 1, true);
+        this.spawnShockwave(anchorX, anchorY - 140, 165, '#ff1f44', 6, 0.26, 1, true);
+        this.spawnSparkBurst(anchorX, anchorY - 140, 16, '#fef08a', 360, Math.PI * 0.5, 1.1);
       }
       return;
     }
@@ -13034,20 +13066,22 @@ export class DojoSimulation {
     if ((f.awakeningDashStep & 16) === 0 && p >= 0.14) {
       f.awakeningDashStep |= 16;
       opp.suspendedTimer = 0;
-      this.triggerImpactFlash('crimson_black', 4);
+      this.triggerImpactFlash('crimson_black', 5);
       this.triggerSlowMo(COMBAT_TUNING.SLOWMO_FINISHER, true);
       this.soundQueue.push({ type: 'ult_slash' });
       this.soundQueue.push({ type: 'eclipse_boom' });
-      this.addShake(0.95, 0, 1);
+      this.addShake(1.0, 0, 1);
 
-      this.spawnSlashLine(anchorX - 240, anchorY - 165, anchorX + 240, anchorY + 95, 22, '#ff1f44', '#ffffff', 0.28);
-      this.spawnSlashLine(anchorX + 240, anchorY - 165, anchorX - 240, anchorY + 95, 22, '#ff1f44', '#ffffff', 0.28);
-      this.spawnSlashLine(anchorX - 260, anchorY - 35, anchorX + 260, anchorY - 55, 18, '#fb923c', '#ffffff', 0.24);
-      this.spawnSlashLine(anchorX, anchorY - 260, anchorX, ARENA.FLOOR_Y + 12, 34, '#ff1f44', '#ffffff', 0.34);
+      this.spawnSlashLine(anchorX - 280, anchorY - 185, anchorX + 280, anchorY + 110, 26, '#ff1f44', '#ffffff', 0.34);
+      this.spawnSlashLine(anchorX + 280, anchorY - 185, anchorX - 280, anchorY + 110, 26, '#ff1f44', '#ffffff', 0.34);
+      this.spawnSlashLine(anchorX - 300, anchorY - 35, anchorX + 300, anchorY - 58, 20, '#fb923c', '#ffffff', 0.28);
+      this.spawnSlashLine(anchorX - 180, anchorY + 135, anchorX + 180, anchorY - 210, 18, '#f43f5e', '#fef08a', 0.28);
+      this.spawnSlashLine(anchorX, anchorY - 290, anchorX, ARENA.FLOOR_Y + 16, 38, '#ff1f44', '#ffffff', 0.38);
 
-      this.spawnStoneCrack('floor', anchorX, ARENA.FLOOR_Y, 1.55, true, f.facing);
-      this.spawnShockwave(anchorX, anchorY - 46, 310, '#ff1f44', 8, 0.34, 1, true);
-      this.spawnShockwave(anchorX, ARENA.FLOOR_Y - 8, 280, '#fde047', 6, 0.3, 0.4, true);
+      this.spawnStoneCrack('floor', anchorX, ARENA.FLOOR_Y, 1.75, true, f.facing);
+      this.spawnShockwave(anchorX, anchorY - 46, 340, '#ff1f44', 9, 0.36, 1, true);
+      this.spawnShockwave(anchorX, ARENA.FLOOR_Y - 8, 300, '#fde047', 6.5, 0.32, 0.4, true);
+      this.spawnSparkBurst(anchorX, anchorY - 46, 34, '#fef08a', 620, 0, Math.PI * 2);
 
       this.applyHit(f, opp, {
         damage: 48,

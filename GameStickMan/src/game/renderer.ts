@@ -1,4 +1,4 @@
-import { computeQuadrupedPose, smoothQuadrupedPose } from './rig';
+import { computeQuadrupedPose, computeSkeletonPose, smoothQuadrupedPose } from './rig';
 import { DojoSimulation } from './simulation';
 import { drawPhysicistAwakenedAura, drawPhysicistSceneVfx } from './physicistRenderer';
 import {
@@ -1815,7 +1815,9 @@ export class DojoRenderer {
       this.drawSkillLockoutChains(ctx, sim.player, sim.playerPose, sim.worldTime);
     }
 
-    // Crimson Rework Package C: 4 Rushing Shadow-Crimson Clones converging from 4 directions!
+    // Crimson Rework Package C (v2.3.1 Cinema Rebuild): World-Space Cinema VFX + 4 REAL Crimson Clones!
+    this.drawCrimsonUltS1WorldVfx(ctx, sim.player, sim.worldTime);
+    this.drawCrimsonUltS1WorldVfx(ctx, sim.dummy, sim.worldTime);
     this.drawCrimsonUltS1Clones(ctx, sim.player, sim.worldTime);
     this.drawCrimsonUltS1Clones(ctx, sim.dummy, sim.worldTime);
 
@@ -2003,6 +2005,9 @@ export class DojoRenderer {
     if (sim.strengthDevastation.active && !isImpactFrame) {
       this.drawStrengthDevastationLetterbox(ctx, viewW, viewH, sim);
     }
+    if (sim.crimsonUltS1ActiveSlot && !isImpactFrame) {
+      this.drawCrimsonUltS1Letterbox(ctx, viewW, viewH, sim);
+    }
     if (sim.realManZFeed.active && !isImpactFrame) {
       this.drawRealManZFeedOverlay(ctx, viewW, viewH, sim);
     }
@@ -2170,6 +2175,234 @@ export class DojoRenderer {
     return fighter.awakeningTimer > 0 ? 1 : 0;
   }
 
+  private drawCrimsonUltS1WorldVfx(ctx: CanvasRenderingContext2D, fighter: FighterState, worldTime: number): void {
+    const phase = fighter.crimsonUltS1Phase;
+    if (phase === 'none' || phase === 'windup' || phase === 'lunge') return;
+    const tx = fighter.crimsonUltS1TargetX;
+    const ty = fighter.crimsonUltS1TargetY - 46;
+    const p = fighter.crimsonUltS1Timer;
+    const f = fighter.facing;
+
+    ctx.save();
+
+    if (phase === 'kick_launch') {
+      // 1. Curved crimson-white crescent roundhouse kick smear arc around kicking leg
+      if (p >= 0.16 && p <= 0.86) {
+        const kAlpha = Math.sin(((p - 0.16) / 0.7) * Math.PI);
+        ctx.save();
+        ctx.translate(fighter.x + f * 8, fighter.y - 44);
+        if (f === -1) ctx.scale(-1, 1);
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Outer crimson flame crescent
+        ctx.globalAlpha = kAlpha * 0.78;
+        ctx.strokeStyle = '#FF1F44';
+        ctx.lineWidth = 22;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 0, 68, 0.75, -1.62, true);
+        ctx.stroke();
+
+        // Mid amber-orange crescent
+        ctx.globalAlpha = kAlpha * 0.85;
+        ctx.strokeStyle = '#FB923C';
+        ctx.lineWidth = 11;
+        ctx.beginPath();
+        ctx.arc(0, 0, 70, 0.55, -1.58, true);
+        ctx.stroke();
+
+        // Hot white razor core
+        ctx.globalAlpha = kAlpha * 0.96;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 72, 0.35, -1.52, true);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 2. Ground dust shock-cone from pivot foot
+      const coneAlpha = Math.max(0, 1 - p * 1.45);
+      if (coneAlpha > 0.02) {
+        ctx.save();
+        ctx.globalAlpha = coneAlpha * 0.55;
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.ellipse(fighter.x, ARENA.FLOOR_Y - 3, 28 + p * 95, 7 + p * 14, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 3. 3 Rising spiral updraft wind rings under the launched enemy!
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let r = 0; r < 3; r++) {
+        const rp = (p * 1.4 + r * 0.28) % 1;
+        const ry = ARENA.FLOOR_Y - 12 - rp * (ARENA.FLOOR_Y - fighter.crimsonUltS1TargetY + 20);
+        const rx = 24 + (1 - rp) * 42;
+        ctx.globalAlpha = Math.sin(rp * Math.PI) * 0.72;
+        ctx.strokeStyle = r === 1 ? '#FFFFFF' : '#FF2A4B';
+        ctx.lineWidth = r === 1 ? 2.4 : 4;
+        ctx.beginPath();
+        ctx.ellipse(tx, ry, rx, rx * 0.28, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (phase === 'leap_slash') {
+      // 1. Parabolic takeoff wind-ribbon behind leaping Crimson
+      if (p < 0.75) {
+        const wAlpha = Math.sin((p / 0.75) * Math.PI) * 0.65;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = wAlpha;
+        ctx.strokeStyle = '#FF2A4B';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(tx - f * 72, ARENA.FLOOR_Y - 18);
+        ctx.quadraticCurveTo(tx - f * 24, ty - 75, fighter.x, fighter.y - 44);
+        ctx.stroke();
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 2. 3-Layer blazing 210-deg diagonal crescent aerial slash arc!
+      if (p >= 0.28 && p <= 0.92) {
+        const sAlpha = Math.sin(((p - 0.28) / 0.64) * Math.PI);
+        ctx.save();
+        ctx.translate(tx, ty);
+        if (f === -1) ctx.scale(-1, 1);
+        ctx.rotate(-0.32);
+        ctx.globalCompositeOperation = 'lighter';
+
+        ctx.globalAlpha = sAlpha * 0.85;
+        ctx.strokeStyle = '#FF1F44';
+        ctx.lineWidth = 28;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 0, 96, -2.55, 0.52, false);
+        ctx.stroke();
+
+        ctx.globalAlpha = sAlpha * 0.9;
+        ctx.strokeStyle = '#FB923C';
+        ctx.lineWidth = 13;
+        ctx.beginPath();
+        ctx.arc(0, 0, 98, -2.35, 0.45, false);
+        ctx.stroke();
+
+        ctx.globalAlpha = sAlpha;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 100, -2.1, 0.38, false);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 3. Dark-crimson ink-smoke vanish ring when Crimson disappears!
+      if (p >= 0.78) {
+        const vp = (p - 0.78) / 0.22;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - vp) * 0.85;
+        ctx.fillStyle = '#14060A';
+        for (let k = 0; k < 6; k++) {
+          const ka = (k / 6) * Math.PI * 2 + vp * 1.4;
+          const dist = 12 + vp * 52;
+          ctx.beginPath();
+          ctx.arc(fighter.x + Math.cos(ka) * dist, fighter.y - 46 + Math.sin(ka) * dist, 14 * (1 - vp * 0.6), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = '#FF1F44';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(fighter.x, fighter.y - 46, 18 + vp * 68, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (phase === 'vanish_pan' || phase === 'clones_rush') {
+      // 4-Vector Glowing Crimson Lock-On Telegraph Lines + Reticle + Overhead Targeting Beam!
+      const lockAlpha = phase === 'clones_rush' ? 0.92 : Math.max(0, (p - 0.35) / 0.65) * 0.78;
+      if (lockAlpha > 0.02) {
+        const origins = [
+          { ox: -340, oy: -185 },
+          { ox: 340, oy: -185 },
+          { ox: -320, oy: 135 },
+          { ox: 320, oy: 135 },
+        ];
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < origins.length; i++) {
+          const { ox, oy } = origins[i];
+          ctx.globalAlpha = lockAlpha * 0.42;
+          ctx.strokeStyle = '#FF1F44';
+          ctx.lineWidth = phase === 'clones_rush' ? 6 : 3.5;
+          ctx.beginPath();
+          ctx.moveTo(tx + ox, ty + oy);
+          ctx.lineTo(tx - ox * 0.25, ty - oy * 0.25);
+          ctx.stroke();
+
+          ctx.globalAlpha = lockAlpha * 0.88;
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(tx + ox, ty + oy);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+        }
+
+        // Pulsing diamond lock-on reticle on the suspended opponent
+        const pulse = 1 + Math.sin(worldTime * 34) * 0.14;
+        const rSize = (phase === 'clones_rush' ? 30 : 44 - p * 14) * pulse;
+        ctx.translate(tx, ty);
+        ctx.rotate(Math.PI * 0.25 + worldTime * 1.4);
+        ctx.globalAlpha = lockAlpha * 0.9;
+        ctx.strokeStyle = '#FF1F44';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(-rSize, -rSize, rSize * 2, rSize * 2);
+        ctx.strokeStyle = '#FEF08A';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(-rSize * 0.65, -rSize * 0.65, rSize * 1.3, rSize * 1.3);
+        ctx.restore();
+      }
+
+      // Vertical crimson kill-beam from real Crimson's downward-pointing katana straight to victim!
+      if (phase === 'clones_rush') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.55 + p * 0.4;
+        ctx.strokeStyle = '#FF1F44';
+        ctx.lineWidth = 10 * (0.5 + p * 0.7);
+        ctx.beginPath();
+        ctx.moveTo(tx, fighter.y - 18);
+        ctx.lineTo(tx, ty + 18);
+        ctx.stroke();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (phase === 'final_xoet') {
+      // Vertical molten light pillar on XOẸT!
+      const pillarAlpha = Math.max(0, 1 - p * 1.5);
+      if (pillarAlpha > 0.02) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = pillarAlpha * 0.72;
+        ctx.fillStyle = '#FF1F44';
+        ctx.fillRect(tx - 34 * pillarAlpha, ty - 260, 68 * pillarAlpha, ARENA.FLOOR_Y - (ty - 260) + 12);
+        ctx.globalAlpha = pillarAlpha * 0.95;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(tx - 10 * pillarAlpha, ty - 260, 20 * pillarAlpha, ARENA.FLOOR_Y - (ty - 260) + 12);
+        ctx.restore();
+      }
+    }
+
+    ctx.restore();
+  }
+
   private drawCrimsonUltS1Clones(ctx: CanvasRenderingContext2D, fighter: FighterState, worldTime: number): void {
     if (fighter.crimsonUltS1Phase !== 'clones_rush' && fighter.crimsonUltS1Phase !== 'final_xoet') return;
     const tx = fighter.crimsonUltS1TargetX;
@@ -2177,79 +2410,185 @@ export class DojoRenderer {
     const isFinal = fighter.crimsonUltS1Phase === 'final_xoet';
     const p = fighter.crimsonUltS1Timer;
     const origins = [
-      { ox: -290, oy: -155 },
-      { ox: 290, oy: -155 },
-      { ox: -275, oy: 120 },
-      { ox: 275, oy: 120 },
+      { ox: -320, oy: -170 },
+      { ox: 320, oy: -170 },
+      { ox: -300, oy: 125 },
+      { ox: 300, oy: 125 },
     ];
+
+    // Build a synthetic REAL Crimson clone FighterState centered at (0, 0) in lunging katana stance!
+    const cloneFighter: FighterState = {
+      ...fighter,
+      x: 0,
+      y: 46,
+      vx: 980,
+      vy: 0,
+      facing: 1,
+      action: 'skill1',
+      crimsonUltS1Phase: 'lunge',
+      crimsonUltS1Timer: p,
+      crimsonUltS1Hidden: false,
+      awakeningTimer: Math.max(fighter.awakeningTimer, 5),
+      squashX: 1.08,
+      squashY: 0.94,
+    };
+
     ctx.save();
     for (let i = 0; i < origins.length; i++) {
       const { ox, oy } = origins[i];
-      const travel = isFinal ? 1.0 + p * 0.72 : Math.pow(p, 1.55) * 0.94;
+      const travel = isFinal ? 1.0 + p * 0.78 : Math.pow(p, 1.48) * 0.94;
       const cx = tx + ox * (1 - travel);
       const cy = ty + oy * (1 - travel);
       const angle = Math.atan2(ty - cy, tx - cx);
-      const alpha = isFinal ? Math.max(0, 1 - p * 1.65) : Math.min(0.95, 0.25 + p * 0.95);
+      const alpha = isFinal ? Math.max(0, 1 - p * 1.65) : Math.min(0.96, 0.35 + p * 0.9);
       if (alpha <= 0.02) continue;
 
+      // 1. Tapered dark-crimson ink-smoke & blazing crimson energy ribbon trail behind each clone
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = alpha * 0.68;
+      ctx.globalAlpha = alpha * 0.72;
       ctx.strokeStyle = i % 2 === 0 ? '#FF1F44' : '#FB923C';
-      ctx.lineWidth = 10;
+      ctx.lineWidth = 14;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(cx - Math.cos(angle) * 88, cy - Math.sin(angle) * 88);
+      ctx.moveTo(cx - Math.cos(angle) * 115, cy - Math.sin(angle) * 115);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - Math.cos(angle) * 85, cy - Math.sin(angle) * 85);
       ctx.lineTo(cx, cy);
       ctx.stroke();
       ctx.restore();
 
+      // 2. Compute genuine full Crimson SkeletonPose (identical body, joints, headband & katana!)
+      const clonePose = computeSkeletonPose(cloneFighter, worldTime + i * 0.21);
+      const flipY = Math.cos(angle) < 0 ? -1 : 1;
+
+      // 2a. Trailing speed afterimage silhouette slightly behind the clone
+      ctx.save();
+      ctx.translate(cx - Math.cos(angle) * 26, cy - Math.sin(angle) * 26);
+      ctx.rotate(angle);
+      if (flipY === -1) ctx.scale(1, -1);
+      ctx.globalAlpha = alpha * 0.34;
+      this.drawStickmanSkeleton(
+        ctx,
+        clonePose,
+        '#4C0519',
+        '#FF1F44',
+        '#FF2A4B',
+        'crimson',
+        true,
+        0.9,
+        worldTime + i * 0.21,
+        true,
+        '',
+        1,
+        0,
+        0,
+        cloneFighter
+      );
+      ctx.restore();
+
+      // 2b. Full-detail REAL Crimson Clone using drawStickmanSkeleton!
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(angle);
+      if (flipY === -1) ctx.scale(1, -1);
       ctx.globalAlpha = alpha;
-      ctx.strokeStyle = '#14060A';
-      ctx.lineWidth = 6.5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-24, 2);
-      ctx.lineTo(12, 0);
-      ctx.moveTo(-24, 2);
-      ctx.lineTo(-42, -10);
-      ctx.moveTo(-24, 2);
-      ctx.lineTo(-40, 14);
-      ctx.stroke();
-      ctx.strokeStyle = '#FF2A4B';
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-      ctx.fillStyle = '#14060A';
-      ctx.beginPath();
-      ctx.arc(16, -2, 9.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#FF2A4B';
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      ctx.fillStyle = '#FEF08A';
-      ctx.beginPath();
-      ctx.arc(20, -3, 2.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#FF1F44';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(10, -6);
-      ctx.quadraticCurveTo(-8, -14 + Math.sin(worldTime * 28 + i) * 5, -34, -12);
-      ctx.stroke();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(8, 2);
-      ctx.lineTo(54, 0);
-      ctx.stroke();
-      ctx.strokeStyle = '#FF1F44';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
+      this.drawStickmanSkeleton(
+        ctx,
+        clonePose,
+        '#16070B',
+        '#FF1F44',
+        '#FF2A4B',
+        'crimson',
+        true,
+        1.0,
+        worldTime + i * 0.21,
+        true,
+        '',
+        1,
+        0,
+        0,
+        cloneFighter
+      );
       ctx.restore();
     }
+    ctx.restore();
+  }
+
+  private drawCrimsonUltS1Letterbox(
+    ctx: CanvasRenderingContext2D,
+    viewW: number,
+    viewH: number,
+    sim: DojoSimulation
+  ): void {
+    const actor = sim.crimsonUltS1ActiveSlot === 'opponent' ? sim.dummy : sim.player;
+    const phase = actor.crimsonUltS1Phase;
+    if (phase === 'none' || phase === 'windup' || phase === 'lunge') return;
+
+    const p = actor.crimsonUltS1Timer;
+    const barEase =
+      phase === 'kick_launch'
+        ? Math.min(1, p * 3.2)
+        : phase === 'final_xoet'
+        ? Math.max(0, 1 - Math.max(0, (p - 0.55) / 0.45))
+        : 1;
+    const barH = Math.round(52 * barEase);
+
+    ctx.save();
+
+    // 1. Subtle dark-crimson cinema tension vignette
+    const vig = ctx.createRadialGradient(
+      viewW * 0.5,
+      viewH * 0.5,
+      Math.min(viewW, viewH) * 0.28,
+      viewW * 0.5,
+      viewH * 0.5,
+      Math.max(viewW, viewH) * 0.72
+    );
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, `rgba(40, 4, 12, ${(0.52 * barEase).toFixed(3)})`);
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // 2. Dynamic radial anime speed-lines during high-impact beats
+    if (phase === 'kick_launch' || phase === 'leap_slash' || phase === 'clones_rush' || phase === 'final_xoet') {
+      const cx = viewW * 0.5;
+      const cy = viewH * 0.5;
+      const maxR = Math.hypot(cx, cy);
+      const count = phase === 'clones_rush' || phase === 'final_xoet' ? 32 : 22;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2 + Math.sin(sim.worldTime * 22 + i * 3.1) * 0.04;
+        const innerR = maxR * (0.46 + ((i * 37) % 19) * 0.015);
+        ctx.globalAlpha = (phase === 'final_xoet' ? 0.36 : 0.22) * barEase;
+        ctx.strokeStyle = i % 3 === 0 ? '#FFFFFF' : '#FF1F44';
+        ctx.lineWidth = i % 4 === 0 ? 2.8 : 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * innerR, cy + Math.sin(a) * innerR);
+        ctx.lineTo(cx + Math.cos(a) * maxR, cy + Math.sin(a) * maxR);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 3. Top & Bottom Cinematic Black Letterbox Bars with crimson inner trim
+    ctx.fillStyle = '#050203';
+    ctx.fillRect(0, 0, viewW, barH);
+    ctx.fillRect(0, viewH - barH, viewW, barH);
+
+    if (barH > 4) {
+      ctx.fillStyle = 'rgba(255, 31, 68, 0.72)';
+      ctx.fillRect(0, barH - 1.5, viewW, 1.5);
+      ctx.fillRect(0, viewH - barH, viewW, 1.5);
+    }
+
     ctx.restore();
   }
 

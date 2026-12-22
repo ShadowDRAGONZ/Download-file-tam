@@ -3257,44 +3257,125 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
         swordAngle = f === 1 ? Math.PI - 0.08 : 0.08;
         headWhip = -0.22 * f;
       } else if (fighter.crimsonUltS1Phase === 'kick_launch') {
-        const k = easeOutExpo(Math.min(1, p * 1.8));
-        hipHeight = lerp(28, 38, k);
-        torsoLean = lerp(0.5, -0.42, k) * f;
-        footL = { x: -16 * f, y: 0 };
-        footR = { x: lerp(24, 34, k) * f, y: lerp(-6, -64, k) };
-        handRTarget = { x: -26 * f, y: 8 };
-        handLTarget = { x: 18 * f, y: -14 };
-        swordAngle = f === 1 ? Math.PI - 0.4 : 0.4;
-        headWhip = -0.28 * f;
+        // 3-beat kinetic rising crescent roundhouse kick (NO STATUE!):
+        // Beat 1 (0..0.22): explosive crouch chamber -> Beat 2 (0.22..0.72): 150-deg sweeping crescent kick -> Beat 3 (0.72..1): spring takeoff squat
+        if (p < 0.22) {
+          const c = easeOutCubic(p / 0.22);
+          hipHeight = lerp(34, 20, c);
+          hipOffsetX = lerp(10, -8, c) * f;
+          torsoLean = lerp(0.72, 0.36, c) * f;
+          footL = { x: -18 * f, y: 0 };
+          footR = { x: lerp(22, -10, c) * f, y: lerp(0, -18, c) };
+          handRTarget = { x: lerp(-30, -24, c) * f, y: lerp(-4, 10, c) };
+          handLTarget = { x: lerp(24, 16, c) * f, y: lerp(4, -6, c) };
+          swordAngle = f === 1 ? Math.PI - 0.22 : 0.22;
+          headWhip = -0.16 * f;
+        } else if (p < 0.72) {
+          const k = easeOutExpo((p - 0.22) / 0.5);
+          hipHeight = lerp(20, 46, k);
+          hipOffsetX = lerp(-8, 12, k) * f;
+          torsoLean = lerp(0.36, -0.68, k) * f;
+          footL = { x: -12 * f, y: 0 };
+          const kickAng = lerp(0.95, -1.62, k);
+          footR = {
+            x: (Math.cos(kickAng) * 62 + 8) * f,
+            y: Math.min(-4, Math.sin(kickAng) * 66 - 22),
+          };
+          handRTarget = { x: lerp(-24, -34, k) * f, y: lerp(10, 14, k) };
+          handLTarget = { x: lerp(16, 30, k) * f, y: lerp(-6, -22, k) };
+          const swAng = lerp(Math.PI - 0.22, Math.PI - 0.78, k);
+          swordAngle = f === 1 ? swAng : Math.PI - swAng;
+          headWhip = lerp(-0.16, -0.46, k) * f;
+        } else {
+          const sq = easeInOutCubic((p - 0.72) / 0.28);
+          hipHeight = lerp(46, 22, sq);
+          hipOffsetX = lerp(12, 4, sq) * f;
+          torsoLean = lerp(-0.68, 0.52, sq) * f;
+          footL = { x: lerp(-12, -24, sq) * f, y: 0 };
+          footR = { x: lerp(18, 22, sq) * f, y: lerp(-72, 0, sq) };
+          handRTarget = { x: lerp(-34, -26, sq) * f, y: lerp(14, -14, sq) };
+          handLTarget = { x: lerp(30, 18, sq) * f, y: lerp(-22, 8, sq) };
+          const swAng = lerp(Math.PI - 0.78, -2.55, sq);
+          swordAngle = f === 1 ? swAng : Math.PI - swAng;
+          headWhip = lerp(-0.46, 0.18, sq) * f;
+        }
       } else if (fighter.crimsonUltS1Phase === 'leap_slash') {
-        const s = easeOutExpo(Math.min(1, p * 1.9));
-        hipHeight = 42;
-        torsoLean = lerp(-0.35, 0.58, s) * f;
-        footL = { x: -20 * f, y: -18 };
-        footR = { x: 22 * f, y: -10 };
-        handRTarget = { x: lerp(-28, 42, s) * f, y: lerp(-18, 6, s) };
-        handLTarget = { x: -24 * f, y: 10 };
-        const ang = lerp(-2.3, 0.25, s);
-        swordAngle = f === 1 ? ang : Math.PI - ang;
+        // 3-beat aerial spring-leap -> mid-air overhead cock -> violent 210-deg diagonal slash -> ink-vanish dash!
+        if (p < 0.28) {
+          const u = easeOutCubic(p / 0.28);
+          hipHeight = lerp(24, 46, u);
+          hipOffsetX = lerp(4, -6, u) * f;
+          torsoLean = lerp(0.52, -0.52, u) * f;
+          footL = { x: lerp(-24, -28, u) * f, y: lerp(0, -26, u) };
+          footR = { x: lerp(22, 16, u) * f, y: lerp(0, -20, u) };
+          handRTarget = { x: lerp(-26, -32, u) * f, y: lerp(-14, -34, u) };
+          handLTarget = { x: lerp(18, -14, u) * f, y: lerp(8, -22, u) };
+          const ang = lerp(-2.2, -2.62, u);
+          swordAngle = f === 1 ? ang : Math.PI - ang;
+          headWhip = -0.32 * f;
+        } else if (p < 0.74) {
+          const s = easeOutExpo((p - 0.28) / 0.46);
+          hipHeight = lerp(46, 38, s);
+          hipOffsetX = lerp(-6, 18, s) * f;
+          torsoLean = lerp(-0.52, 0.78, s) * f;
+          footL = { x: lerp(-28, -34, s) * f, y: lerp(-26, -12, s) };
+          footR = { x: lerp(16, 28, s) * f, y: lerp(-20, -24, s) };
+          const ang = lerp(-2.62, 0.56, s);
+          handRTarget = {
+            x: Math.cos(ang) * 44 * f,
+            y: Math.sin(ang) * 32 - 8,
+          };
+          handLTarget = { x: lerp(-14, -34, s) * f, y: lerp(-22, 14, s) };
+          swordAngle = f === 1 ? ang : Math.PI - ang;
+          headWhip = lerp(-0.32, 0.36, s) * f;
+        } else {
+          const v = easeOutCubic((p - 0.74) / 0.26);
+          hipHeight = lerp(38, 32, v);
+          hipOffsetX = lerp(18, 28, v) * f;
+          torsoLean = lerp(0.78, 0.94, v) * f;
+          footL = { x: lerp(-34, -44, v) * f, y: lerp(-12, -16, v) };
+          footR = { x: lerp(28, -24, v) * f, y: lerp(-24, -8, v) };
+          handRTarget = { x: 40 * f, y: 12 };
+          handLTarget = { x: -34 * f, y: 14 };
+          swordAngle = f === 1 ? 0.42 : Math.PI - 0.42;
+          headWhip = 0.42 * f;
+        }
       } else if (fighter.crimsonUltS1Phase === 'clones_rush') {
-        // Hovering directly OVERHEAD above opponent pointing katana straight DOWNWARD!
-        hipHeight = 44;
-        torsoLean = 0.22 * f;
-        footL = { x: -18 * f, y: -18 };
-        footR = { x: 18 * f, y: -14 };
-        handRTarget = { x: 10 * f, y: -2 };
-        handLTarget = { x: 6 * f, y: 2 };
+        // Hovering directly OVERHEAD above opponent pointing katana razor-straight DOWNWARD with coiled tremor!
+        const tremor = Math.sin(worldTime * 68) * 1.6;
+        hipHeight = 44 + Math.sin(worldTime * 18) * 1.5;
+        torsoLean = 0.34 * f;
+        footL = { x: -22 * f, y: -22 };
+        footR = { x: 20 * f, y: -14 };
+        handRTarget = { x: (10 + tremor) * f, y: -4 };
+        handLTarget = { x: (5 + tremor * 0.7) * f, y: 0 };
         swordAngle = Math.PI * 0.5;
-        headWhip = 0.42 * f;
+        headWhip = 0.52 * f;
       } else {
-        const d = easeOutExpo(p);
-        hipHeight = lerp(42, 24, d);
-        torsoLean = lerp(0.22, 0.62, d) * f;
-        footL = { x: -34 * f, y: 0 };
-        footR = { x: 34 * f, y: 0 };
-        handRTarget = { x: 38 * f, y: lerp(-4, 16, d) };
-        handLTarget = { x: -28 * f, y: 8 };
-        swordAngle = f === 1 ? lerp(Math.PI * 0.5, 0.25, d) : Math.PI - lerp(Math.PI * 0.5, 0.25, d);
+        // Final XOẸT vertical meteor plunge -> low zanshin samurai skid!
+        if (p < 0.26) {
+          const d = easeOutExpo(p / 0.26);
+          hipHeight = lerp(44, 34, d);
+          torsoLean = lerp(0.34, 0.48, d) * f;
+          footL = { x: -16 * f, y: -34 };
+          footR = { x: 18 * f, y: -26 };
+          handRTarget = { x: 14 * f, y: 12 };
+          handLTarget = { x: 8 * f, y: 10 };
+          swordAngle = Math.PI * 0.5;
+          headWhip = 0.48 * f;
+        } else {
+          const z = easeOutExpo((p - 0.26) / 0.74);
+          hipHeight = lerp(34, 22, z);
+          hipOffsetX = lerp(4, 16, z) * f;
+          torsoLean = lerp(0.48, 0.68, z) * f;
+          footL = { x: lerp(-16, -40, z) * f, y: 0 };
+          footR = { x: lerp(18, 38, z) * f, y: 0 };
+          handRTarget = { x: lerp(14, 42, z) * f, y: lerp(12, 16, z) };
+          handLTarget = { x: lerp(8, -32, z) * f, y: lerp(10, 6, z) };
+          const sw = lerp(Math.PI * 0.5, 0.26, z);
+          swordAngle = f === 1 ? sw : Math.PI - sw;
+          headWhip = lerp(0.48, 0.14, z) * f;
+        }
       }
     } else {
     // Crimson Iaido Blink Slash
