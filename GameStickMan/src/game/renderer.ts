@@ -9047,30 +9047,21 @@ export class DojoRenderer {
   private drawFloorDustPuff(ctx: CanvasRenderingContext2D, fd: FloorDustPuffVfx): void {
     const t = fd.life / fd.maxLife;
     if (t <= 0.01) return;
-    const alpha = Math.min(0.62, Math.sin(t * Math.PI) * 0.72);
-    const rx = fd.radius * fd.stretchX;
-    const ry = fd.radius * 0.48;
+    // Soft translucent mist puff (NEVER a dark solid oval stain under the enemy's feet!)
+    const alpha = Math.min(0.28, Math.sin(t * Math.PI) * 0.34);
+    const r = Math.min(28, fd.radius * 0.85);
 
     ctx.save();
-    ctx.translate(fd.x, fd.y);
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = fd.color;
-
-    // Multi-lobe low cauliflower dust hugging ARENA.FLOOR_Y (never a single flat circle)
+    ctx.translate(fd.x, fd.y - r * 0.25);
+    ctx.scale(Math.min(1.5, fd.stretchX * 0.75), 0.55);
+    const grad = ctx.createRadialGradient(0, 0, 1, 0, 0, r);
+    grad.addColorStop(0, `rgba(226, 232, 240, ${alpha.toFixed(3)})`);
+    grad.addColorStop(0.55, `rgba(148, 163, 184, ${(alpha * 0.45).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(148, 163, 184, 0)');
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry, 0, Math.PI, Math.PI * 2);
-    ctx.ellipse(-rx * 0.48, 2, rx * 0.56, ry * 0.72, 0, Math.PI, Math.PI * 2);
-    ctx.ellipse(rx * 0.46, 2, rx * 0.52, ry * 0.68, 0, Math.PI, Math.PI * 2);
-    ctx.closePath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
-
-    // Soft top rim highlight
-    ctx.globalAlpha = alpha * 0.32;
-    ctx.strokeStyle = '#d4d4d8';
-    ctx.lineWidth = 1.1;
-    ctx.beginPath();
-    ctx.ellipse(0, -ry * 0.15, rx * 0.78, ry * 0.7, 0, Math.PI * 1.12, Math.PI * 1.88);
-    ctx.stroke();
     ctx.restore();
   }
 
