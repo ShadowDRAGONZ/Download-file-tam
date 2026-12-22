@@ -2779,11 +2779,12 @@ export class DojoRenderer {
     };
     const owner = dom.ownerSlot === 'player' ? sim.player : sim.dummy;
     const opp = dom.ownerSlot === 'player' ? sim.dummy : sim.player;
+    const closeBadges = Math.abs(owner.x - opp.x) < 126;
     if (owner.crimsonDomainBareHand) {
       drawBadge(owner.x, owner.y - 108, 'FIST +20%', 'rgba(69,10,18,0.86)', '#FEF08A');
     }
     if (opp.crimsonDomainDisarmed) {
-      drawBadge(opp.x, opp.y - 108, 'DISARMED -20%', 'rgba(15,23,42,0.88)', '#FDA4AF');
+      drawBadge(opp.x, opp.y - (closeBadges ? 128 : 108), 'DISARMED -20%', 'rgba(15,23,42,0.88)', '#FDA4AF');
     }
 
     ctx.restore();
@@ -3790,7 +3791,7 @@ export class DojoRenderer {
       ctx.restore();
 
       // 2. Giant Flaming Sword Projection during Crimson Meteor Descent (Awakened Skill 2)
-      if (!isImpactFrame && fighter.action === 'skill2' && fighter.awakeningTimer > 0) {
+      if (!isImpactFrame && fighter.action === 'skill2' && fighter.awakeningTimer > 0 && fighter.crimsonDomainPhase === 'none') {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.translate(pose.handR.x, pose.handR.y);

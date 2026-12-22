@@ -9850,18 +9850,18 @@ export class DojoSimulation {
           const cx = isAwakened ? f.x : f.x + f.facing * 30;
           const cy = f.y - 54;
           if (stepIdx === 0) {
-            this.spawnSlashArc(cx, cy, f.facing, isAwakened ? 196 : 152, -1.85, 0.88, isAwakened ? 36 : 30, '#9333ea', '#fda4af', 0.15, 0.14);
+            if (!f.crimsonDomainBareHand) this.spawnSlashArc(cx, cy, f.facing, isAwakened ? 196 : 152, -1.85, 0.88, isAwakened ? 36 : 30, '#9333ea', '#fda4af', 0.15, 0.14);
             if (isAwakened) {
-              this.spawnSlashArc(cx, cy, (-f.facing as 1 | -1), 192, -1.85, 0.88, 30, '#e11d48', '#f5d0fe', 0.15, -0.14);
+              if (!f.crimsonDomainBareHand) this.spawnSlashArc(cx, cy, (-f.facing as 1 | -1), 192, -1.85, 0.88, 30, '#e11d48', '#f5d0fe', 0.15, -0.14);
             }
           } else if (stepIdx === 1) {
-            this.spawnSlashArc(cx + (isAwakened ? 0 : f.facing * 6), cy - 4, f.facing, isAwakened ? 202 : 160, 1.05, -1.78, isAwakened ? 38 : 32, '#e11d48', '#f5d0fe', 0.16, -0.18);
+            if (!f.crimsonDomainBareHand) this.spawnSlashArc(cx + (isAwakened ? 0 : f.facing * 6), cy - 4, f.facing, isAwakened ? 202 : 160, 1.05, -1.78, isAwakened ? 38 : 32, '#e11d48', '#f5d0fe', 0.16, -0.18);
             if (isAwakened) {
-              this.spawnSlashArc(cx, cy - 4, (-f.facing as 1 | -1), 196, 1.05, -1.78, 32, '#9333ea', '#f5d0fe', 0.16, 0.16);
+              if (!f.crimsonDomainBareHand) this.spawnSlashArc(cx, cy - 4, (-f.facing as 1 | -1), 196, 1.05, -1.78, 32, '#9333ea', '#f5d0fe', 0.16, 0.16);
             }
           } else {
-            this.spawnSlashArc(cx + (isAwakened ? 0 : f.facing * 10), cy - 6, f.facing, isAwakened ? 218 : 184, -2.15, 0.96, 46, '#e11d48', '#ffffff', 0.18, 0.1);
-            this.spawnSlashArc(cx + (isAwakened ? 0 : f.facing * 10), cy - 6, isAwakened ? (-f.facing as 1 | -1) : f.facing, isAwakened ? 212 : 168, 1.25, -1.85, 36, '#9333ea', '#f5d0fe', 0.17, -0.14);
+            if (!f.crimsonDomainBareHand) this.spawnSlashArc(cx + (isAwakened ? 0 : f.facing * 10), cy - 6, f.facing, isAwakened ? 218 : 184, -2.15, 0.96, 46, '#e11d48', '#ffffff', 0.18, 0.1);
+            if (!f.crimsonDomainBareHand) this.spawnSlashArc(cx + (isAwakened ? 0 : f.facing * 10), cy - 6, isAwakened ? (-f.facing as 1 | -1) : f.facing, isAwakened ? 212 : 168, 1.25, -1.85, 36, '#9333ea', '#f5d0fe', 0.17, -0.14);
             this.spawnShockwave(cx + (isAwakened ? 0 : f.facing * 54), cy - 6, isAwakened ? 195 : 130, '#e11d48', 4.8, 0.18, 0.65, true);
             if (f.grounded) {
               this.spawnMoltenScar(f.x - (isAwakened ? 140 : -10) * f.facing, ARENA.FLOOR_Y + 2, f.x + f.facing * 155, ARENA.FLOOR_Y + 2, 5.2, 'ground');
