@@ -1,5 +1,5 @@
 import { isMandatoryOtaUpdate } from './otaUpdater';
-import { ProceduralAudio } from './audio';
+import { ProceduralAudio, linearSliderToDb, sliderToGainDb } from './audio';
 import { encodeInputBits, decodeInputBits, sanitizeRoomCode } from './netPvp';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -4670,7 +4670,7 @@ test('74. Package 3 Audio Bus Graph & Adaptive Music: clean state transitions & 
   audio.updateMusicState(true, false);
   assert.equal(audio.getTelemetry().musicIntensity, 'normal');
   audio.updateMusicState(true, true);
-  assert.equal(audio.getTelemetry().musicIntensity, 'intense');
+  assert.equal(audio.getTelemetry().pendingMusicIntensity, 'intense');
   audio.setMusicVolume(0.75);
   assert.equal(audio.getTelemetry().musicVolume, 0.75);
   audio.updateMusicState(false, false);
@@ -4926,4 +4926,38 @@ test('84. Rapid multi-hit combat throttles ground scorches, floor dust, and scre
     if (sim.impactFlashFrames > 0) triggeredCount += 1;
   }
   assert.equal(triggeredCount, 3, `Impact flashes must be strictly capped at <=3 per second, got ${triggeredCount}`);
+});
+
+
+test('85. Package 4 Audio Design: perceptual dB slider curve, -1 dBTP headroom ceiling & independent SFX/Music buses', () => {
+  assert.equal(linearSliderToDb(0), -Infinity, '0% slider must map to -Infinity dB');
+  assert.equal(sliderToGainDb(0), 0, '0% slider must output true silence (0 gain)');
+  const gain50 = sliderToGainDb(0.5, -1, -42);
+  const gain100 = sliderToGainDb(1.0, -1, -42);
+  assert.ok(gain50 > 0 && gain50 < gain100, 'dB gain must increase monotonically');
+  assert.ok(gain100 <= 0.892, `100% master ceiling must stay at or below -1 dBTP (~0.891), got ${gain100}`);
+
+  const audio = new ProceduralAudio();
+  audio.setMusicVolume(0.7);
+  audio.setVolume(0); // Mute SFX bus only
+  const tel = audio.getTelemetry();
+  assert.equal(tel.sfxVolume, 0, 'SFX bus should be 0');
+  assert.equal(tel.sfxDb, -Infinity, 'SFX dB should be -Infinity at 0');
+  assert.equal(tel.musicVolume, 0.7, 'Muting SFX bus must NEVER zero Music bus');
+  assert.ok(Number.isFinite(tel.musicDb), 'Music dB must remain active when SFX is 0');
+});
+
+test('86. Package 4 Adaptive Music: bar-synced normal<->intense transitions & clean idle reset', () => {
+  const audio = new ProceduralAudio();
+  audio.updateMusicState(true, false);
+  assert.equal(audio.getTelemetry().musicIntensity, 'normal', 'Starts in normal combat intensity from idle');
+
+  // Requesting intense mid-bar queues pendingMusicIntensity until bar line (step 0)
+  audio.updateMusicState(true, true);
+  assert.equal(audio.getTelemetry().pendingMusicIntensity, 'intense', 'Intense state queued for bar line');
+  assert.equal(audio.getTelemetry().musicIntensity, 'normal', 'Active intensity waits cleanly for bar line');
+
+  // Exiting combat resets immediately to idle
+  audio.updateMusicState(false, false);
+  assert.equal(audio.getTelemetry().musicIntensity, 'idle', 'Exiting combat resets music immediately to idle');
 });

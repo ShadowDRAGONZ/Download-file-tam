@@ -1,5 +1,22 @@
 import type { SoundEvent } from './types';
 
+/**
+ * Perceptual decibel slider mapping (user:game-audio-design):
+ * Squares 0..1 slider travel and maps linearly in dB; returns -Infinity (true silence) at 0.
+ */
+export function linearSliderToDb(slider01: number, maxDb = 0, floorDb = -42): number {
+  const v = Math.max(0, Math.min(1, slider01));
+  if (v <= 0.001) return -Infinity;
+  const shaped = v * v;
+  return floorDb + (maxDb - floorDb) * shaped;
+}
+
+export function sliderToGainDb(slider01: number, maxDb = 0, floorDb = -42): number {
+  const db = linearSliderToDb(slider01, maxDb, floorDb);
+  if (!Number.isFinite(db)) return 0;
+  return Math.pow(10, db / 20);
+}
+
 const LOW_PRIORITY_CUES = new Set<string>([
   'casing_clink',
   'hoof_clop',
@@ -43,9 +60,11 @@ export class ProceduralAudio {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
-  private masterVolume = 0.85;
+  private masterVolume = 0.95;
+  private sfxVolume = 0.85;
   private masterGain: GainNode | null = null;
   private masterCompressor: DynamicsCompressorNode | null = null;
+  private masterLimiter: DynamicsCompressorNode | null = null;
   private analyser: AnalyserNode | null = null;
   private analyserData: Float32Array<ArrayBuffer> | null = null;
   private sfxBus: GainNode | null = null;
@@ -57,6 +76,7 @@ export class ProceduralAudio {
   private musicVolume = 0.55;
   private musicActive = false;
   private musicIntensity: 'idle' | 'normal' | 'intense' = 'idle';
+  private pendingMusicIntensity: 'idle' | 'normal' | 'intense' = 'idle';
   private musicStep = 0;
   private musicTimerId: number | null = null;
   private ambienceStarted = false;
@@ -78,9 +98,24 @@ export class ProceduralAudio {
   }
 
   private getTargetMasterGain(): number {
-    if (this.muted || this.masterVolume <= 0) return 0;
-    // Perceptual dB-like quadratic curve (0 -> true silence, 1 -> -3 dB headroom)
-    return this.masterVolume * this.masterVolume * 0.68;
+    if (this.muted || this.masterVolume <= 0.001) return 0;
+    // True-peak -1 dBTP master ceiling
+    return sliderToGainDb(this.masterVolume, -1, -42);
+  }
+
+  private getTargetSfxGain(): number {
+    if (this.muted || this.sfxVolume <= 0.001) return 0;
+    return sliderToGainDb(this.sfxVolume, -0.7, -42);
+  }
+
+  private getTargetImpactGain(): number {
+    if (this.muted || this.sfxVolume <= 0.001) return 0;
+    return sliderToGainDb(this.sfxVolume, 0.5, -42);
+  }
+
+  private getTargetUiGain(): number {
+    if (this.muted || this.sfxVolume <= 0.001) return 0;
+    return sliderToGainDb(this.sfxVolume, -3.0, -44);
   }
 
   public unlock(): void {
@@ -93,26 +128,33 @@ export class ProceduralAudio {
       try {
         this.ctx = new AudioCtx();
 
-        // Anti-clipping master bus limiter (-1 dBTP ceiling)
+        // Glue bus compressor + hard -1 dBTP brickwall ceiling limiter
         this.masterCompressor = this.ctx.createDynamicsCompressor();
-        this.masterCompressor.threshold.value = -11;
+        this.masterCompressor.threshold.value = -12;
         this.masterCompressor.knee.value = 14;
-        this.masterCompressor.ratio.value = 6;
-        this.masterCompressor.attack.value = 0.003;
+        this.masterCompressor.ratio.value = 4.5;
+        this.masterCompressor.attack.value = 0.004;
         this.masterCompressor.release.value = 0.14;
+
+        this.masterLimiter = this.ctx.createDynamicsCompressor();
+        this.masterLimiter.threshold.value = -1.5;
+        this.masterLimiter.knee.value = 2;
+        this.masterLimiter.ratio.value = 20;
+        this.masterLimiter.attack.value = 0.001;
+        this.masterLimiter.release.value = 0.06;
 
         this.masterGain = this.ctx.createGain();
         this.masterGain.gain.value = this.getTargetMasterGain();
 
-        // Named buses: SFX, Impact (warm soft-clip punch), UI
+        // Named buses: SFX, Impact (warm soft-clip punch), UI — controlled independently from Music
         this.sfxBus = this.ctx.createGain();
-        this.sfxBus.gain.value = 0.92;
+        this.sfxBus.gain.value = this.getTargetSfxGain();
 
         this.uiBus = this.ctx.createGain();
-        this.uiBus.gain.value = 0.72;
+        this.uiBus.gain.value = this.getTargetUiGain();
 
         this.impactBus = this.ctx.createGain();
-        this.impactBus.gain.value = 1.08;
+        this.impactBus.gain.value = this.getTargetImpactGain();
         const impactShaper = this.ctx.createWaveShaper();
         impactShaper.curve = this.createSoftClipCurve(2.1);
         impactShaper.oversample = '2x';
@@ -137,7 +179,8 @@ export class ProceduralAudio {
         this.musicDuckBus.connect(this.masterCompressor);
         this.impactBus.connect(impactShaper);
         impactShaper.connect(this.masterCompressor);
-        this.masterCompressor.connect(this.masterGain);
+        this.masterCompressor.connect(this.masterLimiter);
+        this.masterLimiter.connect(this.masterGain);
         this.masterGain.connect(this.analyser);
         this.analyser.connect(this.ctx.destination);
 
@@ -160,17 +203,32 @@ export class ProceduralAudio {
     }
   }
 
-  public setVolume(volume01: number): void {
+  public setMasterVolume(volume01: number): void {
     this.masterVolume = Math.max(0, Math.min(1, volume01));
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.getTargetMasterGain(), this.ctx.currentTime, 0.015);
     }
   }
 
+  public setVolume(volume01: number): void {
+    this.sfxVolume = Math.max(0, Math.min(1, volume01));
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (this.sfxBus) {
+      this.sfxBus.gain.setTargetAtTime(this.getTargetSfxGain(), t, 0.015);
+    }
+    if (this.impactBus) {
+      this.impactBus.gain.setTargetAtTime(this.getTargetImpactGain(), t, 0.015);
+    }
+    if (this.uiBus) {
+      this.uiBus.gain.setTargetAtTime(this.getTargetUiGain(), t, 0.015);
+    }
+  }
+
   private getTargetMusicGain(): number {
-    if (this.muted || this.musicVolume <= 0) return 0;
-    // Perceptual quadratic dB curve with clean headroom under SFX/Impacts
-    return this.musicVolume * this.musicVolume * 0.24;
+    if (this.muted || this.musicVolume <= 0.001) return 0;
+    // True perceptual dB curve (-46 dB .. -11 dB) leaving crisp headroom for SFX & Impacts
+    return sliderToGainDb(this.musicVolume, -11, -46);
   }
 
   public setMusicVolume(volume01: number): void {
@@ -186,7 +244,11 @@ export class ProceduralAudio {
       : intense
         ? 'intense'
         : 'normal';
-    this.musicIntensity = nextIntensity;
+    this.pendingMusicIntensity = nextIntensity;
+    // Apply immediately when starting from idle or stopping; switch normal <-> intense cleanly on bar lines
+    if (!inCombat || this.musicIntensity === 'idle') {
+      this.musicIntensity = nextIntensity;
+    }
     this.musicActive = inCombat;
     if (typeof window === 'undefined') return;
 
@@ -206,13 +268,23 @@ export class ProceduralAudio {
       return;
     }
     const now = this.ctx.currentTime;
-    const step = this.musicStep % 16;
+    const phraseStep = this.musicStep % 32;
+    const step = phraseStep % 16;
+    const isBar2 = phraseStep >= 16;
+    // Bar-line horizontal transition between normal & intense combat layers
+    if (step === 0 && this.pendingMusicIntensity !== this.musicIntensity) {
+      this.musicIntensity = this.pendingMusicIntensity;
+    }
     this.musicStep++;
     const intense = this.musicIntensity === 'intense';
 
-    // D Hirajoshi Japanese battle scale (Hz): D2=73.42, Eb2=77.78, G2=98.0, A2=110.0, Bb2=116.54
-    const bassNotes = [73.42, 0, 73.42, 0, 77.78, 0, 98.0, 0, 110.0, 0, 98.0, 0, 77.78, 0, 73.42, 110.0];
-    const leadNotes = [293.66, 0, 311.13, 392.0, 440.0, 0, 466.16, 440.0, 392.0, 0, 311.13, 293.66, 440.0, 0, 587.33, 0];
+    // 2-Bar evolving D Hirajoshi Japanese battle scale (Hz): D2=73.42, Eb2=77.78, G2=98.0, A2=110.0, Bb2=116.54
+    const bassNotes = isBar2
+      ? [73.42, 0, 98.0, 0, 110.0, 0, 116.54, 0, 110.0, 0, 98.0, 0, 77.78, 98.0, 73.42, 110.0]
+      : [73.42, 0, 73.42, 0, 77.78, 0, 98.0, 0, 110.0, 0, 98.0, 0, 77.78, 0, 73.42, 110.0];
+    const leadNotes = isBar2
+      ? [440.0, 0, 466.16, 587.33, 622.25, 0, 587.33, 440.0, 392.0, 0, 440.0, 311.13, 293.66, 0, 440.0, 587.33]
+      : [293.66, 0, 311.13, 392.0, 440.0, 0, 466.16, 440.0, 392.0, 0, 311.13, 293.66, 440.0, 0, 587.33, 0];
 
     // 1. Deep Taiko Kick on downbeats (0, 6, 8, 14)
     if (step === 0 || step === 6 || step === 8 || (intense && (step === 3 || step === 14))) {
@@ -329,11 +401,16 @@ export class ProceduralAudio {
       state: this.ctx?.state ?? 'uninitialized',
       muted: this.muted,
       masterVolume: this.masterVolume,
+      sfxVolume: this.sfxVolume,
+      masterDb: linearSliderToDb(this.masterVolume, -1, -42),
+      sfxDb: linearSliderToDb(this.sfxVolume, -0.7, -42),
+      musicDb: linearSliderToDb(this.musicVolume, -11, -46),
       activeVoices: this.activeVoices,
       totalCuesPlayed: this.totalCuesPlayed,
       signalPeak: this.getSignalPeak(),
       musicVolume: this.musicVolume,
       musicIntensity: this.musicIntensity,
+      pendingMusicIntensity: this.pendingMusicIntensity,
     };
   }
 
@@ -416,9 +493,10 @@ export class ProceduralAudio {
       const duckTarget = isCritical ? 0.56 : 0.7;
       const holdSec = isCritical ? 0.2 : 0.13;
       if (this.sfxBus) {
+        const sfxBase = this.getTargetSfxGain();
         this.sfxBus.gain.cancelScheduledValues(t);
-        this.sfxBus.gain.setTargetAtTime(duckTarget, t, 0.008);
-        this.sfxBus.gain.setTargetAtTime(0.92, t + holdSec, 0.085);
+        this.sfxBus.gain.setTargetAtTime(sfxBase * duckTarget, t, 0.008);
+        this.sfxBus.gain.setTargetAtTime(sfxBase, t + holdSec, 0.085);
       }
       if (this.ambienceBus) {
         this.ambienceBus.gain.cancelScheduledValues(t);
@@ -444,35 +522,25 @@ export class ProceduralAudio {
         this.playMetallicRing(now, 1420, 0.1, 0.12);
         break;
       case 'swing_light':
-        this.playWhoosh(now, 0.12, 1650 * pitchJitter, 420, 0.24);
+        this.playWhoosh(now, 0.11, 2100 * pitchJitter, 440, 0.24 * gainJitter);
+        this.playSteelHarmonics(now, 1850 * pitchJitter, 0.08, 0.08 * gainJitter);
         break;
       case 'swing_heavy':
-        this.playWhoosh(now, 0.19, 1280 * pitchJitter, 210, 0.38);
-        this.playTone(now, 'triangle', 185 * pitchJitter, 60, 0.16, 0.22);
+        this.playWhoosh(now, 0.2, 1650 * pitchJitter, 210, 0.4 * gainJitter);
+        this.playTone(now, 'sine', 165 * pitchJitter, 48, 0.15, 0.26 * gainJitter);
+        this.playSteelHarmonics(now, 1340 * pitchJitter, 0.14, 0.14 * gainJitter);
         break;
       case 'hit_slash':
-        this.playHighPassSnap(now, 0.032, 4600 * pitchJitter, 0.32 * gainJitter);
-        this.playWhoosh(now, 0.1, 3100 * pitchJitter, 780, 0.42 * gainJitter);
-        this.playMetallicRing(now, 1520 * pitchJitter, 0.15, 0.26 * gainJitter);
-        this.playTone(now, 'sine', 182 * pitchJitter, 44, 0.12, 0.42 * gainJitter);
+        this.playFoleyImpact(now, 'light', 'blade', pitchJitter, gainJitter);
         break;
       case 'hit_heavy':
-        this.playHighPassSnap(now, 0.045, 4200 * pitchJitter, 0.42 * gainJitter);
-        this.playWhoosh(now, 0.18, 3600 * pitchJitter, 380, 0.52 * gainJitter);
-        this.playMetallicRing(now, 1240 * pitchJitter, 0.26, 0.36 * gainJitter);
-        this.playTone(now, 'sine', 148 * pitchJitter, 28, 0.27, 0.62 * gainJitter);
-        this.playTone(now, 'sawtooth', 105, 36, 0.19, 0.22 * gainJitter);
+        this.playFoleyImpact(now, 'heavy', 'blade', pitchJitter, gainJitter);
         break;
       case 'punch_light':
-        this.playHighPassSnap(now, 0.026, 3600 * pitchJitter, 0.26 * gainJitter);
-        this.playTone(now, 'sine', 240 * pitchJitter, 54, 0.095, 0.46 * gainJitter);
-        this.playWhoosh(now, 0.08, 1950 * pitchJitter, 480, 0.34 * gainJitter);
+        this.playFoleyImpact(now, 'light', 'flesh', pitchJitter, gainJitter);
         break;
       case 'punch_heavy':
-        this.playHighPassSnap(now, 0.04, 3400 * pitchJitter, 0.38 * gainJitter);
-        this.playTone(now, 'sine', 192 * pitchJitter, 32, 0.23, 0.64 * gainJitter);
-        this.playTone(now, 'triangle', 320 * pitchJitter, 68, 0.14, 0.34 * gainJitter);
-        this.playWhoosh(now, 0.16, 2600 * pitchJitter, 280, 0.48 * gainJitter);
+        this.playFoleyImpact(now, 'heavy', 'flesh', pitchJitter, gainJitter);
         break;
       case 'wind_blast':
         this.playWhoosh(now, 0.28, 3200 * pitchJitter, 420, 0.46);
@@ -510,23 +578,18 @@ export class ProceduralAudio {
         this.playTone(now, 'triangle', 510, 175, 0.08, 0.24);
         break;
       case 'parry_clang':
-        this.playMetallicRing(now, 2960 * pitchJitter, 0.42, 0.56);
-        this.playMetallicRing(now, 4420 * pitchJitter, 0.3, 0.36);
-        this.playTone(now, 'sine', 960, 420, 0.14, 0.32);
-        this.playTone(now, 'sine', 165, 58, 0.14, 0.38);
+        this.playFoleyImpact(now, 'heavy', 'parry', pitchJitter, gainJitter);
+        this.playMusicalStinger(now, 'parry');
         break;
       case 'guard_break':
-        this.playMetallicRing(now, 1980 * pitchJitter, 0.32, 0.52);
-        this.playMetallicRing(now, 3680 * pitchJitter, 0.24, 0.38);
-        this.playWhoosh(now, 0.24, 4800, 520, 0.54);
-        this.playTone(now, 'sawtooth', 260, 42, 0.32, 0.46);
-        this.playTone(now, 'sine', 130, 32, 0.35, 0.56);
+        this.playFoleyImpact(now, 'finisher', 'shatter', pitchJitter, gainJitter);
+        this.playMusicalStinger(now, 'guard_break');
         break;
       case 'ko_boom':
-        this.playTone(now, 'sine', 130, 18, 0.82, 0.82);
-        this.playTone(now, 'sawtooth', 84, 22, 0.6, 0.34);
-        this.playWhoosh(now, 0.48, 3800, 140, 0.58);
-        this.playMetallicRing(now, 1380, 0.65, 0.42);
+        this.playFoleyImpact(now, 'finisher', 'blade', 0.92, 1.12);
+        this.playTone(now, 'sine', 120, 18, 0.85, 0.78);
+        this.playWhoosh(now, 0.52, 3400, 120, 0.56);
+        this.playMusicalStinger(now, 'ko');
         break;
       case 'dash':
         this.playWhoosh(now, 0.15, 2100 * pitchJitter, 320, 0.32);
@@ -1370,5 +1433,132 @@ export class ProceduralAudio {
     this.bindCleanup(src, [src, filter, gain]);
     src.start(startTime);
     src.stop(startTime + duration + 0.015);
+  }
+
+  /**
+   * 3-partial inharmonic metallic resonance (steel modes 1.0x / 2.76x / 4.18x)
+   * replaces sterile single-oscillator pings with authentic katana/parry steel ring.
+   */
+  private playSteelHarmonics(
+    startTime: number,
+    baseFreq: number,
+    duration: number,
+    volume: number
+  ): void {
+    const out = this.getOutputBus();
+    if (!this.ctx || !out) return;
+    const ratios = [1.0, 2.76, 4.18];
+    const weights = [1.0, 0.48, 0.24];
+    for (let i = 0; i < ratios.length; i++) {
+      if (!this.reserveVoice()) break;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      const freq = Math.min(11500, baseFreq * ratios[i]);
+      osc.frequency.setValueAtTime(freq, startTime);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.96, startTime + duration);
+
+      const decay = duration * (1 - i * 0.22);
+      gain.gain.setValueAtTime(0.001, startTime);
+      gain.gain.linearRampToValueAtTime(volume * weights[i], startTime + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0008, startTime + decay);
+
+      osc.connect(gain);
+      gain.connect(out);
+      this.bindCleanup(osc, [osc, gain]);
+      osc.start(startTime);
+      osc.stop(startTime + decay + 0.02);
+    }
+  }
+
+  /**
+   * 3-Layer Foley Impact Synthesizer:
+   * Layer 1: Sub-bass body thump (sine pitch drop)
+   * Layer 2: Bandpass-swept air/crunch transient (3ms attack)
+   * Layer 3: Material-specific shimmer (inharmonic steel ring or crystal shatter)
+   */
+  private playFoleyImpact(
+    startTime: number,
+    weight: 'light' | 'heavy' | 'finisher',
+    material: 'blade' | 'flesh' | 'parry' | 'shatter',
+    pitchJitter: number,
+    gainJitter: number
+  ): void {
+    const bodyGain = weight === 'finisher' ? 0.68 : weight === 'heavy' ? 0.56 : 0.42;
+    const bodyDur = weight === 'finisher' ? 0.34 : weight === 'heavy' ? 0.22 : 0.11;
+    const subStart = material === 'flesh' ? 198 : 156;
+    const subEnd = weight === 'finisher' ? 24 : weight === 'heavy' ? 32 : 46;
+
+    // Layer 1: Sub-Bass Physical Body
+    this.playTone(startTime, 'sine', subStart * pitchJitter, subEnd, bodyDur, bodyGain * gainJitter);
+
+    // Layer 2: Crisp Transient Snap + Swept Air/Crunch
+    const snapFreq = material === 'parry' ? 5200 : material === 'shatter' ? 4800 : 3800;
+    this.playHighPassSnap(
+      startTime,
+      weight === 'light' ? 0.028 : 0.044,
+      snapFreq * pitchJitter,
+      (weight === 'light' ? 0.28 : 0.42) * gainJitter
+    );
+    this.playWhoosh(
+      startTime,
+      weight === 'finisher' ? 0.26 : weight === 'heavy' ? 0.16 : 0.09,
+      (material === 'flesh' ? 2200 : 3400) * pitchJitter,
+      material === 'flesh' ? 320 : 540,
+      (weight === 'light' ? 0.34 : 0.48) * gainJitter
+    );
+
+    // Layer 3: Material Signature
+    if (material === 'blade') {
+      this.playSteelHarmonics(
+        startTime,
+        (weight === 'light' ? 1580 : 1240) * pitchJitter,
+        weight === 'light' ? 0.14 : 0.28,
+        (weight === 'light' ? 0.24 : 0.34) * gainJitter
+      );
+    } else if (material === 'parry') {
+      this.playSteelHarmonics(startTime, 2480 * pitchJitter, 0.42, 0.46 * gainJitter);
+    } else if (material === 'shatter') {
+      this.playSteelHarmonics(startTime, 1920 * pitchJitter, 0.3, 0.36 * gainJitter);
+      this.playSteelHarmonics(startTime + 0.035, 2940 * pitchJitter, 0.22, 0.26 * gainJitter);
+      this.playTone(startTime, 'sawtooth', 240, 42, 0.28, 0.36 * gainJitter);
+    } else {
+      // Flesh/kinetic punch mid-punch thud
+      this.playTone(startTime, 'triangle', 290 * pitchJitter, 64, 0.12, 0.3 * gainJitter);
+    }
+  }
+
+  /**
+   * Short musical stinger routed through musicBus to punctuate Parry, Guard Break, Ult, and KO.
+   */
+  private playMusicalStinger(
+    startTime: number,
+    kind: 'parry' | 'guard_break' | 'ult' | 'ko'
+  ): void {
+    if (!this.ctx || !this.musicBus || this.muted || this.musicVolume <= 0.001) return;
+    const notes =
+      kind === 'parry'
+        ? [587.33, 880.0]
+        : kind === 'guard_break'
+          ? [311.13, 293.66, 220.0]
+          : kind === 'ko'
+            ? [440.0, 293.66, 146.83]
+            : [293.66, 440.0, 587.33];
+    for (let i = 0; i < notes.length; i++) {
+      if (!this.reserveVoice()) break;
+      const t = startTime + i * 0.045;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(notes[i], t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.28, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.26);
+      osc.connect(g);
+      g.connect(this.musicBus);
+      this.bindCleanup(osc, [osc, g]);
+      osc.start(t);
+      osc.stop(t + 0.28);
+    }
   }
 }
