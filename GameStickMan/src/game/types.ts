@@ -1754,6 +1754,7 @@ export interface ProjectileVfx {
   hitApplied: boolean;
   piercing: boolean;
   damage: number;
+  isFinisher?: boolean;
 }
 
 export interface SeverSlashLine {

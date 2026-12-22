@@ -14070,30 +14070,40 @@ export class DojoRenderer {
   private drawGroundScorch(ctx: CanvasRenderingContext2D, gs: GroundScorchDecal): void {
     const t = gs.life / gs.maxLife;
     if (t <= 0.01) return;
-    // Hot glow cools rapidly over first 1.5s, leaving a dark charred crater scar
-    const heat = Math.max(0, (gs.life - (gs.maxLife - 1.5)) / 1.5);
-    const fade = Math.min(1, t * 3.5);
+    // Clean, razor-thin jagged floor fissure crack (ZERO solid black oval blob!)
+    const heat = Math.max(0, (gs.life - (gs.maxLife - 1.1)) / 1.1);
+    const fade = Math.min(1, t * 2.8);
+    const halfW = Math.min(48, gs.radius * 0.72);
     ctx.save();
-    ctx.translate(gs.x, gs.y + 2);
-    // Dark charred crater oval
-    ctx.globalAlpha = 0.62 * fade;
-    ctx.fillStyle = '#09090b';
+    ctx.translate(gs.x, gs.y + 1);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'miter';
+
+    // Thin dark fracture line along floor
+    ctx.globalAlpha = 0.55 * fade;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.ellipse(0, 0, gs.radius, gs.radius * 0.22, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Cooling molten/accent inner embers
-    if (heat > 0.02) {
+    ctx.moveTo(-halfW, 1.5);
+    ctx.lineTo(-halfW * 0.45, -1.2);
+    ctx.lineTo(-halfW * 0.1, 1.8);
+    ctx.lineTo(halfW * 0.38, -1.0);
+    ctx.lineTo(halfW, 1.4);
+    ctx.stroke();
+
+    // Brief cooling ember hairline inside the crack
+    if (heat > 0.04) {
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = heat * 0.72;
-      ctx.fillStyle = gs.hotColor;
+      ctx.globalAlpha = heat * 0.62;
+      ctx.strokeStyle = gs.hotColor;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.ellipse(0, 0, gs.radius * 0.66 * (0.65 + heat * 0.35), gs.radius * 0.13, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = heat * 0.85;
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, gs.radius * 0.28 * heat, gs.radius * 0.06, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(-halfW * 0.72, 0.8);
+      ctx.lineTo(-halfW * 0.32, -0.8);
+      ctx.lineTo(0, 1.1);
+      ctx.lineTo(halfW * 0.34, -0.6);
+      ctx.lineTo(halfW * 0.7, 0.8);
+      ctx.stroke();
     }
     ctx.restore();
   }
@@ -14250,29 +14260,80 @@ export class DojoRenderer {
         const sx = screenCenterX + (sr.x - sim.cameraX) * camScale;
         const sy = screenCenterY + (sr.y - sim.cameraY) * camScale;
         const r = sr.radius * camScale;
-        const chromaShift = Math.max(2, 7 * t * sr.strength);
+        const chromaShift = Math.max(2, 8 * t * sr.strength);
+        const segs = 28;
+        const phase = i * 1.9 + (1 - t) * 4.5;
 
-        // Outer crimson shifted refractive ring
-        ctx.globalAlpha = t * 0.34 * sr.strength;
+        const tracePerturbedRing = (ox: number, oy: number, rad: number, amp: number) => {
+          ctx.beginPath();
+          for (let s = 0; s <= segs; s++) {
+            const ang = (s / segs) * Math.PI * 2;
+            const wobble =
+              1 +
+              amp *
+                (Math.sin(ang * 5 + phase) * 0.55 +
+                  Math.cos(ang * 9 - phase * 1.4) * 0.35 +
+                  Math.sin(ang * 13 + phase * 0.7) * 0.1);
+            const px = ox + Math.cos(ang) * rad * wobble;
+            const py = oy + Math.sin(ang) * rad * wobble;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+        };
+
+        // Outer crimson shifted refractive lens-bend ring
+        ctx.globalAlpha = t * 0.36 * sr.strength;
         ctx.strokeStyle = '#ef4444';
-        ctx.lineWidth = Math.max(1.5, 4.5 * t);
-        ctx.beginPath();
-        ctx.arc(sx - chromaShift, sy, r, 0, Math.PI * 2);
+        ctx.lineWidth = Math.max(1.4, 4.2 * t);
+        tracePerturbedRing(sx - chromaShift, sy, r, 0.045 * t);
         ctx.stroke();
 
-        // Outer cyan shifted refractive ring
+        // Outer cyan shifted refractive lens-bend ring
         ctx.strokeStyle = '#38bdf8';
-        ctx.beginPath();
-        ctx.arc(sx + chromaShift, sy, r, 0, Math.PI * 2);
+        tracePerturbedRing(sx + chromaShift, sy, r, 0.045 * t);
         ctx.stroke();
 
-        // Crisp inner hot shockwave core
-        ctx.globalAlpha = t * 0.48 * sr.strength;
+        // Crisp inner hot lensing crest
+        ctx.globalAlpha = t * 0.52 * sr.strength;
         ctx.strokeStyle = sr.color;
-        ctx.lineWidth = Math.max(1.2, 2.8 * t);
-        ctx.beginPath();
-        ctx.arc(sx, sy, r * 0.94, 0, Math.PI * 2);
+        ctx.lineWidth = Math.max(1.1, 2.6 * t);
+        tracePerturbedRing(sx, sy, r * 0.93, 0.032 * t);
         ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // 2.6 Two-Tone Ink Impact Frame Converging Radial Speed Lines (HUD-isolated, honors reduceFlashing)
+    if (!sim.reduceFlashing && sim.impactFlashFrames > 0) {
+      const baseScale = Math.max(viewW / 1280, viewH / 720);
+      const mobileAdjust = viewW < 640 ? 0.72 : 1;
+      const camScale = baseScale * (sim.cameraZoom + sim.cameraZoomKick) * mobileAdjust;
+      const screenCenterX = viewW * 0.5 + sim.shakeOffsetX;
+      const screenCenterY = viewH * (viewW < 640 ? 0.54 : 0.62) + sim.shakeOffsetY;
+      const ex = Math.max(viewW * 0.12, Math.min(viewW * 0.88, screenCenterX + (sim.impactEpicenterX - sim.cameraX) * camScale));
+      const ey = Math.max(viewH * 0.14, Math.min(viewH * 0.86, screenCenterY + (sim.impactEpicenterY - sim.cameraY) * camScale));
+      const spikeCount = 26;
+      const maxSpan = Math.hypot(viewW, viewH) * 0.92;
+      const spikeColor = sim.impactFlashInvert
+        ? sim.impactFlashMode === 'crimson_black'
+          ? '#ff1f44'
+          : '#f8fafc'
+        : '#09090b';
+
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = spikeColor;
+      ctx.globalAlpha = 0.78;
+      for (let i = 0; i < spikeCount; i++) {
+        const ang = (i / spikeCount) * Math.PI * 2 + (sim.impactFlashFrames * 0.17);
+        const innerR = 72 + (i % 4) * 24;
+        const spread = i % 3 === 0 ? 0.024 : 0.012;
+        ctx.beginPath();
+        ctx.moveTo(ex + Math.cos(ang) * innerR, ey + Math.sin(ang) * innerR);
+        ctx.lineTo(ex + Math.cos(ang - spread) * maxSpan, ey + Math.sin(ang - spread) * maxSpan);
+        ctx.lineTo(ex + Math.cos(ang + spread) * maxSpan, ey + Math.sin(ang + spread) * maxSpan);
+        ctx.closePath();
+        ctx.fill();
       }
       ctx.globalAlpha = 1;
     }
