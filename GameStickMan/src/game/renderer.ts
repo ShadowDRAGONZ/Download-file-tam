@@ -8860,34 +8860,41 @@ export class DojoRenderer {
   private drawInkSmokeWisp(ctx: CanvasRenderingContext2D, sw: InkSmokeWispVfx): void {
     const t = sw.life / sw.maxLife;
     if (t <= 0.01) return;
-    const alpha = Math.min(0.7, t * 1.15);
+    const alpha = Math.min(0.54, Math.sin(t * Math.PI) * 0.68);
     const r = sw.radius;
+    const speed = Math.hypot(sw.vx, sw.vy);
+    const velAngle = speed > 8 ? Math.atan2(sw.vy, sw.vx) : sw.rotation;
 
     ctx.save();
     ctx.translate(sw.x, sw.y);
-    ctx.rotate(sw.rotation);
-    ctx.scale(sw.stretch, 0.74);
+    ctx.rotate(velAngle);
 
-    // Torn 10-point calligraphic dark ink cloud (organic sumi-e wake)
-    ctx.globalAlpha = alpha * 0.78;
-    ctx.fillStyle = sw.color;
-    ctx.beginPath();
-    const pts = 10;
-    for (let i = 0; i < pts; i++) {
-      const a = (i / pts) * Math.PI * 2;
-      const jag = 0.72 + 0.34 * Math.sin(i * 2.7 + sw.rotSpeed * 3.1) + 0.16 * Math.cos(i * 4.1);
-      const px = Math.cos(a) * r * jag;
-      const py = Math.sin(a) * r * jag;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+    // Soft multi-lobe curved cauliflower smoke puff (zero spiky polygons, zero hard outline!)
+    const lobes = [
+      { ox: 0, oy: 0, rx: r * 1.22, ry: r * 0.68, a: 0.72 },
+      { ox: -r * 0.55, oy: -r * 0.16, rx: r * 0.85, ry: r * 0.52, a: 0.52 },
+      { ox: -r * 1.05, oy: r * 0.12, rx: r * 0.62, ry: r * 0.36, a: 0.36 },
+    ];
+    for (const lb of lobes) {
+      const grad = ctx.createRadialGradient(lb.ox, lb.oy, lb.ry * 0.1, lb.ox, lb.oy, lb.rx);
+      grad.addColorStop(0, 'rgba(10, 9, 16, 0.82)');
+      grad.addColorStop(0.58, 'rgba(15, 13, 22, 0.42)');
+      grad.addColorStop(1, 'rgba(15, 13, 22, 0)');
+      ctx.globalAlpha = alpha * lb.a;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(lb.ox, lb.oy, lb.rx, lb.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
-    ctx.closePath();
-    ctx.fill();
 
-    // Subtle colored energy rim catching nearby slash light
-    ctx.globalAlpha = alpha * 0.42;
+    // Soft warm/colored light-catch curl on the leading edge of the smoke puff
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha * 0.28;
     ctx.strokeStyle = sw.rimColor;
-    ctx.lineWidth = 1.25;
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.72, -0.85, 0.85);
     ctx.stroke();
     ctx.restore();
   }
