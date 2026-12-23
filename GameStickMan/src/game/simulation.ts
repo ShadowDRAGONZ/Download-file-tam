@@ -7195,8 +7195,18 @@ export class DojoSimulation {
       f.crimsonAirComboWindow > 0 &&
       f.crimsonSpecialCooldown <= 0 &&
       f.crimsonSpecialPhase === 'none';
+    const canAzureBaseS2InstantDrop =
+      f.fighterId === 'azure' &&
+      f.awakeningTimer <= 0 &&
+      f.action === 'skill2' &&
+      ((f.azureBaseS2Phase === 'air_rise' && f.azureBaseS2Timer >= 0.06) ||
+        f.azureBaseS2Phase === 'apex_hang');
     const canActFresh = !inCombatAction && f.recoveryTimer <= 0 && f.skillLockoutTimer <= 0;
-    if (input.skill2JustPressed && (canInstantRewind || canRealManChainS2 || canHorseChainS2)) {
+    if (input.skill2JustPressed && canAzureBaseS2InstantDrop) {
+      if (f.slot === 'player') this.playerSkill2BufferTimer = 0;
+      else this.dummySkill2BufferTimer = 0;
+      this.triggerAzureBaseS2Dive(f, true);
+    } else if (input.skill2JustPressed && (canInstantRewind || canRealManChainS2 || canHorseChainS2)) {
       f.recoveryTimer = 0;
       f.attackBufferTimer = 0;
       this.startSkill2(f, opp, input.moveX);
@@ -12700,7 +12710,7 @@ export class DojoSimulation {
           return;
         }
 
-        // Base Skill 2 (Azure Rework Part 1 Skeleton): 4-Phase Full-Jump Meteor Dive Kick
+        // Base Skill 2 (Azure Rework Part 3 Overhaul): High-Jump Meteor Dive Kick + Instant Mid-Air Re-Press Stomp!
         f.azureBaseS2Timer += dt;
         if (f.azureBaseS2Phase === 'startup') {
           f.vx = approach(f.vx, 0, 1800 * dt);
@@ -12708,45 +12718,39 @@ export class DojoSimulation {
             f.azureBaseS2Phase = 'air_rise';
             f.azureBaseS2Timer = 0;
             f.grounded = false;
-            f.vy = COMBAT_TUNING.JUMP_VEL * 1.06; // -816 px/s -> ~155px jump apex (higher than a full normal jump!)
+            f.vy = COMBAT_TUNING.JUMP_VEL * 1.06; // -816 px/s -> ~155px jump apex
             f.vx = f.facing * 230;
-            f.squashX = 0.80;
-            f.squashY = 1.26;
-            this.soundQueue.push({ type: 'jump' });
-            this.spawnShockwave(f.x, ARENA.FLOOR_Y - 2, 108, '#38bdf8', 4, 0.18, 0.32, false);
+            f.squashX = 0.76;
+            f.squashY = 1.30;
+            this.soundQueue.push({ type: 'azure_leap_burst' });
+            this.addShake(0.24, 0, -1);
+            this.spawnShockwave(f.x, ARENA.FLOOR_Y - 2, 132, '#38bdf8', 4.5, 0.20, 0.30, true);
+            this.spawnFloorDustPlume(f.x - f.facing * 14, -f.facing, 4, 1.15);
+            this.spawnFloorDustPlume(f.x + f.facing * 14, f.facing, 3, 1.0);
+            this.spawnKineticCone(f.x, ARENA.FLOOR_Y - 10, -Math.PI * 0.5, 118, 48, '#38bdf8', '#e0f2fe', 0.16);
           }
         } else if (f.azureBaseS2Phase === 'air_rise') {
+          if (this.rand() < 0.45) {
+            this.spawnInkSmokeTrail(f.x - f.facing * 8, f.y - 18, -f.vx * 0.15, 70, 2, '#38bdf8', 12);
+          }
           if (f.vy >= 0 || f.azureBaseS2Timer >= 0.44) {
             f.azureBaseS2Phase = 'apex_hang';
             f.azureBaseS2Timer = 0;
             f.vy = 0;
             f.vx *= 0.35;
+            this.spawnCrackleCluster(f.x + f.facing * 12, f.y - 28, 4, '#bae6fd');
           }
         } else if (f.azureBaseS2Phase === 'apex_hang') {
           f.vy = 0;
           f.vx = approach(f.vx, 0, 900 * dt);
           if (f.azureBaseS2Timer >= 0.08) {
-            f.azureBaseS2Phase = 'descend_strike';
-            f.azureBaseS2Timer = 0;
-            f.diveKickLaunched = true;
-            f.vx = f.facing * 720;
-            f.vy = 1120;
-            this.soundQueue.push({ type: 'swing_heavy' });
-            const diveAngle = Math.atan2(1120, f.facing * 720);
-            this.spawnKineticCone(
-              f.x + f.facing * 18,
-              f.y - 26,
-              diveAngle,
-              126,
-              54,
-              '#38bdf8',
-              '#ffffff',
-              0.17
-            );
-            this.spawnShockwave(f.x, f.y - 36, 96, '#38bdf8', 4.2, 0.16, 1, false);
+            this.triggerAzureBaseS2Dive(f, false);
           }
         } else if (f.azureBaseS2Phase === 'descend_strike') {
-          if (!f.hitApplied && Math.hypot(opp.x - f.x, opp.y - 50 - (f.y - 40)) < 104) {
+          if (this.rand() < 0.65) {
+            this.spawnInkSmokeTrail(f.x - f.facing * 12, f.y - 24, -f.vx * 0.18, -f.vy * 0.15, 2, '#67e8f9', 15);
+          }
+          if (!f.hitApplied && Math.hypot(opp.x - f.x, opp.y - 50 - (f.y - 40)) < 108) {
             this.triggerMeteorDiveImpact(f, opp);
           }
           if (f.grounded) {
@@ -13979,6 +13983,31 @@ export class DojoSimulation {
     }
   }
 
+  private triggerAzureBaseS2Dive(f: FighterState, instantDrop: boolean): void {
+    f.azureBaseS2Phase = 'descend_strike';
+    f.azureBaseS2Timer = 0;
+    f.diveKickLaunched = true;
+    f.vx = f.facing * (instantDrop ? 620 : 740);
+    f.vy = instantDrop ? 1360 : 1180;
+    f.squashX = 0.78;
+    f.squashY = 1.28;
+    this.soundQueue.push({ type: 'azure_dive_whoosh' });
+    this.addShake(instantDrop ? 0.34 : 0.26, f.facing, 1);
+    const diveAngle = Math.atan2(f.vy, f.vx);
+    this.spawnKineticCone(
+      f.x + f.facing * 18,
+      f.y - 24,
+      diveAngle,
+      instantDrop ? 164 : 142,
+      instantDrop ? 68 : 58,
+      '#38bdf8',
+      '#ffffff',
+      0.20
+    );
+    this.spawnShockwave(f.x, f.y - 32, instantDrop ? 128 : 104, '#38bdf8', 4.8, 0.18, 1, true);
+    this.spawnCrackleCluster(f.x + f.facing * 14, f.y - 20, instantDrop ? 6 : 4, '#e0f2fe');
+  }
+
   private triggerMeteorDiveImpact(f: FighterState, opp: FighterState): void {
     const isAwakened = f.awakeningTimer > 0;
     f.hitApplied = true;
@@ -13989,9 +14018,11 @@ export class DojoSimulation {
     f.squashX = 1.42;
     f.squashY = 0.64;
 
-    this.soundQueue.push({ type: 'meteor_slam' });
-    this.soundQueue.push({ type: 'stone_slam' });
-    this.addShake(isAwakened ? 0.98 : 0.85, f.facing, 1);
+    this.soundQueue.push({ type: 'azure_meteor_impact' });
+    this.addShake(isAwakened ? 0.98 : 0.92, f.facing, 1);
+    this.spawnImpactCore(f.x, ARENA.FLOOR_Y - 12, -Math.PI * 0.5, 1.25, '#38bdf8', '#fef08a', true);
+    this.spawnFloorDustPlume(f.x - 24, -1, 6, 1.35);
+    this.spawnFloorDustPlume(f.x + 24, 1, 6, 1.35);
     this.spawnStoneCrack('floor', f.x, ARENA.FLOOR_Y, isAwakened ? 2.0 : 1.5, true, f.facing);
     this.spawnMoltenScar(f.x - (isAwakened ? 185 : 120), ARENA.FLOOR_Y + 3, f.x + (isAwakened ? 185 : 120), ARENA.FLOOR_Y + 3, isAwakened ? 8.5 : 7, 'ground');
     this.spawnRockDebris(f.x, ARENA.FLOOR_Y - 4, isAwakened ? 18 : 14, f.facing, 580, true);

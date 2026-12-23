@@ -3038,50 +3038,56 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
           handLTarget = { x: 28 * f, y: -6 };
         }
       } else if (fighter.azureBaseS2Phase === 'startup') {
-        // Base Skill 2 Skeleton: Coiled crouch wind-up before high leap
+        // Part 3 Heroic Overhaul: Deep spring-loaded martial crouch (hip leads chest, fists chambered)
         const coil = easeOutExpo(Math.min(1, fighter.azureBaseS2Timer / 0.10));
-        hipHeight = lerp(38, 25, coil);
-        torsoLean = lerp(0.1, 0.42, coil) * f;
-        footL = { x: -18 * f, y: 0 };
-        footR = { x: 20 * f, y: 0 };
-        handRTarget = { x: -22 * f, y: 12 };
-        handLTarget = { x: 18 * f, y: 14 };
+        hipHeight = lerp(38, 22, coil);
+        hipOffsetX = lerp(0, -10, coil) * f;
+        torsoLean = lerp(0.12, 0.48, coil) * f;
+        footL = { x: -22 * f, y: 0 };
+        footR = { x: 24 * f, y: 0 };
+        handRTarget = { x: -24 * f, y: 14 };
+        handLTarget = { x: 16 * f, y: 16 };
+        headWhip = 0.16 * f;
       } else if (fighter.azureBaseS2Phase === 'air_rise') {
-        // Soaring high-jump tucked leap
-        hipHeight = 44;
-        torsoLean = -0.24 * f;
-        footL = { x: -14 * f, y: -24 };
-        footR = { x: 18 * f, y: -30 };
-        handRTarget = { x: -20 * f, y: -16 };
-        handLTarget = { x: 22 * f, y: -20 };
-        wholeBodyRotation = -0.28 * f;
+        // Explosive skyward dragon-knee leap with swept arms
+        const riseT = Math.min(1, fighter.azureBaseS2Timer / 0.28);
+        hipHeight = 46;
+        torsoLean = lerp(-0.14, -0.34, riseT) * f;
+        footL = { x: -16 * f, y: -22 };
+        footR = { x: lerp(16, 26, riseT) * f, y: lerp(-24, -38, riseT) };
+        handRTarget = { x: -24 * f, y: lerp(-10, -24, riseT) };
+        handLTarget = { x: 26 * f, y: lerp(-14, -28, riseT) };
+        wholeBodyRotation = lerp(-0.34, -0.18, riseT) * f;
       } else if (fighter.azureBaseS2Phase === 'apex_hang') {
-        // Poised mid-air apex cocking dive-kick knee
-        hipHeight = 44;
-        torsoLean = -0.42 * f;
-        footL = { x: -18 * f, y: -26 };
-        footR = { x: 24 * f, y: -32 };
-        handRTarget = { x: -26 * f, y: -18 };
-        handLTarget = { x: 20 * f, y: -24 };
-        wholeBodyRotation = -0.18 * f;
+        // Heroic mid-air silhouette: striking heel cocked high, lead hand sighting target
+        hipHeight = 45;
+        torsoLean = -0.48 * f;
+        footL = { x: -20 * f, y: -28 };
+        footR = { x: 28 * f, y: -38 };
+        handRTarget = { x: -28 * f, y: -24 };
+        handLTarget = { x: 28 * f, y: 6 };
+        wholeBodyRotation = -0.12 * f;
+        headWhip = 0.18 * f;
       } else if (fighter.azureBaseS2Phase === 'descend_strike') {
-        // Meteor Dive Kick plunge
-        hipHeight = 38;
-        torsoLean = -0.68 * f;
-        footL = { x: -22 * f, y: -28 };
-        footR = { x: 46 * f, y: 8 };
-        handRTarget = { x: -30 * f, y: -16 };
-        handLTarget = { x: -18 * f, y: -26 };
-        wholeBodyRotation = 0.25 * f;
+        // Full-extension comet dive kick (anatomical reach, trailing arm swept back)
+        hipHeight = 36;
+        torsoLean = -0.72 * f;
+        footL = { x: -26 * f, y: -30 };
+        footR = { x: 52 * f, y: 14 };
+        handRTarget = { x: -34 * f, y: -22 };
+        handLTarget = { x: -20 * f, y: -30 };
+        wholeBodyRotation = 0.30 * f;
+        headWhip = 0.12 * f;
       } else {
-        // Grounded landing recovery crouch
+        // Three-point superhero landing crouch with crisp overshoot settle
         const rec = easeOutExpo(Math.min(1, fighter.azureBaseS2Timer / 0.20));
-        hipHeight = lerp(26, 36, rec);
-        torsoLean = lerp(0.45, 0.12, rec) * f;
-        footL = { x: -24 * f, y: 0 };
-        footR = { x: 26 * f, y: 0 };
-        handRTarget = { x: 24 * f, y: lerp(14, 2, rec) };
-        handLTarget = { x: -18 * f, y: lerp(10, -2, rec) };
+        hipHeight = lerp(21, 37, rec);
+        hipOffsetX = lerp(14, 0, rec) * f;
+        torsoLean = lerp(0.56, 0.10, rec) * f;
+        footL = { x: lerp(-32, -22, rec) * f, y: 0 };
+        footR = { x: lerp(34, 24, rec) * f, y: 0 };
+        handRTarget = { x: lerp(28, 22, rec) * f, y: lerp(18, 2, rec) };
+        handLTarget = { x: lerp(-24, -16, rec) * f, y: lerp(12, -2, rec) };
       }
     } else if (fighter.action === 'ultimate') {
       const beam = easeOutExpo(Math.min(1, progress / 0.3));

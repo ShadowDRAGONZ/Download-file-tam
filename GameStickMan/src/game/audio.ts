@@ -547,6 +547,28 @@ export class ProceduralAudio {
         this.playTone(now, 'sine', 520, 140, 0.22, 0.32);
         this.playTone(now, 'triangle', 260, 88, 0.26, 0.24);
         break;
+      case 'azure_leap_burst':
+        // 3-layer martial sky-leap: sub-bass push + rising pressurized wind + cloth snap
+        this.playTone(now, 'sine', 118 * pitchJitter, 44, 0.16, 0.42 * gainJitter);
+        this.playWhoosh(now, 0.24, 420 * pitchJitter, 2900, 0.44 * gainJitter);
+        this.playHighPassSnap(now, 0.04, 3400 * pitchJitter, 0.22 * gainJitter);
+        break;
+      case 'azure_dive_whoosh':
+        // 3-layer air-rending meteor dive: falling wind jet + sub-bass drop + plasma crackle
+        this.playWhoosh(now, 0.30, 3800 * pitchJitter, 340, 0.56 * gainJitter);
+        this.playTone(now, 'sine', 250 * pitchJitter, 54, 0.24, 0.44 * gainJitter);
+        this.playTone(now, 'sawtooth', 180 * pitchJitter, 42, 0.16, 0.18 * gainJitter);
+        this.playHighPassSnap(now + 0.02, 0.045, 4200 * pitchJitter, 0.20 * gainJitter);
+        break;
+      case 'azure_meteor_impact':
+        // 3-layer heroic seismic stomp: crater sub-boom + fractured stone crunch + jade-qi ring
+        this.duckMusic(now, 0.65, 0.36);
+        this.playTone(now, 'sine', 162 * pitchJitter, 22, 0.42, 0.72 * gainJitter);
+        this.playTone(now, 'sawtooth', 104 * pitchJitter, 24, 0.30, 0.32 * gainJitter);
+        this.playWhoosh(now, 0.32, 1650 * pitchJitter, 110, 0.58 * gainJitter);
+        this.playMetallicRing(now, 880 * pitchJitter, 0.34, 0.26 * gainJitter);
+        this.playHighPassSnap(now, 0.035, 2800 * pitchJitter, 0.26 * gainJitter);
+        break;
       case 'meteor_slam':
         this.playTone(now, 'sine', 165, 24, 0.36, 0.66);
         this.playTone(now, 'sawtooth', 120, 28, 0.28, 0.26);

@@ -2645,6 +2645,72 @@ export class DojoRenderer {
   private drawAzureReworkVfx(ctx: CanvasRenderingContext2D, sim: DojoSimulation): void {
     const t = sim.worldTime;
 
+    // 0. Azure Base Skill 2 (Part 3 Overhaul): Organic Ink-Wind Slipstream & Rising Jade Qi Ribbons
+    for (const f of [sim.player, sim.dummy]) {
+      if (f.fighterId !== 'azure' || f.awakeningTimer > 0 || f.action !== 'skill2') continue;
+      if (f.azureBaseS2Phase === 'air_rise' || f.azureBaseS2Phase === 'apex_hang') {
+        ctx.save();
+        ctx.translate(f.x, f.y - 24);
+        // Spiraling jade-cyan qi ribbons coiling around Azure's leap
+        for (let r = 0; r < 2; r++) {
+          ctx.beginPath();
+          const ph = t * 14 + r * Math.PI;
+          for (let i = 0; i <= 14; i++) {
+            const frac = i / 14;
+            const ang = ph + frac * Math.PI * 2.4;
+            const rx = (28 + frac * 18) * (1 - frac * 0.3);
+            const ry = -28 + frac * 62;
+            const px = Math.cos(ang) * rx;
+            const py = ry + Math.sin(ang) * 9;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = r === 0 ? '#38bdf8' : '#fef08a';
+          ctx.lineWidth = r === 0 ? 3.5 : 2.0;
+          ctx.globalAlpha = r === 0 ? 0.72 : 0.55;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (f.azureBaseS2Phase === 'descend_strike') {
+        // Tapered comet slipstream & ink-wind ribbons tearing air behind the diving heel!
+        const ang = Math.atan2(f.vy || 1100, f.vx || f.facing * 700);
+        ctx.save();
+        ctx.translate(f.x + f.facing * 18, f.y - 12);
+        ctx.rotate(ang);
+        // Outer dark ink slipstream wake
+        ctx.globalAlpha = 0.52;
+        ctx.strokeStyle = '#0f1f26';
+        ctx.lineWidth = 14;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.quadraticCurveTo(-55, -24, -148, -42);
+        ctx.moveTo(10, 0);
+        ctx.quadraticCurveTo(-55, 24, -148, 42);
+        ctx.stroke();
+        // Crisp cyan-white air-shear ribbons
+        ctx.globalAlpha = 0.88;
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(26, 0);
+        ctx.quadraticCurveTo(-48, -18, -138, -34);
+        ctx.moveTo(26, 0);
+        ctx.quadraticCurveTo(-48, 18, -138, 34);
+        ctx.stroke();
+        // Golden constellation streak along dive axis
+        ctx.globalAlpha = 0.82;
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(32, 0);
+        ctx.lineTo(-110, 0);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     if (
       sim.awakeningCutsceneTimer > 0 &&
       sim.awakeningCutsceneFighterId === 'azure' &&

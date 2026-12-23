@@ -5427,3 +5427,30 @@ test('98. Azure Rework Part 2 (Ult Skill 2 Thanh Long Giang Thien Cuoc): 0.5s in
   assert.ok(sim.player.skill2Cooldown > 9.4 && sim.player.skill2Cooldown <= 10.0, `10.0s CD must start ticking after cutscene ends (got ${sim.player.skill2Cooldown.toFixed(2)})`);
   assert.ok(sim.player.awakeningTimer > 9.0, `Awakening Timer must pause during 15s cutscene (got ${sim.player.awakeningTimer.toFixed(2)})`);
 });
+
+
+test('99. Azure Rework Part 3 (Base S2 Instant Mid-Air Drop): Re-pressing Skill 2 while airborne immediately slams into descend_strike', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('azure', true);
+  sim.setPhase('playing');
+  sim.player.x = 700;
+  sim.dummy.x = 920;
+  sim.player.facing = 1;
+
+  // Trigger Base Skill 2
+  stepFrames(sim, 1, { skill2JustPressed: true });
+  // Step past startup (0.10s = 6 frames) + 6 frames into air_rise (~0.10s)
+  stepFrames(sim, 12);
+  assert.equal(sim.player.azureBaseS2Phase, 'air_rise', 'Azure must be in air_rise before re-press');
+  assert.equal(sim.player.grounded, false, 'Azure must be airborne');
+
+  // Re-press Skill 2 mid-air -> instant descend_strike!
+  stepFrames(sim, 1, { skill2JustPressed: true });
+  assert.equal(sim.player.azureBaseS2Phase, 'descend_strike', 'Re-pressing Skill 2 mid-air must immediately switch to descend_strike');
+  assert.ok(sim.player.vy >= 1300, `Instant mid-air stomp must plunge fast (vy=${sim.player.vy})`);
+
+  // Complete landing & recovery cleanly
+  stepFrames(sim, 36);
+  assert.equal(sim.player.azureBaseS2Phase, 'none', 'Base S2 must reset cleanly after instant drop recovery');
+  assert.equal(sim.player.grounded, true, 'Azure must end grounded');
+});
