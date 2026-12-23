@@ -1797,6 +1797,7 @@ export class DojoRenderer {
     this.drawCrimsonUltS1Clones(ctx, sim.player, sim.worldTime);
     this.drawCrimsonUltS1Clones(ctx, sim.dummy, sim.worldTime);
     this.drawCrimsonWallExecVfx(ctx, sim);
+    this.drawAzureReworkVfx(ctx, sim);
 
     if (!isImpactFrame && sim.player.gaggingStunTimer > 0) {
       this.drawGaggingStatusIcon(
@@ -1988,6 +1989,19 @@ export class DojoRenderer {
       !isImpactFrame
     ) {
       this.drawCrimsonWallExecLetterbox(ctx, viewW, viewH, sim);
+    }
+    if (
+      sim.azureUltS2.active &&
+      sim.azureUltS2.phase !== 'none' &&
+      sim.azureUltS2.phase !== 'windup' &&
+      !isImpactFrame
+    ) {
+      const barH = Math.round(viewH * 0.085);
+      ctx.save();
+      ctx.fillStyle = 'rgba(4, 10, 18, 0.92)';
+      ctx.fillRect(0, 0, viewW, barH);
+      ctx.fillRect(0, viewH - barH, viewW, barH);
+      ctx.restore();
     }
     if (sim.realManZFeed.active && !isImpactFrame) {
       this.drawRealManZFeedOverlay(ctx, viewW, viewH, sim);
@@ -2571,6 +2585,179 @@ export class DojoRenderer {
     }
 
     ctx.restore();
+  }
+
+  private drawAzureDragonSkeleton(
+    ctx: CanvasRenderingContext2D,
+    pts: Array<{ x: number; y: number }>,
+    alpha: number,
+    headScale = 1
+  ): void {
+    if (pts.length < 3 || alpha <= 0.01) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.globalAlpha = alpha * 0.42;
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 26 * headScale;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
+
+    ctx.globalAlpha = alpha * 0.92;
+    ctx.strokeStyle = '#1b4d5c';
+    ctx.lineWidth = 14 * headScale;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
+
+    ctx.globalAlpha = alpha * 0.85;
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
+
+    const head = pts[0];
+    const neck = pts[1];
+    const ang = Math.atan2(head.y - neck.y, head.x - neck.x);
+    ctx.translate(head.x, head.y);
+    ctx.rotate(ang);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#38b2ac';
+    ctx.beginPath();
+    ctx.moveTo(28 * headScale, 0);
+    ctx.lineTo(-10 * headScale, -16 * headScale);
+    ctx.lineTo(-22 * headScale, 0);
+    ctx.lineTo(-10 * headScale, 16 * headScale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(6 * headScale, -5 * headScale, 3.5 * headScale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawAzureReworkVfx(ctx: CanvasRenderingContext2D, sim: DojoSimulation): void {
+    const t = sim.worldTime;
+
+    if (
+      sim.awakeningCutsceneTimer > 0 &&
+      sim.awakeningCutsceneFighterId === 'azure' &&
+      sim.awakeningCutsceneElapsed >= 2.5
+    ) {
+      const actor = sim.awakeningCutsceneSlot === 'opponent' ? sim.dummy : sim.player;
+      const el = sim.awakeningCutsceneElapsed;
+      const fadeOut = el > 4.85 ? Math.max(0, 1 - (el - 4.85) / 0.55) : 1;
+      const swoopP = Math.min(1, (el - 2.5) / 0.8);
+      const pts: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < 16; i++) {
+        const segT = (el - 2.5) * 3.4 - i * 0.22;
+        const radX = 165 * (0.65 + 0.35 * swoopP);
+        const radY = 78;
+        const dropY = (1 - swoopP) * -280;
+        pts.push({
+          x: actor.x + Math.cos(segT) * radX,
+          y: actor.y - 45 + dropY + Math.sin(segT) * radY,
+        });
+      }
+      this.drawAzureDragonSkeleton(ctx, pts, 0.92 * fadeOut, 1.15);
+    }
+
+    for (let i = 0; i < sim.azureDragonHeadFades.length; i++) {
+      const dh = sim.azureDragonHeadFades[i];
+      if (!dh.active) continue;
+      const p = Math.min(1, dh.age / Math.max(0.01, dh.maxAge));
+      const alpha = (1 - p) * (1 - p);
+      const sc = dh.scale * (0.9 + p * 0.45);
+      ctx.save();
+      ctx.translate(dh.x, dh.y);
+      ctx.scale(dh.facing, 1);
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.moveTo(58 * sc, 0);
+      ctx.lineTo(12 * sc, -36 * sc);
+      ctx.lineTo(-42 * sc, -26 * sc);
+      ctx.lineTo(-24 * sc, 0);
+      ctx.lineTo(-42 * sc, 26 * sc);
+      ctx.lineTo(12 * sc, 36 * sc);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(18 * sc, -10 * sc, 6 * sc, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    const az = sim.azureUltS2;
+    if (!az.active || az.phase === 'none' || az.phase === 'windup') return;
+    const actor = az.ownerSlot === 'player' ? sim.player : sim.dummy;
+
+    if (az.phase === 'dragon_coil') {
+      const dp = az.dragonProgress;
+      const pts: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < 18; i++) {
+        const ang = dp * Math.PI * 6 - i * 0.32;
+        const radius = 190 - dp * 75 + i * 5;
+        const behindOffset = (1 - Math.min(1, dp * 2.5)) * (-az.facing * 420);
+        pts.push({
+          x: actor.x + behindOffset + Math.cos(ang) * radius,
+          y: actor.y - 30 + Math.sin(ang) * (radius * 0.45) - (9 - i) * 7,
+        });
+      }
+      this.drawAzureDragonSkeleton(ctx, pts, 0.95, 1.35);
+    } else if (az.phase === 'dive_rend') {
+      ctx.save();
+      const ang = Math.atan2(az.targetY - actor.y, az.targetX - actor.x);
+      ctx.translate(actor.x, actor.y - 24);
+      ctx.rotate(ang);
+      ctx.globalAlpha = 0.78;
+      ctx.strokeStyle = '#bae6fd';
+      ctx.lineWidth = 4;
+      for (let k = -1; k <= 1; k += 2) {
+        ctx.beginPath();
+        ctx.moveTo(46, 0);
+        ctx.quadraticCurveTo(-40, k * 54, -170, k * 82);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (az.phase === 'tornado_impact') {
+      const tp = az.tornadoProgress;
+      const fade = tp > 0.78 ? Math.max(0, 1 - (tp - 0.78) / 0.22) : 1;
+      const height = 420 * Math.min(1, tp * 3.5);
+      ctx.save();
+      ctx.globalAlpha = 0.45 * fade;
+      for (let rIdx = 0; rIdx < 10; rIdx++) {
+        const frac = rIdx / 9;
+        const ry = ARENA.FLOOR_Y - 14 - frac * height;
+        const rx = 55 + frac * 145 + Math.sin(t * 14 + rIdx) * 14;
+        ctx.strokeStyle = rIdx % 2 === 0 ? '#38bdf8' : '#fef08a';
+        ctx.lineWidth = 5 - frac * 2;
+        ctx.beginPath();
+        ctx.ellipse(az.targetX, ry, rx, rx * 0.22, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const pts: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < 18; i++) {
+        const frac = Math.max(0, Math.min(1, 0.95 - i * 0.055));
+        const ang = t * 8 - i * 0.45;
+        const rad = 48 + frac * 115;
+        pts.push({
+          x: az.targetX + Math.cos(ang) * rad,
+          y: ARENA.FLOOR_Y - 24 - frac * height,
+        });
+      }
+      this.drawAzureDragonSkeleton(ctx, pts, 0.95 * fade, 1.45);
+    }
   }
 
   private drawCrimsonWallExecVfx(ctx: CanvasRenderingContext2D, sim: DojoSimulation): void {
@@ -7194,6 +7381,44 @@ export class DojoRenderer {
       ctx.fill();
       ctx.beginPath();
       ctx.arc(r * 0.15, -r * 0.2, r * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+      return;
+    }
+
+    if (proj.kind === 'azure_dragon_punch') {
+      ctx.rotate(proj.angle);
+      const pulse = 0.94 + Math.sin(worldTime * 36) * 0.08;
+      ctx.globalAlpha = alpha * 0.72;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = r * 0.55;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(r * 0.4, 0);
+      for (let i = 1; i <= 5; i++) {
+        const bx = r * 0.4 - i * r * 0.65;
+        const by = Math.sin(worldTime * 22 - i * 1.1) * r * 0.32;
+        ctx.lineTo(bx, by);
+      }
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.fillStyle = '#0ea5e9';
+      ctx.beginPath();
+      ctx.moveTo(r * 1.35 * pulse, 0);
+      ctx.lineTo(r * 0.35, -r * 0.75 * pulse);
+      ctx.lineTo(-r * 0.65, -r * 0.48);
+      ctx.lineTo(-r * 0.3, 0);
+      ctx.lineTo(-r * 0.65, r * 0.48);
+      ctx.lineTo(r * 0.35, r * 0.75 * pulse);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(r * 0.48, -r * 0.16, r * 0.15, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();

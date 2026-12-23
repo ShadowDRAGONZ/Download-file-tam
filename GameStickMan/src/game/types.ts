@@ -1619,6 +1619,10 @@ export interface FighterState {
   crimsonWallVictimPose: CrimsonWallVictimPose;
   azureBaseS2Phase: 'none' | 'startup' | 'air_rise' | 'apex_hang' | 'descend_strike' | 'recovery';
   azureBaseS2Timer: number;
+  azureUltS1Phase: AzureUltS1Phase;
+  azureUltS1Timer: number;
+  azureUltS2Phase: AzureUltS2Phase;
+  azureUltS2Timer: number;
   crimsonKatanaThrown: boolean;
   realManPhase:
     | 'none'
@@ -1760,7 +1764,7 @@ export interface KineticConeVfx {
 export interface ProjectileVfx {
   active: boolean;
   owner: FighterSlot;
-  kind: 'palm' | 'crimson_crescent' | 'dragon_head' | 'shadow_spear' | 'plasma_meteor' | 'code_crescent';
+  kind: 'palm' | 'crimson_crescent' | 'dragon_head' | 'azure_dragon_punch' | 'shadow_spear' | 'plasma_meteor' | 'code_crescent';
   x: number;
   y: number;
   vx: number;
@@ -3061,6 +3065,12 @@ export const COMBAT_TUNING = {
   AWAKENED_SKILL1_COOLDOWN: 5.4,
   AWAKENED_SKILL2_COOLDOWN: 5.8,
   AZURE_AWAKENED_SPEED_MULT: 1.3,
+  AZURE_AWAKENING_CUTSCENE_DURATION: 5.8,
+  AZURE_ULT_S1_FINISHER_DAMAGE: 28,
+  AZURE_ULT_S2_DURATION: 15.0,
+  AZURE_ULT_S2_WINDUP: 0.5,
+  AZURE_ULT_S2_DAMAGE: 125,
+  AZURE_ULT_S2_COOLDOWN: 10.0,
   // Crimson Awakened: X-Cross Blitz (Phantom Quartet & Wall-Pin Execution use dedicated tuning)
   AWAKENED_CRIMSON_CRESCENT_DAMAGE: 20,
   // Azure Awakened: Afterimage Rush, Ten-Thousand Dragon Fist (15 shots), World-Breaker Stomp
@@ -3428,6 +3438,45 @@ export type CrimsonWallVictimPose =
   | 'wall_pin'
   | 'wall_yank_slump'
   | 'cleave_launch';
+
+export type AzureUltS1Phase = 'none' | 'barrage' | 'finisher_charge' | 'finisher_punch' | 'recovery';
+
+export type AzureUltS2Phase =
+  | 'none'
+  | 'windup'
+  | 'stomp_shatter'
+  | 'sky_launch_hold'
+  | 'dragon_coil'
+  | 'dive_rend'
+  | 'tornado_impact';
+
+export interface AzureUltS2State {
+  active: boolean;
+  ownerSlot: 'player' | 'opponent';
+  phase: AzureUltS2Phase;
+  timer: number;
+  phaseDuration: number;
+  realElapsed: number;
+  startX: number;
+  skyY: number;
+  targetX: number;
+  targetY: number;
+  facing: 1 | -1;
+  stompTriggered: boolean;
+  impactApplied: boolean;
+  dragonProgress: number;
+  tornadoProgress: number;
+}
+
+export interface AzureDragonHeadFadeVfx {
+  active: boolean;
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  age: number;
+  maxAge: number;
+  scale: number;
+}
 
 export interface CrimsonWallExecState {
   active: boolean;
