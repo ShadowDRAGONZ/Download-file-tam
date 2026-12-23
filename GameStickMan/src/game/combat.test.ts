@@ -4819,11 +4819,18 @@ test('82. Goi 2 Elemental VFX & Directional Parity: Azure palm projectile and Cr
   const s1Right = createEmptyInput();
   s1Right.skill1JustPressed = true;
   sim.step(ARENA.FIXED_DT, s1Right);
-  for (let i = 0; i < 20; i++) sim.step(ARENA.FIXED_DT, createEmptyInput());
-  const rightProj = sim.projectiles.find((p) => p.active && p.owner === 'player');
-  assert.ok(rightProj, 'Azure S1 spawns active projectile facing right');
-  assert.equal(rightProj.facing, 1);
-  assert.ok(rightProj.vx > 0, 'Right-facing projectile travels right (+vx)');
+  let rightProjFacing = 0;
+  let rightProjVx = 0;
+  for (let i = 0; i < 65; i++) {
+    sim.step(ARENA.FIXED_DT, createEmptyInput());
+    const p = sim.projectiles.find((pr) => pr.active && pr.owner === 'player');
+    if (p && rightProjFacing === 0) {
+      rightProjFacing = p.facing;
+      rightProjVx = p.vx;
+    }
+  }
+  assert.equal(rightProjFacing, 1, 'Azure S1 spawns active projectile facing right');
+  assert.ok(rightProjVx > 0, 'Right-facing projectile travels right (+vx)');
 
   // Reset and fire left (-1)
   sim.rematch();
@@ -4836,11 +4843,18 @@ test('82. Goi 2 Elemental VFX & Directional Parity: Azure palm projectile and Cr
   const s1Left = createEmptyInput();
   s1Left.skill1JustPressed = true;
   sim.step(ARENA.FIXED_DT, s1Left);
-  for (let i = 0; i < 20; i++) sim.step(ARENA.FIXED_DT, createEmptyInput());
-  const leftProj = sim.projectiles.find((p) => p.active && p.owner === 'player');
-  assert.ok(leftProj, 'Azure S1 spawns active projectile facing left');
-  assert.equal(leftProj.facing, -1);
-  assert.ok(leftProj.vx < 0, 'Left-facing projectile travels left (-vx)');
+  let leftProjFacing = 0;
+  let leftProjVx = 0;
+  for (let i = 0; i < 65; i++) {
+    sim.step(ARENA.FIXED_DT, createEmptyInput());
+    const p = sim.projectiles.find((pr) => pr.active && pr.owner === 'player');
+    if (p && leftProjFacing === 0) {
+      leftProjFacing = p.facing;
+      leftProjVx = p.vx;
+    }
+  }
+  assert.equal(leftProjFacing, -1, 'Azure S1 spawns active projectile facing left');
+  assert.ok(leftProjVx < 0, 'Left-facing projectile travels left (-vx)');
 });
 
 
@@ -5251,4 +5265,41 @@ test('94. Crimson Ult S2 v2.6.0: Exact 15.0s real-time cutscene, chest_impale sl
   assert.ok(cdRightAfterFinish >= 9.9 && cdRightAfterFinish <= 10.05, `CD must stay frozen and start at 10.0s right after finish (got ${cdRightAfterFinish.toFixed(2)}s)`);
   assert.equal(hpStart - sim.dummy.hp, 200, `Total damage must be exact 200 DMG (got ${hpStart - sim.dummy.hp})`);
   assert.ok(awkAtFinish >= 7.0, `Awakening timer must stay frozen during connected 15s cutscene (got ${awkAtFinish.toFixed(2)}s)`);
+});
+
+test('95. Azure Rework Part 1 (Base S1 Skeleton): Full jump-height leap (>=135px), apex hang, single touchdown palm fire & interruptible startup', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('azure', true);
+  sim.setPhase('playing');
+  sim.player.x = 700;
+  sim.dummy.x = 1280;
+  sim.player.facing = 1;
+
+  stepFrames(sim, 1, { skill1JustPressed: true });
+  assert.equal(sim.player.azureBaseS1Phase, 'startup', 'Base S1 must start in interruptible startup phase');
+
+  let minY: number = ARENA.FLOOR_Y;
+  let sawApexHang = false;
+  let sawDescend = false;
+  let palmSpawnCount = 0;
+  let prevActivePalms = 0;
+
+  for (let i = 0; i < 75; i++) {
+    stepFrames(sim, 1);
+    if (sim.player.y < minY) minY = sim.player.y;
+    const ph: string = sim.player.azureBaseS1Phase;
+    if (ph === 'apex_hang') sawApexHang = true;
+    if (ph === 'descend_strike') sawDescend = true;
+    const activePalms = sim.projectiles.filter((pr) => pr.active && pr.owner === 'player' && pr.kind === 'palm').length;
+    if (activePalms > prevActivePalms) palmSpawnCount += activePalms - prevActivePalms;
+    prevActivePalms = activePalms;
+  }
+
+  const jumpHeight = ARENA.FLOOR_Y - minY;
+  assert.ok(jumpHeight >= 135, `Azure Base S1 must reach full jump height >=135px (got ${jumpHeight.toFixed(1)}px)`);
+  assert.equal(sawApexHang, true, 'Azure Base S1 must pass through apex_hang');
+  assert.equal(sawDescend, true, 'Azure Base S1 must pass through descend_strike');
+  assert.equal(palmSpawnCount, 1, `Azure Base S1 must fire Shockwave Palm exactly once on touchdown (got ${palmSpawnCount})`);
+  assert.equal(sim.player.azureBaseS1Phase, 'none', 'Azure Base S1 must reset cleanly to none after recovery');
+  assert.equal(sim.player.grounded, true, 'Azure must end grounded after recovery');
 });
