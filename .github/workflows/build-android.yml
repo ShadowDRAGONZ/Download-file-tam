@@ -78,9 +78,12 @@ jobs:
         run: |
           TAG="android-latest"
           APK="dist-apk/CRIMSON-EDGE-Android.apk"
+          VER=$(node -p "require('./package.json').version")
+          TITLE="CRIMSON EDGE Android APK v${VER}"
+          NOTES="Bản cài đặt Android APK v${VER} tải thẳng (tự động build từ nhánh app-android). Hỗ trợ tự động cập nhật OTA trong game."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
-            gh release edit "$TAG" --title "CRIMSON EDGE Android APK (Latest)" --notes "Bản cài đặt Android APK tải thẳng (tự cập nhật từ nhánh app-android). Hỗ trợ tự động cập nhật OTA trong game." --latest
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
           else
-            gh release create "$TAG" "$APK" --title "CRIMSON EDGE Android APK (Latest)" --notes "Bản cài đặt Android APK tải thẳng (tự cập nhật từ nhánh app-android). Hỗ trợ tự động cập nhật OTA trong game." --latest
+            gh release create "$TAG" "$APK" --title "$TITLE" --notes "$NOTES" --latest
           fi
