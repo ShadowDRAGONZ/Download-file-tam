@@ -504,12 +504,14 @@ export class DojoSimulation {
   public horseSplatDecals: HorseSplatDecal[] = [];
   public severZones: SeverZoneVfx[] = [];
   public crimsonUltS1ActiveSlot: 'player' | 'opponent' | null = null;
+  private lastRawDt = 1 / 60;
   public crimsonWallExec: CrimsonWallExecState = {
     active: false,
     ownerSlot: 'player',
     phase: 'none',
     timer: 0,
     phaseDuration: 0.5,
+    realElapsed: 0,
     throwDir: 1,
     bladeX: 0,
     bladeY: 0,
@@ -524,6 +526,8 @@ export class DojoSimulation {
     bloodJetDir: -1,
     bloodJetStrength: 1,
     flameIntensity: 0,
+    wallDripIntensity: 0,
+    blinkArrived: false,
     yankApplied: false,
     cleaveApplied: false,
   };
@@ -729,6 +733,7 @@ export class DojoSimulation {
       crimsonWallExecPhase: 'none',
       crimsonWallExecTimer: 0,
       crimsonWallPinTimer: 0,
+      crimsonWallVictimPose: 'none',
       crimsonKatanaThrown: false,
       realManPhase: 'none',
       realManTimer: 0,
@@ -2261,13 +2266,17 @@ export class DojoSimulation {
       f.crimsonWallExecPhase = 'none';
       f.crimsonWallExecTimer = 0;
       f.crimsonWallPinTimer = 0;
+      f.crimsonWallVictimPose = 'none';
       f.crimsonKatanaThrown = false;
       this.crimsonUltS1ActiveSlot = null;
       this.crimsonWallExec.active = false;
       this.crimsonWallExec.phase = 'none';
       this.crimsonWallExec.timer = 0;
+      this.crimsonWallExec.realElapsed = 0;
       this.crimsonWallExec.bloodJetTimer = 0;
       this.crimsonWallExec.flameIntensity = 0;
+      this.crimsonWallExec.wallDripIntensity = 0;
+      this.crimsonWallExec.blinkArrived = false;
       f.realManFlurryHits = 0;
       f.scarf = createScarf(targetX, ARENA.FLOOR_Y - 72, facing);
     };
@@ -3469,6 +3478,7 @@ export class DojoSimulation {
 
   public step(rawDt: number, rawLocalInput: InputState): void {
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
+    this.lastRawDt = dt;
     if (this.phase === 'paused') return;
     const isOnlineGuest = this.gameMode === 'pvp' && this.pvpRole === 'guest' && this.phase === 'playing';
     if (this.gameMode === 'pvp' && this.phase === 'playing') {
@@ -6285,7 +6295,11 @@ export class DojoSimulation {
     f.wallSplatCooldown = Math.max(0, f.wallSplatCooldown - simDt);
     f.dashCooldown = Math.max(0, f.dashCooldown - simDt);
     f.skill1Cooldown = Math.max(0, f.skill1Cooldown - simDt);
-    f.skill2Cooldown = Math.max(0, f.skill2Cooldown - simDt);
+    if (f.crimsonWallExecPhase !== 'none' && f.crimsonWallExecPhase !== 'windup') {
+      f.skill2Cooldown = 10.0;
+    } else {
+      f.skill2Cooldown = Math.max(0, f.skill2Cooldown - simDt);
+    }
     if (this.gameMode === 'training' && this.trainingNoCooldown) {
       f.dashCooldown = 0;
       f.skill1Cooldown = 0;
@@ -6446,7 +6460,9 @@ export class DojoSimulation {
       (this.physicistScene.activeSkill === 'ult_s1' ||
         this.physicistScene.activeSkill === 'ult_s2' ||
         this.physicistScene.activeSkill === 'ult_chain_12');
-    if (f.awakeningTimer > 0 && this.awakeningCutsceneTimer <= 0 && !lockoutPausedForThisFighter && !physicistUltPaused) {
+    const crimsonWallExecPaused =
+      f.crimsonWallExecPhase !== 'none' && f.crimsonWallExecPhase !== 'windup' && f.crimsonWallExecPhase !== 'throw';
+    if (f.awakeningTimer > 0 && this.awakeningCutsceneTimer <= 0 && !lockoutPausedForThisFighter && !physicistUltPaused && !crimsonWallExecPaused) {
       f.awakeningTimer = Math.max(0, f.awakeningTimer - simDt);
       f.energy = (f.awakeningTimer / COMBAT_TUNING.AWAKENING_DURATION) * f.maxEnergy;
       if (f.awakeningTimer <= 0) {
@@ -9189,14 +9205,15 @@ export class DojoSimulation {
       ex.wallPinY = ARENA.FLOOR_Y - 78;
       ex.impaleStartX = opp.x;
       ex.impaleStartY = opp.y;
+      ex.realElapsed = 0;
       ex.bloodJetTimer = 0;
       ex.flameIntensity = 0;
+      ex.wallDripIntensity = 0;
+      ex.blinkArrived = false;
       ex.yankApplied = false;
       ex.cleaveApplied = false;
 
-      this.soundQueue.push({ type: 'skill2' });
-      this.soundQueue.push({ type: 'crimson_lightning' });
-      this.spawnShockwave(f.x + f.facing * 22, f.y - 54, 110, '#ff1f44', 4.5, 0.22, 1, true);
+      this.soundQueue.push({ type: 'wall_exec_windup' });
       return;
     }
 
@@ -13164,91 +13181,109 @@ export class DojoSimulation {
       f.crimsonWallExecPhase = 'none';
       f.crimsonWallExecTimer = 0;
       f.crimsonKatanaThrown = false;
+      opp.crimsonWallVictimPose = 'none';
       return;
     }
 
-    ex.timer += dt;
+    const rdt = this.lastRawDt;
     f.vx = approach(f.vx, 0, 2200 * dt);
 
-    // Pause Awakening timer during connected execution cutscene so Ult never expires mid-execution!
-    if (ex.phase !== 'windup' && ex.phase !== 'throw' && f.awakeningTimer > 0) {
-      f.awakeningTimer = Math.min(COMBAT_TUNING.AWAKENING_DURATION, f.awakeningTimer + dt);
-      this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.78, dt * 6);
+    // Pause Awakening timer throughout the entire connected 15.00s cutscene so Ult never expires mid-execution!
+    if (ex.phase !== 'windup' && ex.phase !== 'throw') {
+      ex.realElapsed += rdt;
+      f.actionDuration = Math.max(f.actionDuration, f.actionTime + 2.0);
+      f.invulnTimer = Math.max(f.invulnTimer, 1.0);
+
+      this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.80, rdt * 4.5);
     }
 
-    // ==================== PHASE 1: 0.50s INTERRUPTIBLE WINDUP ====================
+    // ==================== PHASE 1: 0.50s INTERRUPTIBLE WINDUP (NOT counted in 15.00s!) ====================
     if (ex.phase === 'windup') {
+      ex.timer += rdt;
       f.crimsonWallExecPhase = 'windup';
       f.crimsonWallExecTimer = clamp(ex.timer / 0.5, 0, 1);
       ex.throwDir = f.facing;
       ex.bladeX = f.x + f.facing * 26;
       ex.bladeY = f.y - 54;
 
-      f.afterimageSpawnTimer -= dt;
+      f.afterimageSpawnTimer -= rdt;
       if (f.afterimageSpawnTimer <= 0) {
-        f.afterimageSpawnTimer = 0.1;
-        this.spawnSparkBurst(ex.bladeX + f.facing * 26, ex.bladeY, 4, '#ff1f44', 180, f.facing === 1 ? 0 : Math.PI, 0.9);
+        f.afterimageSpawnTimer = 0.09;
+        this.spawnSparkBurst(ex.bladeX + f.facing * 24, ex.bladeY, 3, '#ff1f44', 150, f.facing === 1 ? Math.PI : 0, 1.1);
       }
 
       if (ex.timer >= 0.5) {
-        // 0.50s complete! NOW start 15.0s cooldown & lock un-interruptible throw!
-        f.skill2Cooldown = 15.0;
-        f.invulnTimer = 0.48;
+        // 0.50s complete! Lock 10.0s cooldown (frozen during connected cutscene) & launch un-interruptible throw!
+        f.skill2Cooldown = 10.0;
+        f.invulnTimer = 0.65;
         f.crimsonKatanaThrown = true;
         ex.phase = 'throw';
         ex.timer = 0;
+        ex.realElapsed = 0;
         ex.phaseDuration = 0.44;
         ex.bladeStartX = f.x + ex.throwDir * 30;
         ex.bladeX = ex.bladeStartX;
         ex.bladeY = f.y - 54;
         f.crimsonWallExecPhase = 'throw';
         f.crimsonWallExecTimer = 0;
-        this.soundQueue.push({ type: 'dash' });
-        this.soundQueue.push({ type: 'swing_heavy' });
-        this.spawnShockwave(ex.bladeX, ex.bladeY, 130, '#ff2a4b', 5.2, 0.2, 1, true);
-        this.spawnSparkBurst(ex.bladeX, ex.bladeY, 14, '#fef08a', 420, ex.throwDir === 1 ? 0 : Math.PI, 0.65);
+        this.soundQueue.push({ type: 'wall_exec_throw' });
+        this.spawnSparkBurst(ex.bladeX, ex.bladeY, 16, '#fef08a', 460, ex.throwDir === 1 ? 0 : Math.PI, 0.55);
       }
       return;
     }
 
     // ==================== PHASE 2: KATANA JAVELIN THROW (Unblockable, Double-Jump Dodgeable!) ====================
     if (ex.phase === 'throw') {
+      ex.timer += dt;
       f.crimsonWallExecPhase = 'throw';
       f.crimsonWallExecTimer = clamp(ex.timer / ex.phaseDuration, 0, 1);
-      ex.bladeX += ex.throwDir * 1650 * dt;
+      ex.bladeX += ex.throwDir * 1680 * dt;
 
       const oppAltitude = ARENA.FLOOR_Y - opp.y;
       const hitOpp =
         !f.hitApplied &&
         opp.invulnTimer <= 0 &&
         oppAltitude < 148 &&
-        Math.abs(ex.bladeX - opp.x) <= 62;
+        Math.abs(ex.bladeX - opp.x) <= 64;
 
       if (hitOpp) {
         f.hitApplied = true;
-        // REAL spatial wall calculation (ZERO guessing!)
+        // REAL spatial wall coordinate calculation (ZERO guessing!)
         ex.targetWallX = ex.throwDir === 1 ? ARENA.RIGHT_WALL - 26 : ARENA.LEFT_WALL + 26;
         ex.wallPinY = ARENA.FLOOR_Y - 78;
         ex.impaleStartX = opp.x;
         ex.impaleStartY = opp.y;
-        const distToWall = Math.abs(ex.targetWallX - opp.x);
-        ex.phaseDuration = clamp(distToWall / 1950, 0.1, 0.45);
-        ex.phase = 'impale_flight';
-        ex.timer = 0;
-        f.crimsonWallExecPhase = 'impale_flight';
-        f.crimsonWallExecTimer = 0;
-        f.actionDuration = 6.5;
-        f.invulnTimer = 4.5;
 
-        // Lock victim impaled in chest
+        // Enter 1.30s real-time CHEST IMPALE SLOW-MO! (0.00s -> 1.30s)
+        ex.phase = 'chest_impale';
+        ex.timer = 0;
+        ex.realElapsed = 0;
+        ex.phaseDuration = 1.3;
+        f.crimsonWallExecPhase = 'chest_impale';
+        f.crimsonWallExecTimer = 0;
+        f.actionDuration = 18.0;
+        f.invulnTimer = 16.0;
+
+        // Lock victim impaled in chest with bespoke impale_flight arch pose
         opp.action = 'hurt';
         opp.grounded = false;
         opp.vx = 0;
         opp.vy = 0;
         opp.facing = (ex.throwDir === 1 ? -1 : 1) as 1 | -1;
-        opp.crimsonWallPinTimer = 3.5;
-        opp.suspendedTimer = 3.5;
-        opp.hitstunTimer = 3.5;
+        opp.crimsonWallPinTimer = 16.0;
+        opp.crimsonWallVictimPose = 'impale_flight';
+        opp.suspendedTimer = 16.0;
+        opp.hitstunTimer = 16.0;
+
+        // Micro Slow-Mo + Visceral Chest Impale Blood Burst + Foley!
+        this.triggerSlowMo(0.85, true);
+        this.addShake(0.72, ex.throwDir, 0);
+        this.soundQueue.push({ type: 'wall_exec_impale' });
+        ex.bloodJetTimer = 0.85;
+        ex.bloodJetX = opp.x + ex.throwDir * 8;
+        ex.bloodJetY = opp.y - 48;
+        ex.bloodJetDir = ex.throwDir;
+        ex.bloodJetStrength = 0.9;
 
         // Hit 1: Chest Impale (40 DMG, Unblockable!)
         this.applyHit(f, opp, {
@@ -13256,7 +13291,7 @@ export class DojoSimulation {
           knockbackX: 0,
           knockbackY: 0,
           energyGain: 0,
-          hitstop: 0.045,
+          hitstop: 0.068,
           isHeavy: true,
           isFinisher: false,
           piercesBlock: true,
@@ -13267,12 +13302,11 @@ export class DojoSimulation {
           hitSound: 'hit_slash',
           allowParry: false,
         });
-        this.spawnShockwave(opp.x, opp.y - 48, 170, '#ff1f44', 6, 0.24, 1, true);
-        this.spawnSparkBurst(opp.x, opp.y - 48, 18, '#dc2626', 440, ex.throwDir === 1 ? 0 : Math.PI, 0.85);
+        this.spawnSparkBurst(opp.x, opp.y - 48, 22, '#dc2626', 480, ex.throwDir === 1 ? 0 : Math.PI, 0.85);
         return;
       }
 
-      // Whiff check: reached wall or max travel time without hitting -> clean recovery!
+      // Whiff check: reached wall or max travel time without hitting -> clean recovery & 10.0s CD starts!
       const hitWallMiss = ex.bladeX <= ARENA.LEFT_WALL + 12 || ex.bladeX >= ARENA.RIGHT_WALL - 12;
       if (ex.timer >= ex.phaseDuration || hitWallMiss) {
         ex.active = false;
@@ -13288,147 +13322,258 @@ export class DojoSimulation {
       return;
     }
 
-    // ==================== PHASE 3: IMPALED FLIGHT TO ACTUAL ARENA WALL ====================
-    if (ex.phase === 'impale_flight') {
-      f.crimsonWallExecPhase = 'impale_flight';
+    // ==================== PHASE 3 (0.00s -> 1.30s): CHEST IMPALE SLOW-MO ====================
+    if (ex.phase === 'chest_impale') {
+      ex.timer += rdt;
       const p = clamp(ex.timer / ex.phaseDuration, 0, 1);
+      f.crimsonWallExecPhase = 'chest_impale';
       f.crimsonWallExecTimer = p;
-      const ease = 1 - Math.pow(1 - p, 2.2);
+      opp.x = ex.impaleStartX + ex.throwDir * (p * 18);
+      opp.y = ex.impaleStartY - Math.sin(p * Math.PI * 0.5) * 14;
+      opp.grounded = false;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.crimsonWallVictimPose = 'impale_flight';
+      opp.crimsonWallPinTimer = Math.max(opp.crimsonWallPinTimer, 2.0);
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 2.0);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 2.0);
+      ex.bladeX = opp.x;
+      ex.bladeY = opp.y - 48;
+
+      if (p >= 1) {
+        ex.impaleStartX = opp.x;
+        ex.impaleStartY = opp.y;
+        ex.phase = 'impale_flight';
+        ex.timer = 0;
+        ex.phaseDuration = 1.3; // 1.30s -> 2.60s
+        f.crimsonWallExecPhase = 'impale_flight';
+        f.crimsonWallExecTimer = 0;
+        this.soundQueue.push({ type: 'wall_exec_throw' });
+      }
+      return;
+    }
+
+    // ==================== PHASE 4 (1.30s -> 2.60s): HIGH-VELOCITY IMPALE FLIGHT -> WALL SLAM ====================
+    if (ex.phase === 'impale_flight') {
+      ex.timer += rdt;
+      const p = clamp(ex.timer / ex.phaseDuration, 0, 1);
+      f.crimsonWallExecPhase = 'impale_flight';
+      f.crimsonWallExecTimer = p;
+      const flyP = clamp(p / 0.62, 0, 1);
+      const ease = flyP < 0.5 ? 2 * flyP * flyP : 1 - Math.pow(-2 * flyP + 2, 2) / 2;
       opp.x = ex.impaleStartX + (ex.targetWallX - ex.impaleStartX) * ease;
       opp.y = ex.impaleStartY + (ex.wallPinY - ex.impaleStartY) * ease;
       opp.grounded = false;
       opp.vx = 0;
       opp.vy = 0;
-      opp.crimsonWallPinTimer = Math.max(opp.crimsonWallPinTimer, 1.5);
-      opp.suspendedTimer = Math.max(opp.suspendedTimer, 1.5);
-      opp.hitstunTimer = Math.max(opp.hitstunTimer, 1.5);
+      opp.crimsonWallPinTimer = Math.max(opp.crimsonWallPinTimer, 2.0);
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 2.0);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 2.0);
       ex.bladeX = opp.x;
       ex.bladeY = opp.y - 48;
 
+      if (flyP >= 1 && opp.crimsonWallVictimPose !== 'wall_pin') {
+        opp.crimsonWallVictimPose = 'wall_pin';
+        ex.wallDripIntensity = 0.55;
+        const wallX = ex.throwDir === 1 ? ARENA.RIGHT_WALL : ARENA.LEFT_WALL;
+        this.spawnStoneCrack('wall', wallX, ex.wallPinY - 46, 2.1, true, ex.throwDir);
+        this.spawnRockDebris(ex.targetWallX, ex.wallPinY - 46, 18, (-ex.throwDir as 1 | -1), 520, true);
+        this.addShake(0.95, ex.throwDir, 0.25);
+        this.soundQueue.push({ type: 'wall_exec_wall_slam' });
+      }
+
       if (p >= 1) {
-        // WALL SLAM! Katana pins opponent straight into the wall!
         ex.phase = 'wall_pin';
         ex.timer = 0;
-        ex.phaseDuration = 0.58;
+        ex.phaseDuration = 2.0; // 2.60s -> 4.60s
         f.crimsonWallExecPhase = 'wall_pin';
         f.crimsonWallExecTimer = 0;
-        const wallX = ex.throwDir === 1 ? ARENA.RIGHT_WALL : ARENA.LEFT_WALL;
-        this.spawnStoneCrack('wall', wallX, ex.wallPinY - 46, 1.8, true, ex.throwDir);
-        this.spawnRockDebris(ex.targetWallX, ex.wallPinY - 46, 14, (-ex.throwDir as 1 | -1), 460, true);
-        this.spawnShockwave(ex.targetWallX, ex.wallPinY - 46, 210, '#ff1f44', 7, 0.28, 1, true);
-        this.addShake(0.88, ex.throwDir, 0);
-        this.soundQueue.push({ type: 'stone_slam' });
-        this.soundQueue.push({ type: 'hit_heavy' });
       }
       return;
     }
 
-    // ==================== PHASE 4: WALL-PINNED HELPLESS STRUGGLE + BLINK TELEPORT ====================
+    // ==================== PHASE 5 (2.60s -> 4.60s): HELPLESS WALL-PIN STRUGGLE ====================
     if (ex.phase === 'wall_pin') {
-      f.crimsonWallExecPhase = 'wall_pin';
+      ex.timer += rdt;
       const p = clamp(ex.timer / ex.phaseDuration, 0, 1);
+      f.crimsonWallExecPhase = 'wall_pin';
       f.crimsonWallExecTimer = p;
       opp.x = ex.targetWallX;
       opp.y = ex.wallPinY;
       opp.grounded = false;
       opp.vx = 0;
       opp.vy = 0;
-      opp.crimsonWallPinTimer = Math.max(opp.crimsonWallPinTimer, 1.5);
-      opp.suspendedTimer = Math.max(opp.suspendedTimer, 1.5);
-      opp.hitstunTimer = Math.max(opp.hitstunTimer, 1.5);
+      opp.crimsonWallVictimPose = 'wall_pin';
+      opp.crimsonWallPinTimer = Math.max(opp.crimsonWallPinTimer, 2.0);
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 2.0);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 2.0);
+      ex.bladeX = ex.targetWallX;
+      ex.bladeY = ex.wallPinY - 48;
+      ex.wallDripIntensity = Math.min(1, 0.55 + p * 0.45);
+
+      if (p >= 1) {
+        ex.phase = 'blink_grab';
+        ex.timer = 0;
+        ex.phaseDuration = 1.0; // 4.60s -> 5.60s
+        ex.blinkArrived = false;
+        f.crimsonWallExecPhase = 'blink_grab';
+        f.crimsonWallExecTimer = 0;
+      }
+      return;
+    }
+
+    // ==================== PHASE 6 (4.60s -> 5.60s): BLINK TELEPORT + SKID-STOP + 1:1 HILT GRAB ====================
+    if (ex.phase === 'blink_grab') {
+      ex.timer += rdt;
+      const p = clamp(ex.timer / ex.phaseDuration, 0, 1);
+      f.crimsonWallExecPhase = 'blink_grab';
+      f.crimsonWallExecTimer = p;
+      opp.x = ex.targetWallX;
+      opp.y = ex.wallPinY;
+      opp.grounded = false;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.crimsonWallVictimPose = 'wall_pin';
+      opp.crimsonWallPinTimer = Math.max(opp.crimsonWallPinTimer, 2.0);
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 2.0);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 2.0);
       ex.bladeX = ex.targetWallX;
       ex.bladeY = ex.wallPinY - 48;
 
-      // Blink-teleport right in front of the wall-pinned opponent at p >= 0.42!
       const standX = ex.targetWallX - ex.throwDir * 66;
-      if (p >= 0.42 && Math.abs(f.x - standX) > 4) {
+      if (!ex.blinkArrived) {
+        ex.blinkArrived = true;
         const poseBefore = f.slot === 'player' ? this.playerPose : this.dummyPose;
-        this.spawnAfterimage(poseBefore, f.fighterId, '#ff1f44', 0.28);
-        this.spawnShockwave(f.x, f.y - 46, 110, '#991b1b', 4.5, 0.22, 1, true);
-        f.x = standX;
+        this.spawnAfterimage(poseBefore, f.fighterId, '#ff1f44', 0.42);
+        this.spawnSparkBurst(f.x, f.y - 46, 16, '#991b1b', 280, 0, Math.PI * 2);
+        f.x = standX - ex.throwDir * 24;
         f.y = ARENA.FLOOR_Y;
         f.grounded = true;
         f.facing = ex.throwDir;
-        this.soundQueue.push({ type: 'dash' });
-        this.spawnShockwave(f.x, f.y - 46, 125, '#ff1f44', 5, 0.24, 1, true);
+        this.soundQueue.push({ type: 'wall_exec_blink_grab' });
         this.spawnSparkBurst(f.x, f.y - 46, 14, '#dc2626', 320, 0, Math.PI * 2);
       }
+      const sp = Math.min(1, p / 0.45);
+      const skid = sp >= 1 ? 1 : 1 - Math.pow(2, -10 * sp);
+      f.x = standX - ex.throwDir * 24 * (1 - skid);
+      f.y = ARENA.FLOOR_Y;
+      f.facing = ex.throwDir;
 
       if (p >= 1) {
         ex.phase = 'yank_slowmo';
         ex.timer = 0;
-        ex.phaseDuration = 0.68;
+        ex.phaseDuration = 3.5; // 5.60s -> 9.10s
         f.crimsonWallExecPhase = 'yank_slowmo';
         f.crimsonWallExecTimer = 0;
       }
       return;
     }
 
-    // ==================== PHASE 5: SLOW-MO BLADE YANK ("PHỤT CÀ CHUA" #1 — 50 DMG) ====================
+    // ==================== PHASE 7 (5.60s -> 9.10s): ULTRA SLOW-MO BLADE YANK ("PHỤT CÀ CHUA" #1 — 50 DMG) ====================
     if (ex.phase === 'yank_slowmo') {
-      f.crimsonWallExecPhase = 'yank_slowmo';
+      ex.timer += rdt;
       const p = clamp(ex.timer / ex.phaseDuration, 0, 1);
+      f.crimsonWallExecPhase = 'yank_slowmo';
       f.crimsonWallExecTimer = p;
       f.x = ex.targetWallX - ex.throwDir * 66;
       f.y = ARENA.FLOOR_Y;
       f.facing = ex.throwDir;
       opp.x = ex.targetWallX;
-      opp.y = ex.yankApplied ? ex.wallPinY + Math.min(28, (p - 0.32) * 56) : ex.wallPinY;
       opp.grounded = false;
       opp.vx = 0;
       opp.vy = 0;
-      opp.crimsonWallPinTimer = Math.max(opp.crimsonWallPinTimer, 1.2);
-      opp.suspendedTimer = Math.max(opp.suspendedTimer, 1.2);
-      opp.hitstunTimer = Math.max(opp.hitstunTimer, 1.2);
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 2.0);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 2.0);
 
-      if (!ex.yankApplied && p >= 0.32) {
+      if (!ex.yankApplied && p >= 0.17) {
         ex.yankApplied = true;
         f.crimsonKatanaThrown = false;
-        this.triggerSlowMo(0.32, true);
-        this.soundQueue.push({ type: 'hit_slash' });
-        this.soundQueue.push({ type: 'ult_slash' });
-        this.addShake(0.76, -ex.throwDir, 0);
+        // IMMEDIATELY drop victim's hands -> bespoke exhausted wall-slump pose (NO air-holding!)
+        opp.crimsonWallPinTimer = 0;
+        opp.crimsonWallVictimPose = 'wall_yank_slump';
+        this.triggerSlowMo(1.5, true);
+        this.soundQueue.push({ type: 'wall_exec_yank' });
+        this.addShake(0.80, -ex.throwDir, 0);
 
-        // Arterial "Phụt cà chua" #1 bursting from chest wound!
-        ex.bloodJetTimer = 0.5;
+        ex.bloodJetTimer = 1.65;
         ex.bloodJetX = ex.targetWallX - ex.throwDir * 10;
-        ex.bloodJetY = ex.wallPinY - 48;
+        ex.bloodJetY = ex.wallPinY - 46;
         ex.bloodJetDir = (-ex.throwDir as 1 | -1);
-        ex.bloodJetStrength = 1.05;
+        ex.bloodJetStrength = 1.25;
 
         this.applyHit(f, opp, {
           damage: 50,
           knockbackX: 0,
           knockbackY: 0,
           energyGain: 0,
-          hitstop: 0.05,
+          hitstop: 0.055,
           isHeavy: true,
           isFinisher: false,
           piercesBlock: true,
           impactX: ex.targetWallX,
-          impactY: ex.wallPinY - 48,
+          impactY: ex.wallPinY - 46,
           slashAngle: ex.throwDir === 1 ? Math.PI : 0,
           accentColor: '#dc2626',
           hitSound: 'hit_slash',
           allowParry: false,
         });
-        this.spawnShockwave(ex.targetWallX, ex.wallPinY - 48, 190, '#dc2626', 6, 0.28, 1, true);
-        this.spawnSparkBurst(ex.targetWallX, ex.wallPinY - 48, 24, '#ef4444', 520, ex.throwDir === 1 ? Math.PI : 0, 0.95);
+        this.spawnSparkBurst(ex.targetWallX, ex.wallPinY - 46, 26, '#ef4444', 520, ex.throwDir === 1 ? Math.PI : 0, 0.95);
+      }
+
+      if (ex.yankApplied) {
+        const slideP = clamp((p - 0.17) / 0.83, 0, 1);
+        opp.y = ex.wallPinY + slideP * 44;
+        opp.crimsonWallVictimPose = 'wall_yank_slump';
+      } else {
+        opp.y = ex.wallPinY;
+        opp.crimsonWallVictimPose = 'wall_pin';
+        ex.bladeX = ex.targetWallX;
+        ex.bladeY = ex.wallPinY - 48;
       }
 
       if (p >= 1) {
-        ex.phase = 'flame_cleave';
+        ex.phase = 'flame_raise';
         ex.timer = 0;
-        ex.phaseDuration = 0.96;
-        f.crimsonWallExecPhase = 'flame_cleave';
+        ex.phaseDuration = 3.0; // 9.10s -> 12.10s
+        f.crimsonWallExecPhase = 'flame_raise';
         f.crimsonWallExecTimer = 0;
-        this.soundQueue.push({ type: 'crimson_lightning' });
-        this.soundQueue.push({ type: 'magma_erupt' });
+        this.soundQueue.push({ type: 'wall_exec_flame_ignite' });
       }
       return;
     }
 
-    // ==================== PHASE 6: OVERHEAD FLAME IGNITION -> SLOW-MO EXECUTION CLEAVE ("PHỤT CÀ CHUA" #2 — 110 DMG) ====================
+    // ==================== PHASE 8 (9.10s -> 12.10s): OVERHEAD SHOULDER-ARC RAISE & 4-LAYER FLAME IGNITION ====================
+    if (ex.phase === 'flame_raise') {
+      ex.timer += rdt;
+      const p = clamp(ex.timer / ex.phaseDuration, 0, 1);
+      f.crimsonWallExecPhase = 'flame_raise';
+      f.crimsonWallExecTimer = p;
+      f.x = ex.targetWallX - ex.throwDir * 66;
+      f.y = ARENA.FLOOR_Y;
+      f.facing = ex.throwDir;
+      ex.flameIntensity = clamp(p / 0.55, 0, 1);
+
+      opp.x = ex.targetWallX;
+      opp.y = Math.min(ARENA.FLOOR_Y - 10, ex.wallPinY + 44 + p * 24);
+      opp.grounded = false;
+      opp.vx = 0;
+      opp.vy = 0;
+      opp.crimsonWallVictimPose = 'wall_yank_slump';
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 2.0);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 2.0);
+
+      if (p >= 1) {
+        ex.phase = 'flame_cleave';
+        ex.timer = 0;
+        ex.phaseDuration = 2.9; // 12.10s -> 15.00s EXACT!
+        f.crimsonWallExecPhase = 'flame_cleave';
+        f.crimsonWallExecTimer = 0;
+      }
+      return;
+    }
+
+    // ==================== PHASE 9 (12.10s -> 15.00s): ULTRA SLOW-MO 220° BLAZING CLEAVE ("PHỤT CÀ CHUA" #2 — 110 DMG) ====================
+    ex.timer += rdt;
     f.crimsonWallExecPhase = 'flame_cleave';
     const p = clamp(ex.timer / ex.phaseDuration, 0, 1);
     f.crimsonWallExecTimer = p;
@@ -13436,52 +13581,48 @@ export class DojoSimulation {
     f.y = ARENA.FLOOR_Y;
     f.facing = ex.throwDir;
 
-    if (p < 0.48) {
-      ex.flameIntensity = clamp(p / 0.42, 0, 1);
+    if (p < 0.38) {
+      ex.flameIntensity = 1.0;
       opp.x = ex.targetWallX;
-      opp.y = ex.wallPinY + 28;
+      opp.y = Math.min(ARENA.FLOOR_Y - 10, ex.wallPinY + 68);
       opp.grounded = false;
       opp.vx = 0;
       opp.vy = 0;
-      opp.crimsonWallPinTimer = Math.max(opp.crimsonWallPinTimer, 0.4);
-      opp.suspendedTimer = Math.max(opp.suspendedTimer, 0.4);
-      opp.hitstunTimer = Math.max(opp.hitstunTimer, 0.4);
+      opp.crimsonWallVictimPose = 'wall_yank_slump';
+      opp.suspendedTimer = Math.max(opp.suspendedTimer, 1.0);
+      opp.hitstunTimer = Math.max(opp.hitstunTimer, 1.0);
     } else {
-      ex.flameIntensity = Math.max(0, 1 - (p - 0.48) * 1.8);
+      ex.flameIntensity = Math.max(0, 1 - (p - 0.38) * 1.45);
     }
 
-    if (!ex.cleaveApplied && p >= 0.48) {
+    if (!ex.cleaveApplied && p >= 0.38) {
       ex.cleaveApplied = true;
       opp.crimsonWallPinTimer = 0;
+      opp.crimsonWallVictimPose = 'cleave_launch';
       opp.suspendedTimer = 0;
 
-      this.triggerImpactFlash('crimson_black', 5);
-      this.triggerSlowMo(COMBAT_TUNING.SLOWMO_FINISHER, true);
-      this.soundQueue.push({ type: 'ult_slash' });
-      this.soundQueue.push({ type: 'eclipse_boom' });
-      this.addShake(1.0, ex.throwDir, 0.4);
+      this.triggerImpactFlash('crimson_black', 3);
+      this.triggerSlowMo(1.25, true);
+      this.soundQueue.push({ type: 'wall_exec_flame_cleave' });
+      this.addShake(1.0, ex.throwDir, 0.45);
 
-      // Massive "Phụt cà chua" #2 + roaring flame execution slash!
-      ex.bloodJetTimer = 0.65;
+      ex.bloodJetTimer = 1.65;
       ex.bloodJetX = ex.targetWallX - ex.throwDir * 14;
-      ex.bloodJetY = ex.wallPinY - 22;
+      ex.bloodJetY = opp.y - 36;
       ex.bloodJetDir = (-ex.throwDir as 1 | -1);
-      ex.bloodJetStrength = 1.5;
+      ex.bloodJetStrength = 1.65;
 
       const cx = ex.targetWallX;
-      const cy = ex.wallPinY - 20;
-      this.spawnSlashLine(cx - ex.throwDir * 220, cy - 200, cx + ex.throwDir * 140, cy + 145, 36, '#ff1f44', '#ffffff', 0.36);
-      this.spawnSlashLine(cx - ex.throwDir * 190, cy - 160, cx + ex.throwDir * 130, cy + 120, 20, '#fb923c', '#fef08a', 0.3);
-      this.spawnMoltenScar(cx - ex.throwDir * 160, ARENA.FLOOR_Y + 2, cx + ex.throwDir * 40, ARENA.FLOOR_Y + 2, 8.0, 'ground');
-      this.spawnShockwave(cx, cy, 340, '#ff1f44', 9, 0.38, 1, true);
-      this.spawnShockwave(cx, cy, 240, '#fb923c', 6, 0.3, 1, true);
-      this.spawnSparkBurst(cx, cy, 34, '#fef08a', 640, -ex.throwDir === 1 ? 0 : Math.PI, 1.4);
+      const cy = opp.y - 34;
+      this.spawnMoltenScar(cx - ex.throwDir * 170, ARENA.FLOOR_Y + 2, cx + ex.throwDir * 42, ARENA.FLOOR_Y + 2, 9.0, 'ground');
+      this.spawnSparkBurst(cx, cy, 38, '#fef08a', 660, -ex.throwDir === 1 ? 0 : Math.PI, 1.45);
+      this.spawnSparkBurst(cx, cy, 24, '#f97316', 540, -ex.throwDir === 1 ? 0 : Math.PI, 1.3);
 
       // Hit 3 Finisher: 110 DMG (40 + 50 + 110 = 200 DMG exact!)
       this.applyHit(f, opp, {
         damage: 110,
-        knockbackX: -ex.throwDir * 660,
-        knockbackY: -360,
+        knockbackX: -ex.throwDir * 680,
+        knockbackY: -380,
         energyGain: 0,
         hitstop: COMBAT_TUNING.HITSTOP_HEAVY,
         isHeavy: true,
@@ -13500,13 +13641,16 @@ export class DojoSimulation {
       ex.active = false;
       ex.phase = 'none';
       ex.flameIntensity = 0;
+      ex.wallDripIntensity = 0;
       f.crimsonWallExecPhase = 'none';
       f.crimsonWallExecTimer = 0;
       f.crimsonKatanaThrown = false;
+      f.skill2Cooldown = 10.0; // Exact 10.0s cooldown begins counting down NOW!
       f.action = 'idle';
       f.actionTime = 0;
       f.actionDuration = 0;
       f.recoveryTimer = 0.24;
+      opp.crimsonWallVictimPose = 'none';
     }
   }
 
@@ -13514,7 +13658,11 @@ export class DojoSimulation {
     this.player.crimsonWallPinTimer = Math.max(0, this.player.crimsonWallPinTimer - dt);
     this.dummy.crimsonWallPinTimer = Math.max(0, this.dummy.crimsonWallPinTimer - dt);
     if (this.crimsonWallExec.bloodJetTimer > 0) {
-      this.crimsonWallExec.bloodJetTimer = Math.max(0, this.crimsonWallExec.bloodJetTimer - dt);
+      this.crimsonWallExec.bloodJetTimer = Math.max(0, this.crimsonWallExec.bloodJetTimer - Math.max(dt, this.lastRawDt * 0.55));
+    }
+    if (!this.crimsonWallExec.active) {
+      if (this.player.crimsonWallVictimPose !== 'none' && this.player.grounded) this.player.crimsonWallVictimPose = 'none';
+      if (this.dummy.crimsonWallVictimPose !== 'none' && this.dummy.grounded) this.dummy.crimsonWallVictimPose = 'none';
     }
   }
 
@@ -17657,11 +17805,17 @@ export class DojoSimulation {
       const ph = this.crimsonWallExec.phase;
       targetZoom =
         ph === 'yank_slowmo'
-          ? 1.54
+          ? 1.46
           : ph === 'flame_cleave'
-          ? 1.44
-          : ph === 'wall_pin'
-          ? 1.42
+          ? 1.38
+          : ph === 'flame_raise'
+          ? 1.24
+          : ph === 'wall_pin' || ph === 'blink_grab'
+          ? 1.40
+          : ph === 'chest_impale'
+          ? 1.32
+          : ph === 'windup'
+          ? 1.08
           : 1.16;
     } else if (inLockoutGrab) {
       targetZoom = 1.44;
@@ -17717,7 +17871,7 @@ export class DojoSimulation {
           : crimsonUltActor.crimsonUltS1TargetY - 72;
     } else if (inCrimsonWallExec) {
       const ex = this.crimsonWallExec;
-      if (ex.phase === 'throw' || ex.phase === 'impale_flight') {
+      if (ex.phase === 'throw' || ex.phase === 'chest_impale' || ex.phase === 'impale_flight') {
         focusX = ex.bladeX;
         focusY = ex.bladeY - 12;
       } else {

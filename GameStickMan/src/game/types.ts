@@ -1616,6 +1616,7 @@ export interface FighterState {
   crimsonWallExecPhase: CrimsonWallExecPhase;
   crimsonWallExecTimer: number;
   crimsonWallPinTimer: number;
+  crimsonWallVictimPose: CrimsonWallVictimPose;
   crimsonKatanaThrown: boolean;
   realManPhase:
     | 'none'
@@ -2759,6 +2760,14 @@ export interface SoundEvent {
     | 'ult_activate'
     | 'ult_slash'
     | 'ult_finish'
+    | 'wall_exec_windup'
+    | 'wall_exec_throw'
+    | 'wall_exec_impale'
+    | 'wall_exec_wall_slam'
+    | 'wall_exec_blink_grab'
+    | 'wall_exec_yank'
+    | 'wall_exec_flame_ignite'
+    | 'wall_exec_flame_cleave'
     | 'awaken_cutscene'
     | 'spirit_blade'
     | 'cutscene_riser'
@@ -3444,10 +3453,20 @@ export type CrimsonWallExecPhase =
   | 'none'
   | 'windup'
   | 'throw'
+  | 'chest_impale'
   | 'impale_flight'
   | 'wall_pin'
+  | 'blink_grab'
   | 'yank_slowmo'
+  | 'flame_raise'
   | 'flame_cleave';
+
+export type CrimsonWallVictimPose =
+  | 'none'
+  | 'impale_flight'
+  | 'wall_pin'
+  | 'wall_yank_slump'
+  | 'cleave_launch';
 
 export interface CrimsonWallExecState {
   active: boolean;
@@ -3455,6 +3474,7 @@ export interface CrimsonWallExecState {
   phase: CrimsonWallExecPhase;
   timer: number;
   phaseDuration: number;
+  realElapsed: number;
   throwDir: 1 | -1;
   bladeX: number;
   bladeY: number;
@@ -3469,6 +3489,8 @@ export interface CrimsonWallExecState {
   bloodJetDir: 1 | -1;
   bloodJetStrength: number;
   flameIntensity: number;
+  wallDripIntensity: number;
+  blinkArrived: boolean;
   yankApplied: boolean;
   cleaveApplied: boolean;
 }
