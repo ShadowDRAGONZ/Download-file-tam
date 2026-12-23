@@ -2955,44 +2955,25 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
         footR = { x: (30 - flurry * 8) * f, y: 0 };
         handRTarget = { x: (24 + flurry * 24) * f, y: -8 + Math.cos(worldTime * 48) * 10 };
         handLTarget = { x: (24 - flurry * 24) * f, y: -2 - Math.cos(worldTime * 48) * 10 };
-      } else if (fighter.azureBaseS1Phase === 'startup') {
-        // Part 1 Skeleton: Coiled crouch before full jump leap
-        const coil = easeInOutCubic(Math.min(1, fighter.azureBaseS1Timer / 0.12));
-        hipHeight = lerp(38, 24, coil);
-        hipOffsetX = lerp(0, -10, coil) * f;
-        torsoLean = lerp(0.18, 0.42, coil) * f;
-        footL = { x: -24 * f, y: 0 };
-        footR = { x: 24 * f, y: 0 };
-        handRTarget = { x: -14 * f, y: 14 };
-        handLTarget = { x: -8 * f, y: 16 };
-      } else if (fighter.azureBaseS1Phase === 'air_rise' || fighter.azureBaseS1Phase === 'apex_hang') {
-        // Part 1 Skeleton: High airborne leap & apex palm coil
-        hipHeight = 44;
-        hipOffsetX = 0;
-        torsoLean = -0.14 * f;
-        footL = { x: -16 * f, y: -18 };
-        footR = { x: 18 * f, y: -24 };
-        handRTarget = { x: -12 * f, y: 4 };
-        handLTarget = { x: -4 * f, y: 8 };
-      } else if (fighter.azureBaseS1Phase === 'descend_strike') {
-        // Part 1 Skeleton: Fast controlled drop into landing stance
-        hipHeight = 36;
-        hipOffsetX = 10 * f;
-        torsoLean = 0.34 * f;
-        footL = { x: -20 * f, y: -6 };
-        footR = { x: 22 * f, y: -4 };
-        handRTarget = { x: 18 * f, y: 0 };
-        handLTarget = { x: 14 * f, y: 6 };
+      } else if (progress < 0.24) {
+        // Base Shockwave Palm: Rooted horse stance -> twin blazing palm thrust forward!
+        const coil = easeInOutCubic(progress / 0.24);
+        hipHeight = lerp(38, 25, coil);
+        hipOffsetX = lerp(0, -14, coil) * f;
+        torsoLean = lerp(0.2, -0.22, coil) * f;
+        footL = { x: -28 * f, y: 0 };
+        footR = { x: 26 * f, y: 0 };
+        handRTarget = { x: -16 * f, y: 12 };
+        handLTarget = { x: -10 * f, y: 16 };
       } else {
-        // Recovery: Rooted forward twin palm thrust on touchdown
-        const blast = easeOutExpo(Math.min(1, fighter.azureBaseS1Timer / 0.12));
-        hipHeight = lerp(26, 32, blast);
-        hipOffsetX = lerp(10, 24, blast) * f;
-        torsoLean = lerp(0.34, 0.56, blast) * f;
+        const blast = easeOutExpo((progress - 0.24) / 0.45);
+        hipHeight = lerp(25, 31, blast);
+        hipOffsetX = lerp(-14, 24, blast) * f;
+        torsoLean = lerp(-0.22, 0.56, blast) * f;
         footL = { x: -34 * f, y: 0 };
         footR = { x: 36 * f, y: 0 };
-        handRTarget = { x: lerp(12, 44, blast) * f, y: -4 };
-        handLTarget = { x: lerp(8, 40, blast) * f, y: 4 };
+        handRTarget = { x: lerp(-12, 44, blast) * f, y: -4 };
+        handLTarget = { x: lerp(-8, 40, blast) * f, y: 4 };
       }
     } else if (fighter.action === 'skill2') {
       if (fighter.awakeningTimer > 0) {
@@ -3004,17 +2985,35 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
         footR = { x: 20 * f, y: lerp(-58, 12, drop) };
         handRTarget = { x: -26 * f, y: -22 };
         handLTarget = { x: 24 * f, y: -18 };
-      } else if (progress < 0.24) {
-        // Base Meteor Dive Kick
-        const vault = easeOutExpo(progress / 0.24);
-        hipHeight = 42;
-        torsoLean = lerp(0.2, -0.35, vault) * f;
-        footL = { x: -12 * f, y: -20 };
-        footR = { x: 16 * f, y: -26 };
-        handRTarget = { x: -20 * f, y: -12 };
-        handLTarget = { x: 18 * f, y: -16 };
-        wholeBodyRotation = lerp(0, -0.45 * f, vault);
-      } else {
+      } else if (fighter.azureBaseS2Phase === 'startup') {
+        // Base Skill 2 Skeleton: Coiled crouch wind-up before high leap
+        const coil = easeOutExpo(Math.min(1, fighter.azureBaseS2Timer / 0.10));
+        hipHeight = lerp(38, 25, coil);
+        torsoLean = lerp(0.1, 0.42, coil) * f;
+        footL = { x: -18 * f, y: 0 };
+        footR = { x: 20 * f, y: 0 };
+        handRTarget = { x: -22 * f, y: 12 };
+        handLTarget = { x: 18 * f, y: 14 };
+      } else if (fighter.azureBaseS2Phase === 'air_rise') {
+        // Soaring high-jump tucked leap
+        hipHeight = 44;
+        torsoLean = -0.24 * f;
+        footL = { x: -14 * f, y: -24 };
+        footR = { x: 18 * f, y: -30 };
+        handRTarget = { x: -20 * f, y: -16 };
+        handLTarget = { x: 22 * f, y: -20 };
+        wholeBodyRotation = -0.28 * f;
+      } else if (fighter.azureBaseS2Phase === 'apex_hang') {
+        // Poised mid-air apex cocking dive-kick knee
+        hipHeight = 44;
+        torsoLean = -0.42 * f;
+        footL = { x: -18 * f, y: -26 };
+        footR = { x: 24 * f, y: -32 };
+        handRTarget = { x: -26 * f, y: -18 };
+        handLTarget = { x: 20 * f, y: -24 };
+        wholeBodyRotation = -0.18 * f;
+      } else if (fighter.azureBaseS2Phase === 'descend_strike') {
+        // Meteor Dive Kick plunge
         hipHeight = 38;
         torsoLean = -0.68 * f;
         footL = { x: -22 * f, y: -28 };
@@ -3022,6 +3021,15 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
         handRTarget = { x: -30 * f, y: -16 };
         handLTarget = { x: -18 * f, y: -26 };
         wholeBodyRotation = 0.25 * f;
+      } else {
+        // Grounded landing recovery crouch
+        const rec = easeOutExpo(Math.min(1, fighter.azureBaseS2Timer / 0.20));
+        hipHeight = lerp(26, 36, rec);
+        torsoLean = lerp(0.45, 0.12, rec) * f;
+        footL = { x: -24 * f, y: 0 };
+        footR = { x: 26 * f, y: 0 };
+        handRTarget = { x: 24 * f, y: lerp(14, 2, rec) };
+        handLTarget = { x: -18 * f, y: lerp(10, -2, rec) };
       }
     } else if (fighter.action === 'ultimate') {
       const beam = easeOutExpo(Math.min(1, progress / 0.3));

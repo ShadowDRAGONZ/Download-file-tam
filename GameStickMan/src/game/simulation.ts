@@ -730,8 +730,8 @@ export class DojoSimulation {
       crimsonWallExecTimer: 0,
       crimsonWallPinTimer: 0,
       crimsonWallVictimPose: 'none',
-      azureBaseS1Phase: 'none',
-      azureBaseS1Timer: 0,
+      azureBaseS2Phase: 'none',
+      azureBaseS2Timer: 0,
       crimsonKatanaThrown: false,
       realManPhase: 'none',
       realManTimer: 0,
@@ -2235,8 +2235,8 @@ export class DojoSimulation {
       f.crimsonWallExecTimer = 0;
       f.crimsonWallPinTimer = 0;
       f.crimsonWallVictimPose = 'none';
-      f.azureBaseS1Phase = 'none';
-      f.azureBaseS1Timer = 0;
+      f.azureBaseS2Phase = 'none';
+      f.azureBaseS2Timer = 0;
       f.crimsonKatanaThrown = false;
       this.crimsonUltS1ActiveSlot = null;
       this.crimsonWallExec.active = false;
@@ -7387,10 +7387,15 @@ export class DojoSimulation {
       (f.horsePhase === 'nuke_rise' ||
         f.horsePhase === 'rodeo_ride' ||
         f.horsePhase === 'turbo_ride');
+    if (f.azureBaseS2Phase !== 'none' && f.action !== 'skill2') {
+      f.azureBaseS2Phase = 'none';
+      f.azureBaseS2Timer = 0;
+    }
     const gravityScale =
       f.strengthHeavyGravity || f.strengthKneeSlamPending
         ? 1
-        : isHorseSkyHover
+        : isHorseSkyHover ||
+            (f.fighterId === 'azure' && f.action === 'skill2' && f.azureBaseS2Phase === 'apex_hang')
           ? 0
           : isHorseFloatArc
             ? 0.65
@@ -7402,19 +7407,13 @@ export class DojoSimulation {
                 isHorseLowGravity ||
                 (f.fighterId === 'azure' && f.action === 'skill2' && f.diveKickLaunched)
               ? 0.1
-              : f.fighterId === 'azure' && f.action === 'skill1' && f.azureBaseS1Phase === 'apex_hang'
-                ? 0
-                : 1;
+              : 1;
     const gravity = f.strengthKneeSlamPending
       ? COMBAT_TUNING.STRENGTH_KNEE_SLAM_GRAVITY
       : useStrengthGravity
         ? COMBAT_TUNING.STRENGTH_GRAVITY
         : ARENA.GRAVITY;
 
-    if (f.action !== 'skill1' && f.azureBaseS1Phase !== 'none') {
-      f.azureBaseS1Phase = 'none';
-      f.azureBaseS1Timer = 0;
-    }
     f.vy += gravity * gravityScale * dt;
     f.x += f.vx * dt;
     f.y += f.vy * dt;
@@ -8454,18 +8453,16 @@ export class DojoSimulation {
         this.spawnShockwave(f.x + f.facing * 26, f.y - 54, 130, '#38bdf8', 5, 0.24, 1, true);
         return;
       }
-      // Base Skill 1 (Azure Rework Part 1 Skeleton): Soaring Shockwave Palm
-      // 4-phase state machine: startup (0.12s interruptible) -> air_rise (~149px jump apex) -> apex_hang (0.07s) -> descend_strike -> recovery (0.22s)
+      // Base Skill 1: Shockwave Palm (ranged cyan wind blast)
       f.action = 'skill1';
       f.actionTime = 0;
-      f.actionDuration = 1.25;
+      f.actionDuration = 0.34;
       f.skill1Cooldown = COMBAT_TUNING.SKILL1_COOLDOWN;
       f.hitApplied = false;
-      f.azureBaseS1Phase = 'startup';
-      f.azureBaseS1Timer = 0;
-      f.vx = f.vx * 0.25;
-      f.squashX = 1.14;
-      f.squashY = 0.86;
+      f.vx = -f.facing * 110;
+      f.squashX = 0.88;
+      f.squashY = 1.12;
+      this.soundQueue.push({ type: 'wind_blast' });
       return;
     }
 
@@ -9061,21 +9058,21 @@ export class DojoSimulation {
         return;
       }
 
-      // Base Skill 2: Meteor Dive Kick
+      // Base Skill 2 (Azure Rework Part 1 Skeleton): High-Jump Meteor Dive Kick
+      // Phases: startup (0.10s interruptible) -> air_rise (~155px jump height) -> apex_hang (0.08s) -> descend_strike -> recovery (0.20s)
       f.action = 'skill2';
       f.actionTime = 0;
-      f.actionDuration = 0.56;
+      f.actionDuration = 1.45;
       f.skill2Cooldown = COMBAT_TUNING.SKILL2_COOLDOWN;
       f.hitApplied = false;
       f.diveKickLaunched = false;
-      f.grounded = false;
-      f.vy = -590;
-      f.vx = f.facing * 200;
-      f.squashX = 0.84;
-      f.squashY = 1.24;
+      f.azureBaseS2Phase = 'startup';
+      f.azureBaseS2Timer = 0;
+      f.vx *= 0.25;
+      f.vy = 0;
+      f.squashX = 1.18;
+      f.squashY = 0.84;
       f.afterimageSpawnTimer = 0;
-      this.soundQueue.push({ type: 'jump' });
-      this.spawnShockwave(f.x, ARENA.FLOOR_Y - 2, 90, '#38bdf8', 4, 0.17, 0.3, false);
       return;
     }
 
@@ -11575,92 +11572,28 @@ export class DojoSimulation {
           return;
         }
 
-        f.azureBaseS1Timer += dt;
-        const ph = f.azureBaseS1Phase;
-        if (ph === 'startup') {
-          f.vx = approach(f.vx, 0, 1800 * dt);
-          if (f.azureBaseS1Timer >= 0.12) {
-            f.azureBaseS1Phase = 'air_rise';
-            f.azureBaseS1Timer = 0;
-            // Full jump-height leap (~149px apex at GRAVITY=2150)
-            f.vy = COMBAT_TUNING.JUMP_VEL * 1.04;
-            f.vx = f.facing * 140;
-            f.grounded = false;
-            f.squashX = 0.86;
-            f.squashY = 1.18;
-            this.soundQueue.push({ type: 'jump' });
-          }
-          return;
+        if (!f.hitApplied && progress >= 0.28) {
+          f.hitApplied = true;
+          const spawnX = f.x + f.facing * 42;
+          const spawnY = f.y - 54;
+          this.spawnProjectile(
+            f.slot,
+            'palm',
+            spawnX,
+            spawnY,
+            f.facing,
+            980,
+            COMBAT_TUNING.AZURE_SKILL1_DAMAGE,
+            38,
+            76,
+            '#38bdf8',
+            '#ffffff',
+            false
+          );
+          this.spawnShockwave(spawnX, spawnY, 120, '#38bdf8', 5, 0.24, 0.42, true);
+          this.spawnCrackleCluster(spawnX + f.facing * 20, spawnY, 6, '#bae6fd');
+          this.addShake(0.45, f.facing, 0);
         }
-        if (ph === 'air_rise') {
-          if (f.vy >= -40 || f.azureBaseS1Timer >= 0.42) {
-            f.azureBaseS1Phase = 'apex_hang';
-            f.azureBaseS1Timer = 0;
-            f.vy = 0;
-            f.vx *= 0.65;
-          }
-          return;
-        }
-        if (ph === 'apex_hang') {
-          // Suspend briefly at jump apex so full jump height reads clearly
-          f.vy = 0;
-          f.vx = approach(f.vx, 0, 1200 * dt);
-          if (f.azureBaseS1Timer >= 0.07) {
-            f.azureBaseS1Phase = 'descend_strike';
-            f.azureBaseS1Timer = 0;
-            f.vy = 940;
-            f.vx = f.facing * 110;
-          }
-          return;
-        }
-        if (ph === 'descend_strike') {
-          f.vy = Math.max(f.vy, 940);
-          if (f.grounded || f.y >= ARENA.FLOOR_Y - 1) {
-            f.y = ARENA.FLOOR_Y;
-            f.vy = 0;
-            f.grounded = true;
-            if (!f.hitApplied) {
-              f.hitApplied = true;
-              const spawnX = f.x + f.facing * 42;
-              const spawnY = f.y - 54;
-              this.spawnProjectile(
-                f.slot,
-                'palm',
-                spawnX,
-                spawnY,
-                f.facing,
-                980,
-                COMBAT_TUNING.AZURE_SKILL1_DAMAGE,
-                38,
-                76,
-                '#38bdf8',
-                '#ffffff',
-                false
-              );
-              this.soundQueue.push({ type: 'wind_blast' });
-              this.spawnShockwave(spawnX, spawnY, 120, '#38bdf8', 5, 0.24, 0.42, true);
-              this.spawnCrackleCluster(spawnX + f.facing * 20, spawnY, 6, '#bae6fd');
-              this.addShake(0.38, f.facing, 0);
-            }
-            f.azureBaseS1Phase = 'recovery';
-            f.azureBaseS1Timer = 0;
-            f.squashX = 1.22;
-            f.squashY = 0.78;
-          }
-          return;
-        }
-        if (ph === 'recovery') {
-          f.vx = approach(f.vx, 0, 1500 * dt);
-          if (f.azureBaseS1Timer >= 0.22) {
-            f.azureBaseS1Phase = 'none';
-            f.azureBaseS1Timer = 0;
-            f.action = 'idle';
-            f.actionTime = 0;
-            f.actionDuration = 0;
-          }
-          return;
-        }
-        f.azureBaseS1Phase = 'none';
         f.vx = approach(f.vx, 0, 1200 * dt);
         return;
       }
@@ -12650,30 +12583,66 @@ export class DojoSimulation {
           return;
         }
 
-        if (!f.diveKickLaunched && progress >= 0.24) {
-          f.diveKickLaunched = true;
-          f.vx = f.facing * 720;
-          f.vy = 1040;
-          this.soundQueue.push({ type: 'swing_heavy' });
-          // Unarmed Meteor Dive Kick: downward air-pressure shock cone + radial ring (ZERO slash lines!)
-          const diveAngle = Math.atan2(1040, f.facing * 720);
-          this.spawnKineticCone(
-            f.x + f.facing * 18,
-            f.y - 26,
-            diveAngle,
-            122,
-            52,
-            '#38bdf8',
-            '#ffffff',
-            0.17
-          );
-          this.spawnShockwave(f.x, f.y - 36, 92, '#38bdf8', 4.2, 0.16, 1, false);
-        } else if (f.diveKickLaunched && !f.hitApplied) {
-          if (Math.hypot(opp.x - f.x, opp.y - 50 - (f.y - 40)) < 104) {
+        // Base Skill 2 (Azure Rework Part 1 Skeleton): 4-Phase Full-Jump Meteor Dive Kick
+        f.azureBaseS2Timer += dt;
+        if (f.azureBaseS2Phase === 'startup') {
+          f.vx = approach(f.vx, 0, 1800 * dt);
+          if (f.azureBaseS2Timer >= 0.10) {
+            f.azureBaseS2Phase = 'air_rise';
+            f.azureBaseS2Timer = 0;
+            f.grounded = false;
+            f.vy = COMBAT_TUNING.JUMP_VEL * 1.06; // -816 px/s -> ~155px jump apex (higher than a full normal jump!)
+            f.vx = f.facing * 230;
+            f.squashX = 0.80;
+            f.squashY = 1.26;
+            this.soundQueue.push({ type: 'jump' });
+            this.spawnShockwave(f.x, ARENA.FLOOR_Y - 2, 108, '#38bdf8', 4, 0.18, 0.32, false);
+          }
+        } else if (f.azureBaseS2Phase === 'air_rise') {
+          if (f.vy >= 0 || f.azureBaseS2Timer >= 0.44) {
+            f.azureBaseS2Phase = 'apex_hang';
+            f.azureBaseS2Timer = 0;
+            f.vy = 0;
+            f.vx *= 0.35;
+          }
+        } else if (f.azureBaseS2Phase === 'apex_hang') {
+          f.vy = 0;
+          f.vx = approach(f.vx, 0, 900 * dt);
+          if (f.azureBaseS2Timer >= 0.08) {
+            f.azureBaseS2Phase = 'descend_strike';
+            f.azureBaseS2Timer = 0;
+            f.diveKickLaunched = true;
+            f.vx = f.facing * 720;
+            f.vy = 1120;
+            this.soundQueue.push({ type: 'swing_heavy' });
+            const diveAngle = Math.atan2(1120, f.facing * 720);
+            this.spawnKineticCone(
+              f.x + f.facing * 18,
+              f.y - 26,
+              diveAngle,
+              126,
+              54,
+              '#38bdf8',
+              '#ffffff',
+              0.17
+            );
+            this.spawnShockwave(f.x, f.y - 36, 96, '#38bdf8', 4.2, 0.16, 1, false);
+          }
+        } else if (f.azureBaseS2Phase === 'descend_strike') {
+          if (!f.hitApplied && Math.hypot(opp.x - f.x, opp.y - 50 - (f.y - 40)) < 104) {
             this.triggerMeteorDiveImpact(f, opp);
           }
-        } else if (f.hitApplied) {
-          f.vx = approach(f.vx, 0, 1400 * dt);
+          if (f.grounded) {
+            f.azureBaseS2Phase = 'recovery';
+            f.azureBaseS2Timer = 0;
+          }
+        } else if (f.azureBaseS2Phase === 'recovery') {
+          f.vx = approach(f.vx, 0, 1500 * dt);
+          if (f.azureBaseS2Timer >= 0.20) {
+            f.azureBaseS2Phase = 'none';
+            f.azureBaseS2Timer = 0;
+            f.actionTime = f.actionDuration;
+          }
         }
         return;
       }

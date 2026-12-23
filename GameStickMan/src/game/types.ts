@@ -1617,8 +1617,8 @@ export interface FighterState {
   crimsonWallExecTimer: number;
   crimsonWallPinTimer: number;
   crimsonWallVictimPose: CrimsonWallVictimPose;
-  azureBaseS1Phase: 'none' | 'startup' | 'air_rise' | 'apex_hang' | 'descend_strike' | 'recovery';
-  azureBaseS1Timer: number;
+  azureBaseS2Phase: 'none' | 'startup' | 'air_rise' | 'apex_hang' | 'descend_strike' | 'recovery';
+  azureBaseS2Timer: number;
   crimsonKatanaThrown: boolean;
   realManPhase:
     | 'none'
