@@ -579,10 +579,10 @@ test('Phase 6A: Crimson 4.5s Unskippable 3-Act Awakening Cutscene -> 10s Mode (X
   const hpBeforeExec = sim.dummy.hp;
   stepFrames(sim, 1, { skill2JustPressed: true });
   assert.equal(sim.player.crimsonWallExecPhase, 'windup', 'Awakened S2 must begin 0.50s interruptible windup');
-  assert.equal(sim.player.skill2Cooldown, 0, '15.0s cooldown must NOT start during the 0.50s windup');
+  assert.equal(sim.player.skill2Cooldown, 0, '10.0s cooldown must NOT start during the 0.50s windup');
   stepFrames(sim, 34);
-  assert.ok(sim.player.skill2Cooldown >= 14.8, '15.0s cooldown must activate right after 0.50s windup completes');
-  stepFrames(sim, 220);
+  assert.ok(sim.player.skill2Cooldown >= 9.8, '10.0s cooldown must activate right after 0.50s windup completes');
+  stepFrames(sim, 1020);
   assert.equal(hpBeforeExec - sim.dummy.hp, 200, `Wall-Pin Execution must deal exact 200 DMG total (got ${hpBeforeExec - sim.dummy.hp})`);
 });
 
@@ -5141,7 +5141,7 @@ test('92. Crimson Rework Package C: Awakened S1 lunge can be cleanly dodged by D
   assert.equal(sim.dummy.hp, startHp, 'Dodged opponent must take zero damage');
 });
 
-test('93. Crimson Ult S2 v2.5.0: 0.50s windup is interruptible (NO 15s CD consumed), and Double-Jump dodges thrown katana', () => {
+test('93. Crimson Ult S2 v2.6.0: 0.50s windup is interruptible (NO 10s CD consumed), and Double-Jump dodges thrown katana', () => {
   const sim = new DojoSimulation();
   sim.selectFighter('crimson', true);
   sim.setPhase('playing');
@@ -5151,7 +5151,7 @@ test('93. Crimson Ult S2 v2.5.0: 0.50s windup is interruptible (NO 15s CD consum
   sim.dummy.facing = -1;
   sim.player.facing = 1;
 
-  // A) Hit during 0.50s windup -> cancels cleanly with ZERO 15s CD consumed!
+  // A) Hit during 0.50s windup -> cancels cleanly with ZERO 10s CD consumed!
   stepFrames(sim, 1, { skill2JustPressed: true });
   assert.equal(sim.player.crimsonWallExecPhase, 'windup');
   stepFrames(sim, 15);
@@ -5172,7 +5172,7 @@ test('93. Crimson Ult S2 v2.5.0: 0.50s windup is interruptible (NO 15s CD consum
     allowParry: false,
   });
   assert.equal(sim.player.crimsonWallExecPhase, 'none', 'Hit during 0.50s windup must interrupt skill');
-  assert.equal(sim.player.skill2Cooldown, 0, 'Interrupted windup must NOT trigger 15.0s cooldown');
+  assert.equal(sim.player.skill2Cooldown, 0, 'Interrupted windup must NOT trigger 10.0s cooldown');
 
   // B) Double-Jump high overhead (>= 148px) dodges the thrown katana cleanly (no ghost cutscene!)
   sim.player.action = 'idle';
@@ -5192,9 +5192,10 @@ test('93. Crimson Ult S2 v2.5.0: 0.50s windup is interruptible (NO 15s CD consum
   }
   assert.equal(sim.dummy.hp, hpBeforeDodge, 'Double-Jump overhead must cleanly dodge thrown katana');
   assert.equal(sim.crimsonWallExec.active, false, 'Whiffed throw must recover cleanly without ghost cutscene');
+  assert.ok(sim.player.skill2Cooldown > 8.5 && sim.player.skill2Cooldown <= 10.0, 'Whiffed throw must enter 10.0s cooldown');
 });
 
-test('94. Crimson Ult S2 v2.5.0: Unblockable throw impales chest, slams into ACTUAL arena wall, deals exact 200 DMG & pauses Awakened timer', () => {
+test('94. Crimson Ult S2 v2.6.0: Exact 15.0s real-time cutscene, chest_impale slow-mo, wall_yank_slump pose, 10s frozen CD & 200 DMG', () => {
   const sim = new DojoSimulation();
   sim.selectFighter('crimson', true);
   sim.setPhase('playing');
@@ -5207,26 +5208,47 @@ test('94. Crimson Ult S2 v2.5.0: Unblockable throw impales chest, slams into ACT
   sim.player.facing = 1;
 
   const hpStart = sim.dummy.hp;
+  let sawChestImpale = false;
   let sawWallPin = false;
-  let sawYank = false;
+  let sawYankSlump = false;
+  let sawFlameRaise = false;
   let sawFlameCleave = false;
   let pinnedWallX = 0;
+  let cdRightAfterFinish = 0;
+  let realDurationAtFinish = 0;
+  let awkAtFinish = 0;
 
   stepFrames(sim, 1, { skill2JustPressed: true });
-  for (let i = 0; i < 240; i++) {
+  // Step 1020 frames (17.0s real time @ 60fps) to cover 0.50s windup + 0.15s throw + full 15.00s real-time execution!
+  for (let i = 0; i < 1020; i++) {
+    const wasActive = sim.crimsonWallExec.active;
     stepFrames(sim, 1);
-    if (sim.crimsonWallExec.phase === 'wall_pin') {
+    const ph = sim.crimsonWallExec.phase;
+    if (ph === 'chest_impale') sawChestImpale = true;
+    if (ph === 'wall_pin') {
       sawWallPin = true;
       pinnedWallX = sim.dummy.x;
     }
-    if (sim.crimsonWallExec.phase === 'yank_slowmo') sawYank = true;
-    if (sim.crimsonWallExec.phase === 'flame_cleave') sawFlameCleave = true;
+    if (ph === 'yank_slowmo' && sim.crimsonWallExec.yankApplied && sim.dummy.crimsonWallVictimPose === 'wall_yank_slump') {
+      sawYankSlump = true;
+    }
+    if (ph === 'flame_raise') sawFlameRaise = true;
+    if (ph === 'flame_cleave') sawFlameCleave = true;
+    if (wasActive && !sim.crimsonWallExec.active && realDurationAtFinish === 0) {
+      realDurationAtFinish = sim.crimsonWallExec.realElapsed;
+      cdRightAfterFinish = sim.player.skill2Cooldown;
+      awkAtFinish = sim.player.awakeningTimer;
+    }
   }
 
+  assert.equal(sawChestImpale, true, 'Must enter chest_impale slow-mo phase before wall launch');
   assert.equal(sawWallPin, true, 'Must reach wall_pin phase with victim pinned against actual wall');
   assert.ok(Math.abs(pinnedWallX - (ARENA.RIGHT_WALL - 26)) <= 4, `Victim must pin at actual RIGHT_WALL (got x=${pinnedWallX})`);
-  assert.equal(sawYank, true, 'Must execute slow-mo blade yank phase');
+  assert.equal(sawYankSlump, true, 'Victim must immediately switch to wall_yank_slump pose on blade yank (zero air-holding!)');
+  assert.equal(sawFlameRaise, true, 'Must execute overhead flame_raise phase');
   assert.equal(sawFlameCleave, true, 'Must execute flaming overhead cleave phase');
+  assert.ok(realDurationAtFinish >= 14.5 && realDurationAtFinish <= 15.6, `Connected skill duration must be ~15.0s real-time (got ${realDurationAtFinish.toFixed(2)}s)`);
+  assert.ok(cdRightAfterFinish >= 9.9 && cdRightAfterFinish <= 10.05, `CD must stay frozen and start at 10.0s right after finish (got ${cdRightAfterFinish.toFixed(2)}s)`);
   assert.equal(hpStart - sim.dummy.hp, 200, `Total damage must be exact 200 DMG (got ${hpStart - sim.dummy.hp})`);
-  assert.ok(sim.player.awakeningTimer >= 6.8, 'Awakening timer must pause during connected execution cutscene');
+  assert.ok(awkAtFinish >= 7.0, `Awakening timer must stay frozen during connected 15s cutscene (got ${awkAtFinish.toFixed(2)}s)`);
 });

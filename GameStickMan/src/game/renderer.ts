@@ -2588,61 +2588,85 @@ export class DojoRenderer {
     const ex = sim.crimsonWallExec;
     const t = sim.worldTime;
 
-    // 1. Arterial "Phụt Cà Chua" Multi-Layer Blood Fountain (renders even briefly after cleave ends!)
+    // 1. Gravity-driven Wall Blood Drip Rivulets (persists organically on wall during wall_pin -> flame_cleave!)
+    if (ex.active && ex.wallDripIntensity > 0.02) {
+      const wallX = ex.throwDir === 1 ? ARENA.RIGHT_WALL - 6 : ARENA.LEFT_WALL + 6;
+      const baseY = ex.wallPinY - 48;
+      ctx.save();
+      ctx.globalAlpha = 0.78 * ex.wallDripIntensity;
+      for (let d = 0; d < 7; d++) {
+        const offsetY = (seededNoise(d, 31) - 0.5) * 44;
+        const dripLen = (24 + seededNoise(d, 47) * 86) * ex.wallDripIntensity;
+        const dripW = 1.6 + seededNoise(d, 59) * 3.0;
+        const dx = wallX - ex.throwDir * (2 + seededNoise(d, 71) * 5);
+        const dy = baseY + offsetY;
+        ctx.strokeStyle = d % 2 === 0 ? '#7F1D1D' : '#991B1B';
+        ctx.lineWidth = dripW;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(dx, dy);
+        ctx.quadraticCurveTo(dx - ex.throwDir * 2.5, dy + dripLen * 0.55, dx, dy + dripLen);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 2. Ballistic Parabolic Arterial "Phụt Cà Chua" Fountain (ZERO straight lines or stiff ellipses!)
     if (ex.bloodJetTimer > 0) {
-      const p = Math.min(1, ex.bloodJetTimer / 0.55);
+      const p = Math.min(1, ex.bloodJetTimer / 1.4);
+      const age = 1 - p;
       const bx = ex.bloodJetX;
       const by = ex.bloodJetY;
       const dir = ex.bloodJetDir;
       const str = ex.bloodJetStrength;
 
       ctx.save();
-      // Layer A: Soft crimson mist billow around wound
-      const mistR = (44 + (1 - p) * 58) * str;
-      const mistG = ctx.createRadialGradient(bx + dir * 24, by, 4, bx + dir * 24, by, mistR);
-      mistG.addColorStop(0, `rgba(185, 28, 28, ${(0.62 * p).toFixed(3)})`);
-      mistG.addColorStop(0.55, `rgba(127, 29, 29, ${(0.34 * p).toFixed(3)})`);
+      // Layer A: Subtle crimson atmospheric mist around wound
+      const mistR = (38 + age * 66) * str;
+      const mistG = ctx.createRadialGradient(bx + dir * 20, by, 4, bx + dir * 20, by, mistR);
+      mistG.addColorStop(0, `rgba(185, 28, 28, ${(0.52 * p).toFixed(3)})`);
+      mistG.addColorStop(0.55, `rgba(127, 29, 29, ${(0.26 * p).toFixed(3)})`);
       mistG.addColorStop(1, 'rgba(69, 10, 10, 0)');
       ctx.fillStyle = mistG;
       ctx.beginPath();
-      ctx.arc(bx + dir * 24, by, mistR, 0, Math.PI * 2);
+      ctx.arc(bx + dir * 20, by, mistR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Layer B: High-velocity directional arterial spray jets streaking outward
-      const jetCount = Math.round(12 * str);
-      for (let i = 0; i < jetCount; i++) {
-        const spread = ((seededNoise(i, 11) - 0.5) * 1.15);
-        const speed = (110 + seededNoise(i, 19) * 180) * str;
-        const age = 1 - p;
-        const jx = bx + dir * Math.cos(spread) * speed * (0.25 + age * 0.85);
-        const jy = by + Math.sin(spread) * speed * (0.25 + age * 0.7) + age * age * 95;
-        const tailX = bx + dir * Math.cos(spread) * speed * Math.max(0, age * 0.45);
-        const tailY = by + Math.sin(spread) * speed * Math.max(0, age * 0.35) + age * age * 28;
+      // Layer B: Curved parabolic ballistic blood ribbons arching naturally under gravity!
+      const ribbonCount = Math.round(11 * str);
+      const gravity = 260 * str;
+      for (let i = 0; i < ribbonCount; i++) {
+        const ang = (seededNoise(i, 13) - 0.52) * 1.15;
+        const speed = (125 + seededNoise(i, 29) * 195) * str;
+        const vx = dir * Math.cos(ang) * speed;
+        const vy = Math.sin(ang) * speed - 48 * str;
+        const uHead = Math.min(1.05, 0.22 + age * 0.92);
+        const uTail = Math.max(0, uHead - (0.32 + seededNoise(i, 41) * 0.25));
+        const uMid = (uHead + uTail) * 0.5;
 
-        ctx.globalAlpha = Math.min(1, p * 1.15);
-        ctx.strokeStyle = i % 3 === 0 ? '#EF4444' : i % 2 === 0 ? '#DC2626' : '#7F1D1D';
-        ctx.lineWidth = (2.2 + (i % 4) * 1.3) * p;
+        const x0 = bx + vx * uTail;
+        const y0 = by + vy * uTail + 0.5 * gravity * uTail * uTail;
+        const xm = bx + vx * uMid;
+        const ym = by + vy * uMid + 0.5 * gravity * uMid * uMid;
+        const x1 = bx + vx * uHead;
+        const y1 = by + vy * uHead + 0.5 * gravity * uHead * uHead;
+
+        ctx.globalAlpha = Math.min(1, p * 1.25);
+        ctx.strokeStyle = i % 3 === 0 ? '#EF4444' : i % 2 === 0 ? '#B91C1C' : '#7F1D1D';
+        ctx.lineWidth = (2.0 + seededNoise(i, 53) * 3.8) * Math.max(0.25, p);
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(tailX, tailY);
-        ctx.lineTo(jx, jy);
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(xm, ym - 6, x1, y1);
         ctx.stroke();
 
-        // Gravity droplet head
+        // Organic teardrop head & mist droplets
+        const dropR = (1.8 + seededNoise(i, 67) * 2.8) * Math.max(0.3, p);
         ctx.fillStyle = i % 2 === 0 ? '#DC2626' : '#991B1B';
         ctx.beginPath();
-        ctx.arc(jx, jy, (2.4 + (i % 3) * 1.4) * p, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Layer C: Wall splatter streaks clinging behind pinned opponent
-      const wallX = ex.throwDir === 1 ? ARENA.RIGHT_WALL - 8 : ARENA.LEFT_WALL + 8;
-      ctx.globalAlpha = 0.72 * p;
-      ctx.fillStyle = '#7F1D1D';
-      for (let s = 0; s < 6; s++) {
-        const sy = by + (s - 2.5) * 18;
-        ctx.beginPath();
-        ctx.ellipse(wallX, sy + (1 - p) * 26, 4 + (s % 3) * 2, 12 + (s % 2) * 8, 0, 0, Math.PI * 2);
+        ctx.moveTo(x1 + dir * dropR * 1.8, y1);
+        ctx.quadraticCurveTo(x1, y1 - dropR, x1 - dir * dropR * 1.2, y1);
+        ctx.quadraticCurveTo(x1, y1 + dropR, x1 + dir * dropR * 1.8, y1);
         ctx.fill();
       }
       ctx.restore();
@@ -2651,182 +2675,317 @@ export class DojoRenderer {
     if (!ex.active || ex.phase === 'none') return;
     const owner = ex.ownerSlot === 'player' ? sim.player : sim.dummy;
     const ownerPose = ex.ownerSlot === 'player' ? sim.playerPose : sim.dummyPose;
+    const opp = ex.ownerSlot === 'player' ? sim.dummy : sim.player;
     const dir = ex.throwDir;
 
     ctx.save();
 
-    // 2. Windup (0.0s - 0.50s): Forward-pointing pressure rings & converging energy ahead of katana tip
+    // 3. Windup (0.0s - 0.50s): Organic Calligraphic Swirling Wind Ribbons + Blade Spine Glint (ZERO ellipses/laser lines!)
     if (ex.phase === 'windup') {
       const p = owner.crimsonWallExecTimer;
-      const tipX = ex.bladeX + dir * 48;
-      const tipY = ex.bladeY;
+      const bx = ownerPose.swordBase.x;
+      const by = ownerPose.swordBase.y;
+      const tx = ownerPose.swordTip.x;
+      const ty = ownerPose.swordTip.y;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.35 + p * 0.55;
-      ctx.strokeStyle = '#FF1F44';
-      ctx.lineWidth = 3;
+
+      // 5 curved calligraphic wind ribbons spiraling inward toward katana tip
+      for (let w = 0; w < 5; w++) {
+        const phase = t * 7.5 + w * 1.25;
+        const startDist = (68 - p * 34) + (w % 3) * 16;
+        const spreadY = Math.sin(phase) * (28 - p * 12) + (w - 2) * 11;
+        const sx = tx + dir * startDist;
+        const sy = ty + spreadY;
+        const cx = tx + dir * (startDist * 0.42);
+        const cy = ty + spreadY * 0.35 - Math.cos(phase) * 14;
+        ctx.globalAlpha = (0.28 + p * 0.55) * (0.65 + 0.35 * Math.sin(phase));
+        ctx.strokeStyle = w % 2 === 0 ? '#FF1F44' : '#FCA5A5';
+        ctx.lineWidth = 1.4 + p * 2.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(cx, cy, tx - dir * 8, ty);
+        ctx.stroke();
+      }
+
+      // Metallic glint traveling from hilt -> tip along the katana spine
+      const glintF = (p * 1.4) % 1;
+      const gx = bx + (tx - bx) * glintF;
+      const gy = by + (ty - by) * glintF;
+      ctx.globalAlpha = 0.9 * Math.sin(glintF * Math.PI);
+      ctx.fillStyle = '#FFFBEB';
       ctx.beginPath();
-      ctx.ellipse(tipX, tipY, 8 + p * 8, 22 + p * 14, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = '#FEF08A';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(tipX - dir * 18, tipY);
-      ctx.lineTo(tipX + dir * (48 + p * 42), tipY);
-      ctx.stroke();
+      ctx.moveTo(gx - 12, gy);
+      ctx.quadraticCurveTo(gx, gy - 3, gx + 12, gy);
+      ctx.quadraticCurveTo(gx, gy + 3, gx - 12, gy);
+      ctx.fill();
       ctx.restore();
     }
 
-    // 3. Thrown / Impaled / Wall-Pinned Katana (rendered in world-space while out of Crimson's hand!)
+    // 4. Thrown / Chest-Impaled / Wall-Pinned Katana (rendered in world-space while out of Crimson's hand!)
     if (
       ex.phase === 'throw' ||
+      ex.phase === 'chest_impale' ||
       ex.phase === 'impale_flight' ||
       ex.phase === 'wall_pin' ||
+      ex.phase === 'blink_grab' ||
       (ex.phase === 'yank_slowmo' && !ex.yankApplied)
     ) {
       const kx = ex.bladeX;
       const ky = ex.bladeY;
+      // Subtle metallic vibration immediately after wall slam
+      const vib = ex.phase === 'wall_pin' ? Math.sin(t * 78) * Math.max(0, 1 - owner.crimsonWallExecTimer * 2.2) * 2.4 : 0;
 
-      // Blazing crimson mach trail behind flying katana
+      // Tapered Organic Mach Sonic Cone & Ragged Crimson Slipstream (ZERO stiff ellipses!)
       if (ex.phase === 'throw' || ex.phase === 'impale_flight') {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        const trailLen = ex.phase === 'impale_flight' ? 165 : 135;
-        const tg = ctx.createLinearGradient(kx - dir * trailLen, ky, kx + dir * 24, ky);
-        tg.addColorStop(0, 'rgba(255, 31, 68, 0)');
-        tg.addColorStop(0.65, 'rgba(255, 31, 68, 0.72)');
-        tg.addColorStop(1, 'rgba(255, 255, 255, 0.96)');
-        ctx.strokeStyle = tg;
-        ctx.lineWidth = 16;
-        ctx.lineCap = 'round';
+        const trailLen = ex.phase === 'impale_flight' ? 195 : 155;
+        // Tapered calligraphic crimson slipstream body
+        const tg = ctx.createLinearGradient(kx - dir * trailLen, ky, kx + dir * 28, ky);
+        tg.addColorStop(0, 'rgba(185, 28, 28, 0)');
+        tg.addColorStop(0.55, 'rgba(255, 31, 68, 0.72)');
+        tg.addColorStop(1, 'rgba(255, 251, 235, 0.96)');
+        ctx.fillStyle = tg;
         ctx.beginPath();
-        ctx.moveTo(kx - dir * trailLen, ky);
-        ctx.lineTo(kx + dir * 22, ky);
-        ctx.stroke();
+        ctx.moveTo(kx + dir * 32, ky);
+        ctx.quadraticCurveTo(kx - dir * 18, ky - 14, kx - dir * trailLen, ky - 2);
+        ctx.lineTo(kx - dir * trailLen, ky + 2);
+        ctx.quadraticCurveTo(kx - dir * 18, ky + 14, kx + dir * 32, ky);
+        ctx.closePath();
+        ctx.fill();
 
-        // Mach shock-cone ring around flying tip
-        ctx.strokeStyle = '#FEF08A';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.ellipse(kx + dir * 18, ky, 7, 22, 0, 0, Math.PI * 2);
-        ctx.stroke();
+        // Swept-back curved sonic shear ribbons (upper & lower V-cone)
+        for (const side of [-1, 1]) {
+          ctx.globalAlpha = 0.82;
+          ctx.strokeStyle = '#FDE68A';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(kx + dir * 28, ky);
+          ctx.quadraticCurveTo(kx - dir * 12, ky + side * 22, kx - dir * 74, ky + side * 38);
+          ctx.stroke();
+
+          ctx.globalAlpha = 0.52;
+          ctx.strokeStyle = '#FF1F44';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(kx + dir * 16, ky);
+          ctx.quadraticCurveTo(kx - dir * 28, ky + side * 30, kx - dir * 115, ky + side * 48);
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
-      // Draw the actual horizontal Katana lodged straight through chest / flying!
+      // World-space Katana (sharp steel blade + crimson hamon + gold tsuba + crimson-wrapped tsuka hilt)
       ctx.save();
-      ctx.translate(kx, ky);
+      ctx.translate(kx, ky + vib);
       if (dir === -1) ctx.scale(-1, 1);
 
-      // Blade (steel core + glowing crimson edge)
       ctx.fillStyle = '#E2E8F0';
       ctx.beginPath();
       ctx.moveTo(-26, -2.2);
-      ctx.lineTo(36, -1.6);
-      ctx.lineTo(44, 0);
+      ctx.lineTo(36, -1.5);
+      ctx.lineTo(45, 0);
       ctx.lineTo(36, 2.2);
-      ctx.lineTo(-26, 2.4);
+      ctx.lineTo(-26, 2.5);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = '#FF2A4B';
       ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // Gold tsuba guard & crimson-wrapped tsuka hilt protruding in front of chest (where victim's 2 hands clutch!)
+      // Gold tsuba guard
       ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 3.4;
+      ctx.lineWidth = 3.6;
       ctx.beginPath();
-      ctx.moveTo(-26, -9);
-      ctx.lineTo(-26, 9);
+      ctx.moveTo(-26, -9.5);
+      ctx.lineTo(-26, 9.5);
       ctx.stroke();
 
+      // Crimson-wrapped tsuka hilt (where victim's 2 hands clutch & Crimson grabs!)
       ctx.strokeStyle = '#991B1B';
-      ctx.lineWidth = 4.4;
+      ctx.lineWidth = 4.6;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(-26, 0);
-      ctx.lineTo(-46, 0);
+      ctx.lineTo(-48, 0);
       ctx.stroke();
       ctx.restore();
     }
 
-    // 4. Flame Cleave: Temperature-ramped ROARING FIRE on Crimson's overhead katana + 220-deg blazing execution arc!
-    if (ex.phase === 'flame_cleave') {
-      const p = owner.crimsonWallExecTimer;
-      if (ex.flameIntensity > 0.04) {
-        const bx = ownerPose.swordBase.x;
-        const by = ownerPose.swordBase.y;
-        const tx = ownerPose.swordTip.x;
-        const ty = ownerPose.swordTip.y;
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        // Buoyancy-driven roaring flame tongues along the katana blade (white-hot -> yellow -> orange -> crimson!)
-        for (let k = 0; k < 8; k++) {
-          const frac = k / 7;
-          const fx = bx + (tx - bx) * frac;
-          const fy = by + (ty - by) * frac;
-          const rise = (16 + Math.sin(t * 28 + k * 1.9) * 9 + frac * 14) * ex.flameIntensity;
-          const sway = Math.cos(t * 22 + k * 2.4) * 7;
+    // 5. 4-LAYER ORGANIC BUOYANCY FIRE SYSTEM (flame_raise & flame_cleave — ZERO geometric circles!)
+    if ((ex.phase === 'flame_raise' || ex.phase === 'flame_cleave') && ex.flameIntensity > 0.03) {
+      const fi = ex.flameIntensity;
+      const bx = ownerPose.swordBase.x;
+      const by = ownerPose.swordBase.y;
+      const tx = ownerPose.swordTip.x;
+      const ty = ownerPose.swordTip.y;
 
-          // Outer crimson flame plume
-          ctx.globalAlpha = 0.72 * ex.flameIntensity;
-          ctx.fillStyle = '#FF1F44';
-          ctx.beginPath();
-          ctx.moveTo(fx - 9, fy);
-          ctx.quadraticCurveTo(fx + sway, fy - rise * 1.25, fx + sway * 0.6, fy - rise * 1.65);
-          ctx.quadraticCurveTo(fx + 10, fy - rise * 0.6, fx + 9, fy);
-          ctx.closePath();
-          ctx.fill();
+      // Layer 0: Motivated warm fire rim-light cast onto the slumped opponent & arena wall!
+      ctx.save();
+      const midX = (bx + tx) * 0.5;
+      const midY = (by + ty) * 0.5;
+      const lightR = 230 * fi;
+      const warmG = ctx.createRadialGradient(midX, midY, 12, midX, midY, lightR);
+      warmG.addColorStop(0, `rgba(249, 115, 22, ${(0.26 * fi).toFixed(3)})`);
+      warmG.addColorStop(0.55, `rgba(185, 28, 28, ${(0.14 * fi).toFixed(3)})`);
+      warmG.addColorStop(1, 'rgba(185, 28, 28, 0)');
+      ctx.fillStyle = warmG;
+      ctx.beginPath();
+      ctx.arc(midX, midY, lightR, 0, Math.PI * 2);
+      ctx.fill();
 
-          // Mid orange-gold flame core
-          ctx.globalAlpha = 0.85 * ex.flameIntensity;
-          ctx.fillStyle = '#FB923C';
-          ctx.beginPath();
-          ctx.moveTo(fx - 5, fy);
-          ctx.quadraticCurveTo(fx + sway * 0.5, fy - rise * 0.85, fx + sway * 0.3, fy - rise * 1.1);
-          ctx.quadraticCurveTo(fx + 5, fy - rise * 0.4, fx + 5, fy);
-          ctx.closePath();
-          ctx.fill();
-
-          // White-hot blade spine core
-          ctx.globalAlpha = 0.95 * ex.flameIntensity;
-          ctx.fillStyle = '#FEF08A';
-          ctx.beginPath();
-          ctx.arc(fx, fy, 4.2 * ex.flameIntensity, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
+      // Layer 1: Dark backlit Cauliflower Smoke Billows rising softly above the blade
+      for (let s = 0; s < 6; s++) {
+        const frac = (s + 0.5) / 6;
+        const sx = bx + (tx - bx) * frac + Math.sin(t * 5 + s * 2.1) * 14;
+        const sy = by + (ty - by) * frac - (28 + ((t * 42 + s * 17) % 52)) * fi;
+        const sr = (14 + seededNoise(s, 83) * 16) * fi;
+        ctx.globalAlpha = 0.24 * fi;
+        ctx.fillStyle = '#1C1917';
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.arc(sx + sr * 0.55, sy - sr * 0.25, sr * 0.72, 0, Math.PI * 2);
+        ctx.arc(sx - sr * 0.5, sy - sr * 0.15, sr * 0.68, 0, Math.PI * 2);
+        ctx.fill();
       }
 
-      // Massive 220-deg blazing flame-and-blood crescent cleave arc on contact!
-      if (p >= 0.44 && p <= 0.96) {
-        const aAlpha = Math.sin(((p - 0.44) / 0.52) * Math.PI);
+      // Layer 2: 14 Overlapping Buoyancy-Driven Bezier Flame Tongues (4-Stop Temperature Color Ramp!)
+      ctx.globalCompositeOperation = 'lighter';
+      for (let k = 0; k < 14; k++) {
+        const frac = k / 13;
+        const fx = bx + (tx - bx) * frac;
+        const fy = by + (ty - by) * frac;
+        // Buoyancy upward stretch + multi-frequency organic sway
+        const wave1 = Math.sin(t * 17 + k * 1.45);
+        const wave2 = Math.cos(t * 26 - k * 2.15);
+        const hBase = (24 + frac * 22 + wave1 * 10 + wave2 * 6) * fi;
+        const sway1 = wave1 * 11 + wave2 * 5;
+        const sway2 = -wave2 * 14 + dir * -6;
+        const baseW = (6.5 + (1 - Math.abs(frac - 0.55)) * 5.5) * fi;
+
+        // Stop 1: Deep crimson outer envelope (#B91C1C)
+        ctx.globalAlpha = 0.62 * fi;
+        ctx.fillStyle = '#B91C1C';
+        ctx.beginPath();
+        ctx.moveTo(fx - baseW, fy);
+        ctx.bezierCurveTo(fx - baseW * 1.1 + sway1 * 0.4, fy - hBase * 0.55, fx + sway2 * 0.6, fy - hBase * 1.15, fx + sway2, fy - hBase * 1.65);
+        ctx.bezierCurveTo(fx + baseW * 0.9 + sway1 * 0.5, fy - hBase * 0.95, fx + baseW * 1.1, fy - hBase * 0.35, fx + baseW, fy);
+        ctx.closePath();
+        ctx.fill();
+
+        // Stop 2: Blazing orange mid body (#F97316)
+        ctx.globalAlpha = 0.78 * fi;
+        ctx.fillStyle = '#F97316';
+        ctx.beginPath();
+        ctx.moveTo(fx - baseW * 0.68, fy);
+        ctx.bezierCurveTo(fx - baseW * 0.7 + sway1 * 0.35, fy - hBase * 0.45, fx + sway2 * 0.4, fy - hBase * 0.85, fx + sway2 * 0.65, fy - hBase * 1.18);
+        ctx.bezierCurveTo(fx + baseW * 0.6 + sway1 * 0.3, fy - hBase * 0.62, fx + baseW * 0.7, fy - hBase * 0.25, fx + baseW * 0.68, fy);
+        ctx.closePath();
+        ctx.fill();
+
+        // Stop 3: Bright yellow inner tongue (#FDE047)
+        ctx.globalAlpha = 0.86 * fi;
+        ctx.fillStyle = '#FDE047';
+        ctx.beginPath();
+        ctx.moveTo(fx - baseW * 0.36, fy);
+        ctx.quadraticCurveTo(fx + sway1 * 0.25, fy - hBase * 0.55, fx + sway2 * 0.35, fy - hBase * 0.72);
+        ctx.quadraticCurveTo(fx + baseW * 0.35, fy - hBase * 0.3, fx + baseW * 0.36, fy);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Stop 4: Continuous White-Hot Blade Spine Core (#FFFBEB)
+      ctx.globalAlpha = 0.94 * fi;
+      ctx.strokeStyle = '#FFFBEB';
+      ctx.lineWidth = 4.2 * fi;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+
+      // Layer 3: Detached Licking Flame Wisps & Curl-Drifting Cooling Embers
+      for (let e = 0; e < 12; e++) {
+        const life = ((t * 1.45 + seededNoise(e, 101)) % 1);
+        const frac = seededNoise(e, 113);
+        const ex0 = bx + (tx - bx) * frac + Math.sin(t * 7 + e * 2.3) * (16 + life * 22);
+        const ey0 = by + (ty - by) * frac - (24 + life * 88) * fi;
+        const fade = Math.sin(life * Math.PI) * fi;
+        if (e < 5) {
+          // Detached licking flame wisp
+          const wH = (12 + (1 - life) * 14) * fi;
+          ctx.globalAlpha = 0.68 * fade;
+          ctx.fillStyle = life < 0.45 ? '#F97316' : '#DC2626';
+          ctx.beginPath();
+          ctx.moveTo(ex0 - 3.5, ey0);
+          ctx.quadraticCurveTo(ex0 + Math.sin(t * 14 + e) * 6, ey0 - wH * 0.6, ex0, ey0 - wH);
+          ctx.quadraticCurveTo(ex0 + 4, ey0 - wH * 0.4, ex0 + 3.5, ey0);
+          ctx.fill();
+        } else {
+          // Curl-drifting cooling ember (white -> orange -> deep crimson)
+          ctx.globalAlpha = 0.92 * fade;
+          ctx.fillStyle = life < 0.3 ? '#FFFBEB' : life < 0.65 ? '#FB923C' : '#DC2626';
+          ctx.beginPath();
+          ctx.arc(ex0, ey0, (1.4 + (1 - life) * 2.0) * fi, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 6. 220-deg TAPERED CALLIGRAPHIC BLAZING CLEAVE RIBBON (ZERO uniform ctx.arc strokes!)
+    if (ex.phase === 'flame_cleave') {
+      const p = owner.crimsonWallExecTimer;
+      if (p >= 0.36 && p <= 0.94) {
+        const aAlpha = Math.sin(((p - 0.36) / 0.58) * Math.PI);
+        const cx = ex.targetWallX - dir * 32;
+        const cy = opp.y - 34;
         ctx.save();
-        ctx.translate(ex.targetWallX - dir * 34, ex.wallPinY - 24);
+        ctx.translate(cx, cy);
         if (dir === -1) ctx.scale(-1, 1);
         ctx.globalCompositeOperation = 'lighter';
 
-        ctx.globalAlpha = aAlpha * 0.88;
-        ctx.strokeStyle = '#FF1F44';
-        ctx.lineWidth = 34;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(0, 0, 118, -2.5, 0.95, false);
-        ctx.stroke();
+        const drawTaperedCrescent = (
+          startA: number,
+          endA: number,
+          radius: number,
+          maxThick: number,
+          fill: string,
+          alpha: number,
+          jagAmp: number
+        ) => {
+          const steps = 26;
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = fill;
+          ctx.beginPath();
+          for (let i = 0; i <= steps; i++) {
+            const u = i / steps;
+            const ang = startA + (endA - startA) * u;
+            const env = Math.sin(u * Math.PI);
+            const jag = jagAmp > 0 ? Math.sin(u * 29 + t * 24) * jagAmp * env : 0;
+            const rOut = radius + (maxThick * 0.65) * env + jag;
+            const px = Math.cos(ang) * rOut;
+            const py = Math.sin(ang) * rOut;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          for (let i = steps; i >= 0; i--) {
+            const u = i / steps;
+            const ang = startA + (endA - startA) * u;
+            const env = Math.sin(u * Math.PI);
+            const rIn = radius - (maxThick * 0.35) * env;
+            ctx.lineTo(Math.cos(ang) * rIn, Math.sin(ang) * rIn);
+          }
+          ctx.closePath();
+          ctx.fill();
+        };
 
-        ctx.globalAlpha = aAlpha * 0.92;
-        ctx.strokeStyle = '#FB923C';
-        ctx.lineWidth = 16;
-        ctx.beginPath();
-        ctx.arc(0, 0, 120, -2.35, 0.88, false);
-        ctx.stroke();
-
-        ctx.globalAlpha = aAlpha;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.arc(0, 0, 122, -2.1, 0.8, false);
-        ctx.stroke();
+        // Layered tapered fire-and-blood crescent (crimson outer flame -> blazing orange -> white-hot razor edge!)
+        drawTaperedCrescent(-2.55, 0.92, 118, 44, '#DC2626', aAlpha * 0.84, 9);
+        drawTaperedCrescent(-2.42, 0.88, 121, 24, '#F97316', aAlpha * 0.92, 4);
+        drawTaperedCrescent(-2.22, 0.82, 124, 9, '#FFFBEB', aAlpha, 0);
         ctx.restore();
       }
     }
@@ -2844,10 +3003,10 @@ export class DojoRenderer {
     const owner = ex.ownerSlot === 'player' ? sim.player : sim.dummy;
     const p = owner.crimsonWallExecTimer;
     const barEase =
-      ex.phase === 'impale_flight'
-        ? Math.min(1, p * 2.5)
-        : ex.phase === 'flame_cleave' && p > 0.72
-        ? Math.max(0, 1 - (p - 0.72) / 0.28)
+      ex.phase === 'chest_impale'
+        ? Math.min(1, p * 3.0)
+        : ex.phase === 'flame_cleave' && p > 0.78
+        ? Math.max(0, 1 - (p - 0.78) / 0.22)
         : 1;
     const barH = Math.round(52 * barEase);
 

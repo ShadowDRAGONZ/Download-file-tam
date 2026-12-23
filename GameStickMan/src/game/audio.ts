@@ -637,6 +637,65 @@ export class ProceduralAudio {
         this.playMetallicRing(now, 1540, 0.48, 0.42);
         this.playMetallicRing(now, 2980, 0.38, 0.3);
         break;
+      case 'wall_exec_windup':
+        // Steel draw tension + converging air pressure sweep
+        this.playMetallicRing(now, 2120 * pitchJitter, 0.32, 0.24);
+        this.playWhoosh(now, 0.42, 480, 2600, 0.22);
+        this.playTone(now, 'triangle', 110, 240, 0.38, 0.16);
+        break;
+      case 'wall_exec_throw':
+        // High-velocity javelin katana whip-crack + razor wind shear
+        this.playWhoosh(now, 0.22, 4800 * pitchJitter, 620, 0.48);
+        this.playMetallicRing(now, 2860 * pitchJitter, 0.18, 0.34);
+        this.playTone(now, 'sine', 240, 68, 0.14, 0.34);
+        break;
+      case 'wall_exec_impale':
+        // Visceral chest pierce + slow-mo sub-bass warp + wet crisp transient
+        this.duckMusic(now, 0.9, 0.32);
+        this.playTone(now, 'sine', 165, 32, 0.44, 0.62);
+        this.playTone(now, 'sawtooth', 320, 74, 0.16, 0.24);
+        this.playWhoosh(now, 0.14, 2400, 420, 0.38);
+        this.playSteelHarmonics(now, 1480 * pitchJitter, 0.32, 0.34);
+        break;
+      case 'wall_exec_wall_slam':
+        // Heavy concrete/stone wall impact + rubble scatter + vibrating katana ring
+        this.duckMusic(now, 0.65, 0.38);
+        this.playTone(now, 'sine', 115, 22, 0.48, 0.72);
+        this.playWhoosh(now, 0.34, 920, 140, 0.56);
+        this.playSteelHarmonics(now + 0.04, 1980 * pitchJitter, 0.58, 0.36);
+        this.playMetallicRing(now + 0.08, 3120, 0.44, 0.22);
+        break;
+      case 'wall_exec_blink_grab':
+        // Shadow blink reverse-whoosh + crisp leather/hilt grip clack
+        this.playWhoosh(now, 0.16, 620, 2800, 0.32);
+        this.playTone(now, 'sine', 190, 58, 0.14, 0.26);
+        this.playMetallicRing(now + 0.18, 2450, 0.1, 0.28);
+        break;
+      case 'wall_exec_yank':
+        // Slow-mo steel extraction scrape + pressurized arterial burst + bass drop
+        this.duckMusic(now, 1.35, 0.26);
+        this.playSteelHarmonics(now, 1840 * pitchJitter, 0.46, 0.38);
+        this.playWhoosh(now + 0.03, 0.36, 3200, 380, 0.48);
+        this.playTone(now + 0.02, 'sine', 148, 26, 0.52, 0.64);
+        this.playTone(now + 0.06, 'sawtooth', 260, 58, 0.24, 0.22);
+        break;
+      case 'wall_exec_flame_ignite':
+        // Roaring katana flame eruption + crackling ember shimmer
+        this.duckMusic(now, 1.1, 0.42);
+        this.playWhoosh(now, 0.55, 320, 1950, 0.48);
+        this.playTone(now, 'sawtooth', 92, 165, 0.46, 0.22);
+        this.playWhoosh(now + 0.18, 0.65, 1650, 520, 0.36);
+        this.playMetallicRing(now + 0.05, 2680, 0.36, 0.24);
+        break;
+      case 'wall_exec_flame_cleave':
+        // 220-deg blazing execution cleave + cinematic boom + scorching hiss
+        this.duckMusic(now, 1.4, 0.22);
+        this.playTone(now, 'sine', 135, 20, 0.68, 0.78);
+        this.playTone(now, 'sawtooth', 195, 34, 0.42, 0.32);
+        this.playWhoosh(now, 0.46, 4600, 220, 0.62);
+        this.playSteelHarmonics(now, 1640 * pitchJitter, 0.54, 0.44);
+        this.playMetallicRing(now + 0.04, 3240, 0.42, 0.3);
+        break;
       case 'awaken_cutscene':
         this.playTone(now, 'sine', 95, 22, 0.75, 0.76);
         this.playTone(now, 'sawtooth', 140, 340, 0.55, 0.32);
@@ -1531,6 +1590,18 @@ export class ProceduralAudio {
   /**
    * Short musical stinger routed through musicBus to punctuate Parry, Guard Break, Ult, and KO.
    */
+  private duckMusic(startTime: number, duration: number, duckLevel = 0.28): void {
+    if (!this.ctx || !this.musicBus || this.muted || this.musicVolume <= 0.001) return;
+    const baseGain = this.musicVolume * this.musicVolume;
+    const targetGain = Math.max(0.001, baseGain * duckLevel);
+    const g = this.musicBus.gain;
+    g.cancelScheduledValues(startTime);
+    g.setValueAtTime(Math.max(0.001, g.value), startTime);
+    g.linearRampToValueAtTime(targetGain, startTime + 0.045);
+    g.setValueAtTime(targetGain, startTime + Math.max(0.08, duration - 0.18));
+    g.linearRampToValueAtTime(baseGain, startTime + duration);
+  }
+
   private playMusicalStinger(
     startTime: number,
     kind: 'parry' | 'guard_break' | 'ult' | 'ko'
