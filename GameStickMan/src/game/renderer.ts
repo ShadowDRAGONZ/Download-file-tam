@@ -38,7 +38,6 @@ import {
   type HorseSplatDecal,
   type HorseWhipArcVfx,
   type KineticConeVfx,
-  type MagmaPillarVfx,
   type MoltenScarDecal,
   type ProjectileVfx,
   type QuadrupedLegPose,
@@ -48,7 +47,6 @@ import {
   type RealManLamboVfx,
   type RockDebrisVfx,
   type ScarfNode,
-  type SeverZoneVfx,
   type SkeletonPose,
   type SlashArcVfx,
   type SmearWedgeVfx,
@@ -894,10 +892,6 @@ export class DojoRenderer {
         this.drawVoidRift(ctx, vr, sim.worldTime);
       }
 
-      for (const mp of sim.magmaPillars) {
-        if (!mp.active) continue;
-        this.drawMagmaPillar(ctx, mp, sim.worldTime);
-      }
 
       for (const gz of sim.adminGravityZones) {
         if (!gz.active) continue;
@@ -1813,13 +1807,8 @@ export class DojoRenderer {
       );
     }
 
-    // 10. Foreground Dimensional Sever Zones, Virabot Spiders, Admin Terminal Tags, Projectiles, Falling Spirit Blades, Beams & Crackle Bolts
+    // 10. Foreground Virabot Spiders, Admin Terminal Tags, Projectiles, Falling Spirit Blades, Beams & Crackle Bolts
     if (!isImpactFrame) {
-      for (const sz of sim.severZones) {
-        if (!sz.active) continue;
-        this.drawSeverZone(ctx, sz);
-      }
-
       for (const vb of sim.virabots) {
         if (!vb.active) continue;
         this.drawVirabotSpider(ctx, vb, sim.worldTime);
@@ -4058,57 +4047,6 @@ export class DojoRenderer {
       }
       ctx.restore();
 
-      // 2. Giant Flaming Sword Projection during Crimson Meteor Descent (Awakened Skill 2)
-      if (!isImpactFrame && fighter.action === 'skill2' && fighter.awakeningTimer > 0 && fighter.crimsonWallExecPhase === 'none') {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.translate(pose.handR.x, pose.handR.y);
-        const dirAngle = fighter.vy > 80 ? Math.PI * 0.5 - fighter.facing * 0.14 : -Math.PI * 0.45;
-        ctx.rotate(dirAngle);
-
-        // Colossal outer flame greatsword blade (220px)
-        ctx.globalAlpha = 0.42;
-        ctx.fillStyle = '#DC2626';
-        ctx.beginPath();
-        ctx.moveTo(-24, -14);
-        ctx.lineTo(205, -24);
-        ctx.lineTo(245, 0);
-        ctx.lineTo(205, 24);
-        ctx.lineTo(-24, 14);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.globalAlpha = 0.85;
-        ctx.fillStyle = '#F97316';
-        ctx.beginPath();
-        ctx.moveTo(-12, -10);
-        ctx.lineTo(192, -13);
-        ctx.lineTo(228, 0);
-        ctx.lineTo(192, 13);
-        ctx.lineTo(-12, 10);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#FEF9C3';
-        ctx.beginPath();
-        ctx.moveTo(0, -4);
-        ctx.lineTo(182, -5);
-        ctx.lineTo(214, 0);
-        ctx.lineTo(182, 5);
-        ctx.lineTo(0, 4);
-        ctx.closePath();
-        ctx.fill();
-
-        // Crossguard
-        ctx.strokeStyle = '#FACC15';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.moveTo(0, -34);
-        ctx.lineTo(0, 34);
-        ctx.stroke();
-        ctx.restore();
-      }
     } else if (fighter.fighterId === 'azure' && !isImpactFrame) {
       // Celestial Dragon Overdrive: blazing organic cyan qi-flames licking dynamically off fists & heels + meridian runes!
       ctx.save();
@@ -4591,220 +4529,6 @@ export class DojoRenderer {
     ctx.beginPath();
     ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
     ctx.fill();
-
-    ctx.restore();
-  }
-
-  private drawSeverZone(ctx: CanvasRenderingContext2D, sz: SeverZoneVfx): void {
-    const elapsed = sz.maxLife - sz.life;
-    const t = sz.life / sz.maxLife;
-    const x0 = sz.x - sz.width * 0.5;
-    const y0 = sz.y - sz.height * 0.5;
-
-    ctx.save();
-    if (!sz.shattered) {
-      // Frozen crystalline crimson dimensional prism rectangle
-      ctx.fillStyle = 'rgba(20, 4, 12, 0.42)';
-      ctx.fillRect(x0, y0, sz.width, sz.height);
-
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = 'rgba(255, 42, 75, 0.85)';
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(x0, y0, sz.width, sz.height);
-
-      // Reveal each of the 12 instantaneous razor slash lines
-      for (let i = 0; i < sz.lines.length; i++) {
-        const ln = sz.lines[i];
-        if (elapsed < ln.revealAt) continue;
-        const flash = Math.max(0, 1 - (elapsed - ln.revealAt) * 5);
-        ctx.strokeStyle = '#FF2A4B';
-        ctx.globalAlpha = 0.72 + flash * 0.28;
-        ctx.lineWidth = 5 + flash * 4;
-        ctx.beginPath();
-        ctx.moveTo(ln.x1, ln.y1);
-        ctx.lineTo(ln.x2, ln.y2);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.globalAlpha = 0.95;
-        ctx.lineWidth = 1.8 + flash * 1.8;
-        ctx.stroke();
-      }
-    } else {
-      // Delayed Glass Shatter Explosion: angular crimson-white shards bursting outward!
-      const shatterProg = Math.min(1, (elapsed - sz.shatterDelay) / Math.max(0.1, sz.maxLife - sz.shatterDelay));
-      const alpha = Math.max(0, 1 - shatterProg);
-      ctx.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 16; i++) {
-        const nx = (seededNoise(sz.x + i * 7, 1) - 0.5) * sz.width;
-        const ny = (seededNoise(sz.y + i * 11, 2) - 0.5) * sz.height;
-        const dirX = nx * (1 + shatterProg * 1.45);
-        const dirY = ny * (1 + shatterProg * 1.45) + shatterProg * shatterProg * 90;
-        const px = sz.x + dirX;
-        const py = sz.y + dirY;
-        const s = 12 + (i % 4) * 7;
-        const rot = i * 1.3 + shatterProg * 4.5;
-
-        ctx.save();
-        ctx.translate(px, py);
-        ctx.rotate(rot);
-        ctx.globalAlpha = alpha * 0.85;
-        ctx.fillStyle = i % 2 === 0 ? '#FF2A4B' : '#FEF2F2';
-        ctx.beginPath();
-        ctx.moveTo(0, -s);
-        ctx.lineTo(s * 0.7, s * 0.4);
-        ctx.lineTo(-s * 0.6, s * 0.8);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // Lingering shatter flash lines
-      ctx.globalAlpha = alpha * 0.65 * Math.max(0.2, t);
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
-      for (let i = 0; i < sz.lines.length; i++) {
-        const ln = sz.lines[i];
-        ctx.beginPath();
-        ctx.moveTo(ln.x1, ln.y1);
-        ctx.lineTo(ln.x2, ln.y2);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-  }
-
-  private drawMagmaPillar(ctx: CanvasRenderingContext2D, mp: MagmaPillarVfx, worldTime: number): void {
-    ctx.save();
-    const seed = (mp.x * 0.031) % 10;
-
-    if (mp.delay > 0) {
-      // Jagged molten ground fissure telegraph + rising heat-ember motes (no flat orange oval)
-      const pulse = 0.68 + Math.sin(worldTime * 34 + seed) * 0.32;
-      const hw = mp.width * 0.65;
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 0.72 * pulse;
-      ctx.strokeStyle = '#1c0907';
-      ctx.lineWidth = 7;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(mp.x - hw, ARENA.FLOOR_Y + 2);
-      ctx.lineTo(mp.x - hw * 0.35, ARENA.FLOOR_Y - 1);
-      ctx.lineTo(mp.x + hw * 0.25, ARENA.FLOOR_Y + 3);
-      ctx.lineTo(mp.x + hw, ARENA.FLOOR_Y + 1);
-      ctx.stroke();
-
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = '#F97316';
-      ctx.lineWidth = 4.2;
-      ctx.stroke();
-      ctx.strokeStyle = '#FEF08A';
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-
-      // Rising preview embers above fissure
-      for (let i = 0; i < 4; i++) {
-        const phase = (worldTime * 2.4 + i * 0.27 + seed) % 1;
-        const ex = mp.x + Math.sin(worldTime * 8 + i * 2.1) * hw * 0.45;
-        const ey = ARENA.FLOOR_Y - 6 - phase * 42;
-        ctx.globalAlpha = (1 - phase) * 0.85;
-        ctx.fillStyle = phase < 0.4 ? '#FEF9C3' : '#F97316';
-        ctx.beginPath();
-        ctx.arc(ex, ey, 2.2 * (1 - phase * 0.5), 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-      return;
-    }
-
-    const t = mp.life / mp.maxLife;
-    const grow = Math.min(1, (1 - t) * 7.5);
-    const fade = Math.min(1, t * 2.6);
-    const h = mp.maxHeight * grow;
-    const hw = mp.width * 0.5 * (0.55 + 0.45 * fade);
-    const segs = 14;
-
-    // 1. Layered dark cauliflower volcanic smoke framing base & flanks (lit softly by magma)
-    ctx.globalCompositeOperation = 'source-over';
-    for (let s = 0; s < 5; s++) {
-      const side = s % 2 === 0 ? -1 : 1;
-      const sy = ARENA.FLOOR_Y - h * (0.08 + s * 0.16);
-      const sx = mp.x + side * hw * (0.65 + (s % 3) * 0.22) + Math.sin(worldTime * 6 + s * 1.9) * 8;
-      const sr = hw * (0.52 + (1 - fade) * 0.35);
-      const grad = ctx.createRadialGradient(sx - side * sr * 0.25, sy, sr * 0.1, sx, sy, sr);
-      grad.addColorStop(0, 'rgba(180, 48, 16, 0.38)');
-      grad.addColorStop(0.55, 'rgba(24, 14, 14, 0.62)');
-      grad.addColorStop(1, 'rgba(15, 10, 12, 0)');
-      ctx.globalAlpha = fade * 0.72;
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Helper: buoyancy-stretched organic flame column (accelerates & narrows upward with curl turbulence)
-    const drawBuoyantFlameLayer = (
-      widthScale: number,
-      heightScale: number,
-      color: string,
-      layerAlpha: number,
-      turbAmp: number,
-      freq: number
-    ) => {
-      const lh = h * heightScale;
-      const lhw = hw * widthScale;
-      ctx.globalAlpha = fade * layerAlpha;
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      // Left edge rising from root to tip
-      for (let i = 0; i <= segs; i++) {
-        const u = i / segs;
-        // Buoyancy curve: slower near fuel root, stretches upward
-        const y = ARENA.FLOOR_Y + 3 - lh * u;
-        const taper = Math.pow(1 - u, 0.62) * (1 + 0.14 * Math.sin(u * Math.PI));
-        const sway = Math.sin(u * freq - worldTime * 15 + seed) * turbAmp * u;
-        const edgeNoise = Math.sin(u * 13 - worldTime * 21 + seed * 1.7) * lhw * 0.16 * u;
-        const x = mp.x - lhw * taper + sway - edgeNoise;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      // Right edge descending from tip back to root
-      for (let i = segs; i >= 0; i--) {
-        const u = i / segs;
-        const y = ARENA.FLOOR_Y + 3 - lh * u;
-        const taper = Math.pow(1 - u, 0.62) * (1 + 0.14 * Math.sin(u * Math.PI));
-        const sway = Math.sin(u * freq - worldTime * 15 + seed) * turbAmp * u;
-        const edgeNoise = Math.cos(u * 11 - worldTime * 19 - seed) * lhw * 0.16 * u;
-        const x = mp.x + lhw * taper + sway + edgeNoise;
-        ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-      ctx.fill();
-    };
-
-    // 2. Temperature color ramp: Deep Crimson -> Vibrant Orange -> Bright Yellow -> White-Hot Core
-    ctx.globalCompositeOperation = 'lighter';
-    drawBuoyantFlameLayer(1.36, 1.06, '#B91C1C', 0.56, 16, 6.5);
-    drawBuoyantFlameLayer(1.0, 0.96, '#F97316', 0.88, 12, 7.5);
-    drawBuoyantFlameLayer(0.62, 0.82, '#FACC15', 0.92, 8, 9.0);
-    drawBuoyantFlameLayer(0.32, 0.64, '#FEFCE8', 0.98, 5, 10.5);
-
-    // 3. Detached licking flame wisps & curl-drifting embers rising above the crest
-    for (let e = 0; e < 6; e++) {
-      const phase = (worldTime * 3.1 + e * 0.19 + seed) % 1;
-      const ex = mp.x + Math.sin(worldTime * 10 + e * 2.4) * hw * (0.45 + phase * 0.5);
-      const ey = ARENA.FLOOR_Y - h * (0.55 + phase * 0.62);
-      const er = (2.2 + (e % 3) * 1.4) * (1 - phase * 0.55);
-      ctx.globalAlpha = fade * (1 - phase) * 0.9;
-      ctx.fillStyle = phase < 0.35 ? '#FEF9C3' : phase < 0.7 ? '#F97316' : '#DC2626';
-      ctx.beginPath();
-      ctx.moveTo(ex, ey - er * 2.2);
-      ctx.lineTo(ex + er * 0.8, ey);
-      ctx.lineTo(ex, ey + er * 1.2);
-      ctx.lineTo(ex - er * 0.8, ey);
-      ctx.closePath();
-      ctx.fill();
-    }
 
     ctx.restore();
   }
@@ -6101,7 +5825,7 @@ export class DojoRenderer {
             'hook(target.skill_1,     () => iaido_blink());',
             'hook(target.skill_2,     () => blazing_wave());',
             'hook(target.ultimate,    () => asura_blood_moon());',
-            'scan(target.awakened,    "dimensional_sever()");',
+            'scan(target.awakened,    "phantom_quartet()");',
             'const slots = target.exportActiveSkills();',
             'prepareLockVector(slots, { ttl: 10000 });',
           ],

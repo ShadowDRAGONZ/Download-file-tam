@@ -177,17 +177,17 @@ export const FIGHTER_ROSTER: Record<FighterId, FighterProfile> = {
       skill2Short: 'RISE',
       skill2Desc: 'Upward launcher slash that shatters the floor',
       ultName: 'Asura Blood-Moon Awakening',
-      ultDesc: '4.5s Cinematic -> 10s Asura Mode: X-Cross Blitz, Dimensional Sever & Meteor Descent',
+      ultDesc: '4.5s Blood Moon Cinematic -> 10s Asura Mode: X-Cross Blitz, Phantom Quartet & Wall-Pin Execution (15s)',
     },
     awakening: {
       kanji: '修羅',
       title: 'ASURA BLOOD-MOON AWAKENING',
       m1Short: 'X-BLITZ',
       m1Name: 'Asura X-Cross Blitz',
-      skill1Short: 'SEVER',
-      skill1Name: 'Dimensional Sever',
-      skill2Short: 'METEOR',
-      skill2Name: 'Crimson Meteor Descent',
+      skill1Short: 'QUARTET',
+      skill1Name: 'Phantom Quartet Ambush',
+      skill2Short: 'EXECUTE',
+      skill2Name: 'Crimson Wall-Pin Execution',
       auraColor: '#FF2A4B',
     },
     theme: {
@@ -1777,42 +1777,6 @@ export interface ProjectileVfx {
   isFinisher?: boolean;
 }
 
-export interface SeverSlashLine {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  revealAt: number;
-}
-
-export interface SeverZoneVfx {
-  active: boolean;
-  owner: FighterSlot;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  life: number;
-  maxLife: number;
-  shatterDelay: number;
-  shattered: boolean;
-  damage: number;
-  lines: SeverSlashLine[];
-}
-
-export interface MagmaPillarVfx {
-  active: boolean;
-  owner: FighterSlot;
-  x: number;
-  width: number;
-  maxHeight: number;
-  delay: number;
-  life: number;
-  maxLife: number;
-  hitApplied: boolean;
-  damage: number;
-}
-
 export interface VoidRiftVfx {
   active: boolean;
   owner: FighterSlot;
@@ -3095,13 +3059,8 @@ export const COMBAT_TUNING = {
   AWAKENED_SKILL1_COOLDOWN: 5.4,
   AWAKENED_SKILL2_COOLDOWN: 5.8,
   AZURE_AWAKENED_SPEED_MULT: 1.3,
-  // Crimson Awakened: X-Cross Blitz, Dimensional Sever (12 slashes), Crimson Meteor Descent + Magma Pillars
+  // Crimson Awakened: X-Cross Blitz (Phantom Quartet & Wall-Pin Execution use dedicated tuning)
   AWAKENED_CRIMSON_CRESCENT_DAMAGE: 20,
-  AWAKENED_CRIMSON_SEVER_SLASHES: 12,
-  AWAKENED_CRIMSON_SEVER_DAMAGE: 92,
-  AWAKENED_CRIMSON_METEOR_DAMAGE: 78,
-  AWAKENED_CRIMSON_MAGMA_PILLARS: 5,
-  AWAKENED_CRIMSON_MAGMA_DAMAGE: 18,
   // Azure Awakened: Afterimage Rush, Ten-Thousand Dragon Fist (15 shots), World-Breaker Stomp
   AWAKENED_AZURE_DRAGON_FIST_COUNT: 15,
   AWAKENED_AZURE_DRAGON_FIST_DAMAGE: 9,
