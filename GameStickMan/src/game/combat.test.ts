@@ -597,14 +597,14 @@ test('Phase 6B: Azure 4.5s Dragon Cutscene -> 10s Mode (Afterimage Rush, 15-Shot
     azureSlashArcCount += sim.slashArcs.filter((a) => a.active).length;
   };
 
-  // Trigger 4.5s Celestial Dragon Overdrive cutscene and advance through all 3 acts (275 frames = 4.58s)
+  // Trigger 5.8s Celestial Dragon Ascension cutscene (352 frames = 5.87s)
   stepFrames(sim, 1, { ultimateJustPressed: true });
-  assert.ok(sim.awakeningCutsceneTimer > 4.4);
-  for (let f = 0; f < 276; f++) {
+  assert.ok(sim.awakeningCutsceneTimer > 5.7);
+  for (let f = 0; f < 354; f++) {
     stepFrames(sim, 1);
     checkNoSlashArcs();
   }
-  assert.equal(sim.awakeningCutsceneTimer, 0, 'Azure 4.5s cutscene must complete cleanly');
+  assert.equal(sim.awakeningCutsceneTimer, 0, 'Azure 5.8s cutscene must complete cleanly');
   assert.ok(sim.player.awakeningTimer > 9.5);
 
   // Awakened M1 (Dragon Afterimage Rush): +30% speed, launches airborne, ZERO sword slash arcs
@@ -661,7 +661,7 @@ test('Phase 6B: Azure 4.5s Dragon Cutscene -> 10s Mode (Afterimage Rush, 15-Shot
   );
   assert.ok(sim.dummy.hp < hpBeforeBarrage, 'Ten-Thousand Dragon Fist barrage must shred opponent at range');
 
-  // Awakened Skill 2: World-Breaker Stomp (teleport directly above opponent + vertical axe kick crater shockwave)
+  // Awakened Skill 2: Thanh Long Giang Thien Cuoc (15s cutscene, ZERO slash arcs)
   sim.hitstopTimer = 0;
   sim.slowMoTimer = 0;
   sim.player.action = 'idle';
@@ -671,17 +671,21 @@ test('Phase 6B: Azure 4.5s Dragon Cutscene -> 10s Mode (Afterimage Rush, 15-Shot
   sim.dummy.x = 960;
   sim.dummy.y = ARENA.FLOOR_Y;
   sim.dummy.grounded = true;
-  const targetX = sim.dummy.x;
-  const hpBeforeStomp = sim.dummy.hp;
+  sim.comboCount = 0;
+  for (const pr of sim.projectiles) pr.active = false;
+  sim.dummy.hp = sim.dummy.maxHp;
+  sim.dummy.hitstunTimer = 0;
+  const hpBeforeUltS2 = sim.dummy.hp;
+  let minHpUltS2 = hpBeforeUltS2;
   stepFrames(sim, 1, { skill2JustPressed: true });
-  assert.ok(Math.abs(sim.player.x - targetX) < 12, 'World-Breaker Stomp must teleport directly above opponent');
-  assert.ok(sim.player.y < ARENA.FLOOR_Y - 190, 'World-Breaker Stomp must appear high above opponent before dropping');
-  for (let f = 0; f < 32; f++) {
+  assert.equal(sim.player.azureUltS2Phase, 'windup', 'Azure Ult S2 must begin in 0.5s interruptible windup');
+  for (let f = 0; f < 915; f++) {
     stepFrames(sim, 1);
     checkNoSlashArcs();
+    if (sim.dummy.hp < minHpUltS2) minHpUltS2 = sim.dummy.hp;
   }
-  assert.ok(sim.dummy.hp < hpBeforeStomp, 'World-Breaker Stomp vertical axe kick must crush opponent');
-  assert.ok(sim.stoneCracks.some((c) => c.active), 'World-Breaker Stomp must shatter the stone floor');
+  assert.ok(minHpUltS2 <= hpBeforeUltS2 - 125, `Azure Ult S2 must deal 125 DMG (delta=${hpBeforeUltS2 - minHpUltS2})`);
+  assert.ok(sim.stoneCracks.some((c) => c.active), 'Azure Ult S2 must shatter the stone floor');
   assert.equal(azureSlashArcCount, 0, 'Azure Martial Artist must spawn ZERO sword slash arcs across cutscene and all Awakened moves');
 });
 
@@ -5287,4 +5291,139 @@ test('95. Azure Rework Part 1 (Base S2 Skeleton): Full jump-height leap (>=140px
   assert.equal(sawRecovery, true, 'Azure Base S2 must pass through landing recovery');
   assert.equal(sim.player.azureBaseS2Phase, 'none', 'Azure Base S2 must reset cleanly to none after recovery');
   assert.equal(sim.player.grounded, true, 'Azure must end grounded after recovery');
+});
+
+
+test('96. Azure Rework Part 2 (Ult Cutscene 5.8s): 2s leg charge -> stomp & sky hover -> camera zoom out -> gentle landing', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('azure', true);
+  sim.setPhase('playing');
+  sim.player.energy = 100;
+
+  stepFrames(sim, 1, { ultimateJustPressed: true });
+  assert.ok(sim.awakeningCutsceneTimer > 5.7, 'Azure Ult Cutscene must be ~5.8s');
+
+  // At t=1.0s (during 2.0s leg charge): still grounded on floor
+  stepFrames(sim, 60);
+  assert.equal(sim.player.grounded, true, 'Azure must stay grounded during 2.0s leg charge');
+
+  // At t=3.5s (mid-air hover with hands on hips, camera zoomed out)
+  stepFrames(sim, 150);
+  assert.equal(sim.player.grounded, false, 'Azure must be suspended mid-air during hover phase');
+  assert.ok(sim.player.y < ARENA.FLOOR_Y - 170, `Azure must hover high mid-air (y=${sim.player.y})`);
+  assert.ok(sim.cutsceneCamZoom < 0.95, `Camera must zoom out during dragon orbit (zoom=${sim.cutsceneCamZoom.toFixed(2)})`);
+
+  // Finish remaining frames -> gentle descent & clean landing
+  stepFrames(sim, 150);
+  assert.equal(sim.awakeningCutsceneTimer, 0, 'Azure Ult Cutscene must finish cleanly');
+  assert.equal(sim.player.y, ARENA.FLOOR_Y, 'Azure must land back on arena floor');
+  assert.equal(sim.player.grounded, true, 'Azure must end grounded');
+});
+
+test('97. Azure Rework Part 2 (Ult Skill 1 Dragon Finisher): 15-shot barrage -> 1-hand charge -> undulating Dragon Punch -> fading Dragon Head on hit', () => {
+  const sim = new DojoSimulation();
+  sim.selectFighter('azure', true);
+  sim.setPhase('playing');
+  sim.player.awakeningTimer = 10;
+  sim.player.x = 560;
+  sim.dummy.x = 1020;
+  sim.player.facing = 1;
+
+  stepFrames(sim, 1, { skill1JustPressed: true });
+  assert.equal(sim.player.azureUltS1Phase, 'barrage', 'Ult S1 starts with rapid barrage');
+
+  let sawFinisherCharge = false;
+  let sawDragonPunchProj = false;
+  let sawDragonHeadFade = false;
+
+  for (let i = 0; i < 120; i++) {
+    stepFrames(sim, 1);
+    const ph: string = sim.player.azureUltS1Phase;
+    if (ph === 'finisher_charge') sawFinisherCharge = true;
+    if (sim.projectiles.some((pr) => pr.active && pr.kind === 'azure_dragon_punch')) sawDragonPunchProj = true;
+    if (sim.azureDragonHeadFades.some((dh) => dh.active)) sawDragonHeadFade = true;
+  }
+
+  assert.equal(sawFinisherCharge, true, 'Ult S1 must enter 1-hand finisher_charge after barrage');
+  assert.equal(sawDragonPunchProj, true, 'Ult S1 must fire undulating azure_dragon_punch projectile');
+  assert.equal(sawDragonHeadFade, true, 'Dragon Punch hit must spawn fading Dragon Head visual');
+  assert.equal(sim.player.azureUltS1Phase, 'none', 'Ult S1 must reset cleanly after recovery');
+});
+
+test('98. Azure Rework Part 2 (Ult Skill 2 Thanh Long Giang Thien Cuoc): 0.5s interruptible windup, 15s cutscene, auto-aim, 125 DMG & 10s frozen CD', () => {
+  // Part A: Verify 0.50s windup IS interruptible on hit with 0 CD consumed!
+  const simInt = new DojoSimulation();
+  simInt.selectFighter('azure', true);
+  simInt.setPhase('playing');
+  simInt.player.awakeningTimer = 10;
+  simInt.player.x = 820;
+  simInt.dummy.x = 890;
+  simInt.player.facing = 1;
+  simInt.dummy.facing = -1;
+
+  stepFrames(simInt, 1, { skill2JustPressed: true });
+  assert.equal(simInt.player.azureUltS2Phase, 'windup', 'Must start in 0.5s windup');
+  stepFrames(simInt, 8);
+  // Opponent hits Azure during windup
+  (simInt as unknown as { applyHit: (a: unknown, d: unknown, o: unknown) => void }).applyHit(simInt.dummy, simInt.player, {
+    damage: 10,
+    knockbackX: -120,
+    knockbackY: 0,
+    energyGain: 0,
+    hitstop: 0.02,
+    isHeavy: false,
+    isFinisher: false,
+    piercesBlock: false,
+    impactX: simInt.player.x,
+    impactY: simInt.player.y - 50,
+    slashAngle: Math.PI,
+  });
+  assert.equal(simInt.player.azureUltS2Phase, 'none', 'Windup hit must interrupt Azure Ult S2');
+  assert.equal(simInt.azureUltS2.active, false, 'azureUltS2 cutscene must cancel on windup interrupt');
+  assert.equal(simInt.player.skill2Cooldown, 0, 'Interrupted windup must NOT consume 10s cooldown');
+
+  // Part B: Verify full 15.0s cutscene, sky hold, auto-aim, 125 DMG & 10.0s frozen CD
+  const sim = new DojoSimulation();
+  sim.selectFighter('azure', true);
+  sim.setPhase('playing');
+  sim.player.awakeningTimer = 10;
+  sim.player.x = 500;
+  sim.dummy.x = 1360;
+  sim.player.facing = 1;
+  const hpBefore = sim.dummy.hp;
+  let minDummyHp = hpBefore;
+
+  stepFrames(sim, 1, { skill2JustPressed: true });
+  let sawStomp = false;
+  let sawSkyHold = false;
+  let sawDragonCoil = false;
+  let sawDiveRend = false;
+  let sawTornado = false;
+  let midCutsceneCd = 0;
+
+  for (let i = 0; i < 920; i++) {
+    stepFrames(sim, 1);
+    if (sim.dummy.hp < minDummyHp) minDummyHp = sim.dummy.hp;
+    const ph: string = sim.azureUltS2.phase;
+    if (ph === 'stomp_shatter') sawStomp = true;
+    if (ph === 'sky_launch_hold') sawSkyHold = true;
+    if (ph === 'dragon_coil') {
+      sawDragonCoil = true;
+      midCutsceneCd = sim.player.skill2Cooldown;
+    }
+    if (ph === 'dive_rend') sawDiveRend = true;
+    if (ph === 'tornado_impact') sawTornado = true;
+  }
+
+  assert.equal(sawStomp, true, 'Must pass through stomp_shatter');
+  assert.equal(sawSkyHold, true, 'Must pass through sky_launch_hold');
+  assert.equal(sawDragonCoil, true, 'Must pass through dragon_coil');
+  assert.equal(sawDiveRend, true, 'Must pass through dive_rend');
+  assert.equal(sawTornado, true, 'Must pass through tornado_impact');
+  assert.equal(midCutsceneCd, 10.0, 'Cooldown must remain frozen at 10.0s during cutscene');
+  assert.equal(sim.azureUltS2.active, false, 'Cutscene must finish cleanly at 15.0s');
+  assert.equal(hpBefore - minDummyHp, 125, `Azure Ult S2 must deal exact 125 DMG (got ${hpBefore - minDummyHp})`);
+  assert.ok(Math.abs(sim.player.x - 1360) < 30, 'Azure Ult S2 must auto-aim onto opponent position');
+  assert.ok(sim.player.skill2Cooldown > 9.4 && sim.player.skill2Cooldown <= 10.0, `10.0s CD must start ticking after cutscene ends (got ${sim.player.skill2Cooldown.toFixed(2)})`);
+  assert.ok(sim.player.awakeningTimer > 9.0, `Awakening Timer must pause during 15s cutscene (got ${sim.player.awakeningTimer.toFixed(2)})`);
 });

@@ -37,6 +37,8 @@ import {
   type AdminSpikeVfx,
   type AdminTagVfx,
   type AdminTerminalPortalVfx,
+  type AzureDragonHeadFadeVfx,
+  type AzureUltS2State,
   type CrimsonWallExecState,
   type AfterimageVfx,
   type AmericanBombPlumeVfx,
@@ -502,6 +504,32 @@ export class DojoSimulation {
   public horseSplatDecals: HorseSplatDecal[] = [];
   public crimsonUltS1ActiveSlot: 'player' | 'opponent' | null = null;
   private lastRawDt = 1 / 60;
+  public azureUltS2: AzureUltS2State = {
+    active: false,
+    ownerSlot: 'player',
+    phase: 'none',
+    timer: 0,
+    phaseDuration: 0.5,
+    realElapsed: 0,
+    startX: 960,
+    skyY: ARENA.FLOOR_Y - 270,
+    targetX: 960,
+    targetY: ARENA.FLOOR_Y,
+    facing: 1,
+    stompTriggered: false,
+    impactApplied: false,
+    dragonProgress: 0,
+    tornadoProgress: 0,
+  };
+  public azureDragonHeadFades: AzureDragonHeadFadeVfx[] = Array.from({ length: 6 }, () => ({
+    active: false,
+    x: 0,
+    y: 0,
+    facing: 1,
+    age: 0,
+    maxAge: 0.7,
+    scale: 1,
+  }));
   public crimsonWallExec: CrimsonWallExecState = {
     active: false,
     ownerSlot: 'player',
@@ -732,6 +760,10 @@ export class DojoSimulation {
       crimsonWallVictimPose: 'none',
       azureBaseS2Phase: 'none',
       azureBaseS2Timer: 0,
+      azureUltS1Phase: 'none',
+      azureUltS1Timer: 0,
+      azureUltS2Phase: 'none',
+      azureUltS2Timer: 0,
       crimsonKatanaThrown: false,
       realManPhase: 'none',
       realManTimer: 0,
@@ -2237,6 +2269,19 @@ export class DojoSimulation {
       f.crimsonWallVictimPose = 'none';
       f.azureBaseS2Phase = 'none';
       f.azureBaseS2Timer = 0;
+      f.azureUltS1Phase = 'none';
+      f.azureUltS1Timer = 0;
+      f.azureUltS2Phase = 'none';
+      f.azureUltS2Timer = 0;
+      this.azureUltS2.active = false;
+      this.azureUltS2.phase = 'none';
+      this.azureUltS2.timer = 0;
+      this.azureUltS2.realElapsed = 0;
+      this.azureUltS2.stompTriggered = false;
+      this.azureUltS2.impactApplied = false;
+      this.azureUltS2.dragonProgress = 0;
+      this.azureUltS2.tornadoProgress = 0;
+      for (const dh of this.azureDragonHeadFades) dh.active = false;
       f.crimsonKatanaThrown = false;
       this.crimsonUltS1ActiveSlot = null;
       this.crimsonWallExec.active = false;
@@ -4376,72 +4421,73 @@ export class DojoSimulation {
           }
         }
       } else if (actor.fighterId === 'azure') {
-        // CELESTIAL DRAGON OVERDRIVE (4.5s) — ZERO sword slash arcs!
-        if (stage === 1) {
-          // 0.0s–1.5s: Deep horse stance; ground cracks beneath feet as blue dragon aura coils
-          this.cutsceneCamZoom = 1.54;
+        // AZURE REWORK PART 2: CELESTIAL DRAGON ASCENSION (5.8s)
+        // 0.0-2.0s: Raise 1 leg & charge | 2.0-2.55s: Stomp floor & rocket skyward
+        // 2.55-4.95s: Hold mid-air with both hands on hips, camera zooms out, Dragon swoops & orbits Azure
+        // 4.95-5.80s: Gently descends back to arena floor
+        const hoverY = ARENA.FLOOR_Y - 195;
+        if (elapsed < 2.0) {
+          const p = clamp(elapsed / 2.0, 0, 1);
+          actor.y = ARENA.FLOOR_Y;
+          actor.vy = 0;
+          actor.grounded = true;
+          this.cutsceneCamZoom = 1.48 + p * 0.14;
           this.cutsceneCamOffsetX = 0;
-          this.cutsceneCamOffsetY = 8;
-          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.82, dt * 5);
-
-          if ((this.cutsceneBeatsTriggered & 1) === 0 && elapsed >= 0.36) {
+          this.cutsceneCamOffsetY = 6 - p * 12;
+          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.80, dt * 5);
+          if ((this.cutsceneBeatsTriggered & 1) === 0 && elapsed >= 0.4) {
             this.cutsceneBeatsTriggered |= 1;
-            this.soundQueue.push({ type: 'stone_slam' });
-            this.addShake(0.68, 0, 1);
-            this.spawnStoneCrack('floor', actor.x, ARENA.FLOOR_Y, 1.5, true, actor.facing);
-            this.spawnRockDebris(actor.x, ARENA.FLOOR_Y - 4, 12, actor.facing, 410, true);
-            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 4, 220, '#38bdf8', 6, 0.32, 0.34, true);
-          }
-          if ((this.cutsceneBeatsTriggered & 2) === 0 && elapsed >= 1.0) {
-            this.cutsceneBeatsTriggered |= 2;
             this.soundQueue.push({ type: 'wind_blast' });
-            this.addShake(0.42, 0, -1);
-            this.spawnShockwave(actor.x, actor.y - 52, 195, '#0ea5e9', 5, 0.28, 1, true);
+            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 12, 165, '#38bdf8', 4.5, 0.28, 0.38, true);
           }
-        } else if (stage === 2) {
-          // 1.5s–3.2s: Rapid close-up frames of fists (1.5-2.35s) and heels (2.35-3.2s) igniting with plasma & runes
-          const isHeelFrame = elapsed >= 2.35;
-          this.cutsceneCamZoom = isHeelFrame ? 1.88 : 1.84;
-          this.cutsceneCamOffsetX = actor.facing * (isHeelFrame ? 14 : 24);
-          this.cutsceneCamOffsetY = isHeelFrame ? 26 : -28;
-          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.88, dt * 5);
-
-          if ((this.cutsceneBeatsTriggered & 4) === 0 && elapsed >= 1.54) {
-            this.cutsceneBeatsTriggered |= 4;
-            this.soundQueue.push({ type: 'dragon_fist_shot' });
-            this.addShake(0.54, actor.facing, 0);
-            this.spawnShockwave(actor.x + actor.facing * 26, actor.y - 68, 130, '#e0f2fe', 5, 0.22, 1, true);
-            this.spawnCrackleCluster(actor.x + actor.facing * 24, actor.y - 66, 6, '#38bdf8');
-          }
-          if ((this.cutsceneBeatsTriggered & 8) === 0 && elapsed >= 2.36) {
-            this.cutsceneBeatsTriggered |= 8;
-            this.soundQueue.push({ type: 'dragon_fist_shot' });
+        } else if (elapsed < 2.55) {
+          const launchP = clamp((elapsed - 2.0) / 0.55, 0, 1);
+          const eased = 1 - Math.pow(1 - launchP, 3);
+          actor.y = ARENA.FLOOR_Y - eased * 195;
+          actor.vy = 0;
+          actor.grounded = false;
+          this.cutsceneCamZoom = 1.62 - eased * 0.62;
+          this.cutsceneCamOffsetX = 0;
+          this.cutsceneCamOffsetY = -6 - eased * 114;
+          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.84, dt * 5);
+          if ((this.cutsceneBeatsTriggered & 2) === 0) {
+            this.cutsceneBeatsTriggered |= 2;
             this.soundQueue.push({ type: 'stone_slam' });
-            this.addShake(0.62, 0, 1);
-            this.spawnShockwave(actor.x + actor.facing * 16, ARENA.FLOOR_Y - 6, 150, '#38bdf8', 5.5, 0.24, 0.42, true);
-            this.spawnCrackleCluster(actor.x + actor.facing * 14, ARENA.FLOOR_Y - 12, 6, '#e0f2fe');
+            this.addShake(0.78, 0, 1);
+            this.spawnStoneCrack('floor', actor.x, ARENA.FLOOR_Y, 1.6, true, actor.facing);
+            this.spawnRockDebris(actor.x, ARENA.FLOOR_Y - 4, 14, actor.facing, 480, true);
+            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 4, 260, '#38bdf8', 6.5, 0.34, 0.35, true);
+          }
+        } else if (elapsed < 4.95) {
+          actor.y = hoverY + Math.sin((elapsed - 2.55) * 3.4) * 3.5;
+          actor.vy = 0;
+          actor.grounded = false;
+          this.cutsceneCamZoom = approach(this.cutsceneCamZoom, 0.86, dt * 3.5);
+          this.cutsceneCamOffsetX = 0;
+          this.cutsceneCamOffsetY = approach(this.cutsceneCamOffsetY, -125, dt * 4.0);
+          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.74, dt * 4);
+          if ((this.cutsceneBeatsTriggered & 4) === 0 && elapsed >= 2.75) {
+            this.cutsceneBeatsTriggered |= 4;
+            this.soundQueue.push({ type: 'dragon_roar' });
+            this.addShake(0.62, 0, 0);
+            this.spawnShockwave(actor.x, actor.y - 45, 310, '#38bdf8', 6, 0.38, 1, true);
           }
         } else {
-          // 3.2s–4.5s: Skyward uppercut unleashes roaring spectral blue dragon silhouette!
-          this.cutsceneCamZoom = 0.96;
-          this.cutsceneCamOffsetX = actor.facing * 12;
-          this.cutsceneCamOffsetY = -28;
-          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.76, dt * 4);
-
-          if ((this.cutsceneBeatsTriggered & 16) === 0 && elapsed >= 3.22) {
-            this.cutsceneBeatsTriggered |= 16;
-            this.triggerImpactFlash('bw', 2);
-            this.soundQueue.push({ type: 'dragon_roar' });
-            this.addShake(0.92, 0, -1);
-            this.spawnKineticCone(actor.x + actor.facing * 12, actor.y - 72, -Math.PI * 0.5, 290, 120, '#0ea5e9', '#ffffff', 0.28);
-            this.spawnShockwave(actor.x, actor.y - 72, 360, '#38bdf8', 8, 0.42, 1, true);
-            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 4, 340, '#bae6fd', 6, 0.38, 0.35, true);
-            this.spawnRockDebris(actor.x, ARENA.FLOOR_Y - 4, 14, actor.facing, 560, true);
-          }
-          if ((this.cutsceneBeatsTriggered & 32) === 0 && elapsed >= 4.18) {
-            this.cutsceneBeatsTriggered |= 32;
+          const landP = clamp((elapsed - 4.95) / 0.85, 0, 1);
+          const smooth = landP * landP * (3 - 2 * landP);
+          actor.y = hoverY + smooth * (ARENA.FLOOR_Y - hoverY);
+          actor.vy = 0;
+          actor.grounded = landP >= 0.98;
+          this.cutsceneCamZoom = approach(this.cutsceneCamZoom, 1.04, dt * 3.0);
+          this.cutsceneCamOffsetX = 0;
+          this.cutsceneCamOffsetY = approach(this.cutsceneCamOffsetY, -24, dt * 3.5);
+          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.45, dt * 4);
+          if ((this.cutsceneBeatsTriggered & 8) === 0 && landP >= 0.96) {
+            this.cutsceneBeatsTriggered |= 8;
+            actor.y = ARENA.FLOOR_Y;
+            actor.grounded = true;
             this.soundQueue.push({ type: 'land' });
-            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 4, 180, '#38bdf8', 4.5, 0.24, 0.34, false);
+            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 4, 175, '#38bdf8', 4.5, 0.24, 0.34, false);
           }
         }
       } else {
@@ -4524,6 +4570,11 @@ export class DojoSimulation {
       }
 
       if (this.awakeningCutsceneTimer <= 0) {
+        if (actor.fighterId === 'azure') {
+          actor.y = ARENA.FLOOR_Y;
+          actor.vy = 0;
+          actor.grounded = true;
+        }
         actor.action = actor.grounded ? 'idle' : 'fall';
         actor.actionTime = 0;
         actor.actionDuration = 0;
@@ -6263,7 +6314,10 @@ export class DojoSimulation {
     f.wallSplatCooldown = Math.max(0, f.wallSplatCooldown - simDt);
     f.dashCooldown = Math.max(0, f.dashCooldown - simDt);
     f.skill1Cooldown = Math.max(0, f.skill1Cooldown - simDt);
-    if (f.crimsonWallExecPhase !== 'none' && f.crimsonWallExecPhase !== 'windup') {
+    if (
+      (f.crimsonWallExecPhase !== 'none' && f.crimsonWallExecPhase !== 'windup') ||
+      (f.azureUltS2Phase !== 'none' && f.azureUltS2Phase !== 'windup')
+    ) {
       f.skill2Cooldown = 10.0;
     } else {
       f.skill2Cooldown = Math.max(0, f.skill2Cooldown - simDt);
@@ -6430,7 +6484,9 @@ export class DojoSimulation {
         this.physicistScene.activeSkill === 'ult_chain_12');
     const crimsonWallExecPaused =
       f.crimsonWallExecPhase !== 'none' && f.crimsonWallExecPhase !== 'windup' && f.crimsonWallExecPhase !== 'throw';
-    if (f.awakeningTimer > 0 && this.awakeningCutsceneTimer <= 0 && !lockoutPausedForThisFighter && !physicistUltPaused && !crimsonWallExecPaused) {
+    const azureUltS2Paused =
+      f.azureUltS2Phase !== 'none' && f.azureUltS2Phase !== 'windup';
+    if (f.awakeningTimer > 0 && this.awakeningCutsceneTimer <= 0 && !lockoutPausedForThisFighter && !physicistUltPaused && !crimsonWallExecPaused && !azureUltS2Paused) {
       f.awakeningTimer = Math.max(0, f.awakeningTimer - simDt);
       f.energy = (f.awakeningTimer / COMBAT_TUNING.AWAKENING_DURATION) * f.maxEnergy;
       if (f.awakeningTimer <= 0) {
@@ -7391,11 +7447,28 @@ export class DojoSimulation {
       f.azureBaseS2Phase = 'none';
       f.azureBaseS2Timer = 0;
     }
+    if (f.azureUltS1Phase !== 'none' && f.action !== 'skill1') {
+      f.azureUltS1Phase = 'none';
+      f.azureUltS1Timer = 0;
+    }
+    if (f.azureUltS2Phase !== 'none' && f.action !== 'skill2') {
+      f.azureUltS2Phase = 'none';
+      f.azureUltS2Timer = 0;
+      if (this.azureUltS2.active && this.azureUltS2.ownerSlot === f.slot) {
+        this.azureUltS2.active = false;
+        this.azureUltS2.phase = 'none';
+      }
+    }
     const gravityScale =
       f.strengthHeavyGravity || f.strengthKneeSlamPending
         ? 1
         : isHorseSkyHover ||
-            (f.fighterId === 'azure' && f.action === 'skill2' && f.azureBaseS2Phase === 'apex_hang')
+            (f.fighterId === 'azure' &&
+              f.action === 'skill2' &&
+              (f.azureBaseS2Phase === 'apex_hang' ||
+                f.azureUltS2Phase === 'sky_launch_hold' ||
+                f.azureUltS2Phase === 'dragon_coil' ||
+                f.azureUltS2Phase === 'dive_rend'))
           ? 0
           : isHorseFloatArc
             ? 0.65
@@ -8436,14 +8509,16 @@ export class DojoSimulation {
 
     if (f.fighterId === 'azure') {
       if (isAwakened) {
-        // Awakened Skill 1: Ten-Thousand Dragon Fist (15 rapid spectral dragon-head projectiles!)
+        // Awakened Skill 1 (Azure Rework Part 2): Ten-Thousand Dragon Fist -> 1-Hand Charge -> Undulating Dragon Punch Finisher!
         f.action = 'skill1';
         f.actionTime = 0;
-        f.actionDuration = 0.96;
+        f.actionDuration = 1.65;
         f.skill1Cooldown = COMBAT_TUNING.AWAKENED_SKILL1_COOLDOWN;
         f.hitApplied = false;
+        f.azureUltS1Phase = 'barrage';
+        f.azureUltS1Timer = 0;
         f.barrageShotsLeft = COMBAT_TUNING.AWAKENED_AZURE_DRAGON_FIST_COUNT;
-        f.barrageTimer = 0.06;
+        f.barrageTimer = 0.05;
         f.vx = f.facing * 220;
         f.vy = Math.min(0, f.vy * 0.2);
         f.squashX = 0.88;
@@ -9030,31 +9105,38 @@ export class DojoSimulation {
 
     if (f.fighterId === 'azure') {
       if (isAwakened) {
-        // Awakened Skill 2: World-Breaker Stomp (teleports directly above opponent -> vertical lightning-heel axe kick crater!)
-        const originX = f.x;
-        const originY = f.y - 52;
-        const targetX = clamp(opp.x, ARENA.LEFT_WALL + 48, ARENA.RIGHT_WALL - 48);
-        const targetY = Math.min(opp.y - 235, ARENA.FLOOR_Y - 245);
-
-        this.spawnShockwave(originX, originY, 120, '#38bdf8', 5, 0.22, 1, false);
-        f.x = targetX;
-        f.y = targetY;
-        f.facing = opp.x >= f.x ? 1 : -1;
+        // Awakened Skill 2 (Azure Rework Part 2): Thanh Long Giang Thien Cuoc (15.0s Cutscene, 125 DMG, 10s Frozen CD, Auto-Aim)
         f.action = 'skill2';
         f.actionTime = 0;
-        f.actionDuration = 0.56;
-        f.skill2Cooldown = COMBAT_TUNING.AWAKENED_SKILL2_COOLDOWN;
+        f.actionDuration = 16.0;
         f.hitApplied = false;
         f.diveKickLaunched = false;
-        f.grounded = false;
+        f.azureUltS2Phase = 'windup';
+        f.azureUltS2Timer = 0;
         f.vx = 0;
         f.vy = 0;
-        f.squashX = 0.84;
-        f.squashY = 1.24;
+        f.facing = opp.x >= f.x ? 1 : -1;
+        f.squashX = 1.12;
+        f.squashY = 0.90;
         f.afterimageSpawnTimer = 0;
-        this.soundQueue.push({ type: 'teleport' });
-        this.spawnShockwave(f.x, f.y - 36, 138, '#38bdf8', 5, 0.22, 1, true);
-        this.spawnCrackleCluster(f.x, f.y - 24, 6, '#e0f2fe');
+        const az = this.azureUltS2;
+        az.active = true;
+        az.ownerSlot = f.slot;
+        az.phase = 'windup';
+        az.timer = 0;
+        az.phaseDuration = COMBAT_TUNING.AZURE_ULT_S2_WINDUP;
+        az.realElapsed = 0;
+        az.startX = f.x;
+        az.skyY = ARENA.FLOOR_Y - 270;
+        az.targetX = clamp(opp.x, ARENA.LEFT_WALL + 80, ARENA.RIGHT_WALL - 80);
+        az.targetY = ARENA.FLOOR_Y;
+        az.facing = f.facing;
+        az.stompTriggered = false;
+        az.impactApplied = false;
+        az.dragonProgress = 0;
+        az.tornadoProgress = 0;
+        this.soundQueue.push({ type: 'wind_blast' });
+        this.spawnShockwave(f.x, f.y - 24, 110, '#38bdf8', 4, 0.22, 0.4, false);
         return;
       }
 
@@ -9227,7 +9309,9 @@ export class DojoSimulation {
                   ? COMBAT_TUNING.HORSE_AWAKENING_CUTSCENE_DURATION
                   : f.fighterId === 'physicist'
                     ? COMBAT_TUNING.PHYSICIST_AWAKENING_CUTSCENE_DURATION
-                    : COMBAT_TUNING.AWAKENING_CUTSCENE_DURATION;
+                    : f.fighterId === 'azure'
+                      ? COMBAT_TUNING.AZURE_AWAKENING_CUTSCENE_DURATION
+                      : COMBAT_TUNING.AWAKENING_CUTSCENE_DURATION;
     f.awakeningTimer = COMBAT_TUNING.AWAKENING_DURATION;
     f.energy = f.maxEnergy;
     f.skill1Cooldown = 0;
@@ -11521,53 +11605,102 @@ export class DojoSimulation {
 
       if (f.fighterId === 'azure') {
         if (isAwakened) {
-          // Awakened Skill 1: Ten-Thousand Dragon Fist — advances forward & fires 15 flying spectral dragon-head projectiles! (ZERO slash arcs!)
-          f.vx = f.facing * 200;
-          if (f.barrageShotsLeft > 0 && f.barrageTimer <= 0) {
-            const shotIdx = COMBAT_TUNING.AWAKENED_AZURE_DRAGON_FIST_COUNT - f.barrageShotsLeft;
-            f.barrageShotsLeft -= 1;
-            f.barrageTimer = 0.052;
-            const ySpread = ((shotIdx % 5) - 2) * 16;
-            const angleSpread = ((shotIdx % 3) - 1) * 0.045 * f.facing;
-            const spawnX = f.x + f.facing * 42;
-            const spawnY = f.y - 58 + ySpread;
-            const speed = 1140 + (shotIdx % 3) * 70;
-            const vx = Math.cos(angleSpread) * speed * f.facing;
-            const vy = Math.sin(angleSpread) * speed;
+          // Awakened Skill 1 (Azure Rework Part 2): 15-shot barrage -> 1-hand raised charge -> undulating Dragon Punch projectile!
+          f.azureUltS1Timer += dt;
+          if (f.azureUltS1Phase === 'barrage') {
+            f.vx = f.facing * 200;
+            if (f.barrageShotsLeft > 0 && f.barrageTimer <= 0) {
+              const shotIdx = COMBAT_TUNING.AWAKENED_AZURE_DRAGON_FIST_COUNT - f.barrageShotsLeft;
+              f.barrageShotsLeft -= 1;
+              f.barrageTimer = 0.048;
+              const ySpread = ((shotIdx % 5) - 2) * 16;
+              const angleSpread = ((shotIdx % 3) - 1) * 0.045 * f.facing;
+              const spawnX = f.x + f.facing * 42;
+              const spawnY = f.y - 58 + ySpread;
+              const speed = 1140 + (shotIdx % 3) * 70;
+              const vx = Math.cos(angleSpread) * speed * f.facing;
+              const vy = Math.sin(angleSpread) * speed;
 
-            this.spawnProjectile(
-              f.slot,
-              'dragon_head',
-              spawnX,
-              spawnY,
-              f.facing,
-              speed,
-              COMBAT_TUNING.AWAKENED_AZURE_DRAGON_FIST_DAMAGE,
-              30,
-              46,
-              '#38bdf8',
-              '#ffffff',
-              false,
-              vx,
-              vy
-            );
-            this.spawnKineticCone(
-              spawnX - f.facing * 8,
-              spawnY,
-              Math.atan2(vy, vx),
-              84,
-              32,
-              '#0ea5e9',
-              '#ffffff',
-              0.11
-            );
-            if (shotIdx % 2 === 0) {
-              this.soundQueue.push({ type: 'dragon_fist_shot' });
-              this.addShake(0.18, f.facing, 0);
+              this.spawnProjectile(
+                f.slot,
+                'dragon_head',
+                spawnX,
+                spawnY,
+                f.facing,
+                speed,
+                COMBAT_TUNING.AWAKENED_AZURE_DRAGON_FIST_DAMAGE,
+                30,
+                46,
+                '#38bdf8',
+                '#ffffff',
+                false,
+                vx,
+                vy
+              );
+              this.spawnKineticCone(
+                spawnX - f.facing * 8,
+                spawnY,
+                Math.atan2(vy, vx),
+                84,
+                32,
+                '#0ea5e9',
+                '#ffffff',
+                0.11
+              );
+              if (shotIdx % 2 === 0) {
+                this.soundQueue.push({ type: 'dragon_fist_shot' });
+                this.addShake(0.18, f.facing, 0);
+              }
             }
-          }
-          if (f.barrageShotsLeft <= 0) {
+            if (f.barrageShotsLeft <= 0) {
+              f.azureUltS1Phase = 'finisher_charge';
+              f.azureUltS1Timer = 0;
+              f.vx *= 0.2;
+              this.spawnShockwave(f.x + f.facing * 12, f.y - 98, 120, '#38bdf8', 4.5, 0.24, 1, true);
+            }
+          } else if (f.azureUltS1Phase === 'finisher_charge') {
+            f.vx = approach(f.vx, 0, 1800 * dt);
+            if (f.azureUltS1Timer >= 0.28) {
+              f.azureUltS1Phase = 'finisher_punch';
+              f.azureUltS1Timer = 0;
+              f.vx = f.facing * 320;
+              f.squashX = 1.2;
+              f.squashY = 0.84;
+              const spawnX = f.x + f.facing * 48;
+              const spawnY = f.y - 56;
+              this.spawnProjectile(
+                f.slot,
+                'azure_dragon_punch',
+                spawnX,
+                spawnY,
+                f.facing,
+                1080,
+                COMBAT_TUNING.AZURE_ULT_S1_FINISHER_DAMAGE,
+                44,
+                68,
+                '#38bdf8',
+                '#fef08a',
+                false,
+                f.facing * 1080,
+                0
+              );
+              this.soundQueue.push({ type: 'dragon_roar' });
+              this.addShake(0.45, f.facing, 0);
+              this.spawnShockwave(spawnX, spawnY, 165, '#38bdf8', 5.5, 0.26, 1, true);
+            }
+          } else if (f.azureUltS1Phase === 'finisher_punch') {
             f.vx = approach(f.vx, 0, 1400 * dt);
+            if (f.azureUltS1Timer >= 0.14) {
+              f.azureUltS1Phase = 'recovery';
+              f.azureUltS1Timer = 0;
+            }
+          } else if (f.azureUltS1Phase === 'recovery') {
+            f.vx = approach(f.vx, 0, 1600 * dt);
+            if (f.azureUltS1Timer >= 0.22) {
+              f.azureUltS1Phase = 'none';
+              f.azureUltS1Timer = 0;
+              f.actionTime = f.actionDuration;
+            }
           }
           return;
         }
@@ -12562,24 +12695,8 @@ export class DojoSimulation {
       }
 
       if (f.fighterId === 'azure') {
-        if (isAwakened) {
-          // Awakened Skill 2: World-Breaker Stomp — brief airborne lightning charge then vertical axe-kick drop! (ZERO slash arcs!)
-          if (!f.diveKickLaunched && progress >= 0.14) {
-            f.diveKickLaunched = true;
-            f.vx = 0;
-            f.vy = 1680;
-            f.squashX = 0.78;
-            f.squashY = 1.34;
-            this.soundQueue.push({ type: 'swing_heavy' });
-            this.spawnKineticCone(f.x, f.y - 8, Math.PI * 0.5, 178, 76, '#0ea5e9', '#ffffff', 0.2);
-            this.spawnCrackleBolt(f.x, f.y - 64, f.x, ARENA.FLOOR_Y, '#bae6fd', 0.16);
-          } else if (f.diveKickLaunched && !f.hitApplied) {
-            if (Math.hypot(opp.x - f.x, opp.y - 50 - (f.y - 36)) < 116) {
-              this.triggerMeteorDiveImpact(f, opp);
-            }
-          } else if (f.hitApplied) {
-            f.vx = approach(f.vx, 0, 1400 * dt);
-          }
+        if (isAwakened || f.azureUltS2Phase !== 'none') {
+          this.updateAzureUltS2(f, opp, dt);
           return;
         }
 
@@ -13666,6 +13783,202 @@ export class DojoSimulation {
     }
   }
 
+  private spawnAzureDragonHeadFade(x: number, y: number, facing: 1 | -1, maxAge = 0.70, scale = 1.15): void {
+    for (let i = 0; i < this.azureDragonHeadFades.length; i++) {
+      const dh = this.azureDragonHeadFades[i];
+      if (!dh.active) {
+        dh.active = true;
+        dh.x = x;
+        dh.y = y;
+        dh.facing = facing;
+        dh.age = 0;
+        dh.maxAge = maxAge;
+        dh.scale = scale;
+        return;
+      }
+    }
+    const dh = this.azureDragonHeadFades[0];
+    dh.active = true;
+    dh.x = x;
+    dh.y = y;
+    dh.facing = facing;
+    dh.age = 0;
+    dh.maxAge = maxAge;
+    dh.scale = scale;
+  }
+
+  private updateAzureUltS2(f: FighterState, opp: FighterState, dt: number): void {
+    const az = this.azureUltS2;
+    if (!az.active || az.ownerSlot !== f.slot) {
+      f.azureUltS2Phase = 'none';
+      f.azureUltS2Timer = 0;
+      f.actionTime = f.actionDuration;
+      return;
+    }
+
+    const rDt = Math.max(dt, this.lastRawDt || dt);
+    az.realElapsed += rDt;
+    az.timer += rDt;
+    f.azureUltS2Timer = az.timer;
+
+    if (az.phase === 'windup') {
+      f.vx = 0;
+      f.vy = 0;
+      f.azureUltS2Phase = 'windup';
+      if (az.timer >= COMBAT_TUNING.AZURE_ULT_S2_WINDUP) {
+        az.phase = 'stomp_shatter';
+        az.timer = 0;
+        az.phaseDuration = 1.5;
+        f.azureUltS2Phase = 'stomp_shatter';
+        f.invulnTimer = 15.0;
+        f.skill2Cooldown = COMBAT_TUNING.AZURE_ULT_S2_COOLDOWN;
+        az.stompTriggered = true;
+        this.soundQueue.push({ type: 'stone_slam' });
+        this.addShake(0.88, 0, 1);
+        this.spawnStoneCrack('floor', f.x, ARENA.FLOOR_Y, 1.85, true, f.facing);
+        this.spawnRockDebris(f.x, ARENA.FLOOR_Y - 4, 18, f.facing, 560, true);
+        this.spawnShockwave(f.x, ARENA.FLOOR_Y - 4, 310, '#38bdf8', 7, 0.38, 0.36, true);
+      }
+      return;
+    }
+
+    f.invulnTimer = Math.max(f.invulnTimer, 0.4);
+    f.skill2Cooldown = COMBAT_TUNING.AZURE_ULT_S2_COOLDOWN;
+
+    if (az.phase === 'stomp_shatter') {
+      f.vx = 0;
+      f.vy = 0;
+      f.y = ARENA.FLOOR_Y;
+      f.grounded = true;
+      f.azureUltS2Phase = 'stomp_shatter';
+      if (az.realElapsed >= 2.0) {
+        az.phase = 'sky_launch_hold';
+        az.timer = 0;
+        az.phaseDuration = 2.5;
+        f.azureUltS2Phase = 'sky_launch_hold';
+        f.grounded = false;
+        this.soundQueue.push({ type: 'wind_blast' });
+        this.spawnShockwave(f.x, ARENA.FLOOR_Y - 6, 240, '#bae6fd', 5.5, 0.30, 0.35, true);
+      }
+      return;
+    }
+
+    if (az.phase === 'sky_launch_hold') {
+      f.azureUltS2Phase = 'sky_launch_hold';
+      f.grounded = false;
+      f.vx = 0;
+      f.vy = 0;
+      const launchP = clamp((az.realElapsed - 2.0) / 0.75, 0, 1);
+      const eased = 1 - Math.pow(1 - launchP, 3);
+      f.y = ARENA.FLOOR_Y - eased * (ARENA.FLOOR_Y - az.skyY);
+      if (az.realElapsed >= 4.5) {
+        az.phase = 'dragon_coil';
+        az.timer = 0;
+        az.phaseDuration = 5.0;
+        f.azureUltS2Phase = 'dragon_coil';
+        this.soundQueue.push({ type: 'dragon_roar' });
+        this.addShake(0.65, 0, 0);
+      }
+      return;
+    }
+
+    if (az.phase === 'dragon_coil') {
+      f.azureUltS2Phase = 'dragon_coil';
+      f.grounded = false;
+      f.vx = 0;
+      f.vy = 0;
+      f.y = az.skyY + Math.sin(az.timer * 3.2) * 4;
+      az.dragonProgress = clamp((az.realElapsed - 4.5) / 5.0, 0, 1);
+      az.targetX = clamp(opp.x, ARENA.LEFT_WALL + 80, ARENA.RIGHT_WALL - 80);
+      az.targetY = ARENA.FLOOR_Y;
+      az.facing = az.targetX >= f.x ? 1 : -1;
+      f.facing = az.facing;
+      if (az.realElapsed >= 9.5) {
+        az.phase = 'dive_rend';
+        az.timer = 0;
+        az.phaseDuration = 1.7;
+        az.startX = f.x;
+        f.azureUltS2Phase = 'dive_rend';
+        this.soundQueue.push({ type: 'swing_heavy' });
+        const diveAngle = Math.atan2(az.targetY - f.y, az.targetX - f.x);
+        this.spawnKineticCone(f.x, f.y - 20, diveAngle, 210, 84, '#38bdf8', '#ffffff', 0.28);
+      }
+      return;
+    }
+
+    if (az.phase === 'dive_rend') {
+      f.azureUltS2Phase = 'dive_rend';
+      f.grounded = false;
+      const diveP = clamp((az.realElapsed - 9.5) / 1.7, 0, 1);
+      const accel = diveP * diveP;
+      if (diveP < 0.6) {
+        az.targetX = clamp(opp.x, ARENA.LEFT_WALL + 80, ARENA.RIGHT_WALL - 80);
+      }
+      f.x = az.startX + (az.targetX - az.startX) * accel;
+      f.y = az.skyY + (ARENA.FLOOR_Y - az.skyY) * accel;
+      f.vx = 0;
+      f.vy = 0;
+      f.facing = az.targetX >= az.startX ? 1 : -1;
+      if (diveP >= 1 || az.realElapsed >= 11.2) {
+        az.phase = 'tornado_impact';
+        az.timer = 0;
+        az.phaseDuration = 3.8;
+        f.azureUltS2Phase = 'tornado_impact';
+        f.x = az.targetX;
+        f.y = ARENA.FLOOR_Y;
+        f.grounded = true;
+        f.vx = 0;
+        f.vy = 0;
+        if (!az.impactApplied) {
+          az.impactApplied = true;
+          this.soundQueue.push({ type: 'stone_slam' });
+          this.soundQueue.push({ type: 'dragon_roar' });
+          this.addShake(1.0, 0, 1);
+          this.triggerImpactFlash('bw', 3);
+          this.spawnStoneCrack('floor', f.x, ARENA.FLOOR_Y, 2.3, true, f.facing);
+          this.spawnRockDebris(f.x, ARENA.FLOOR_Y - 6, 26, f.facing, 680, true);
+          this.spawnShockwave(f.x, ARENA.FLOOR_Y - 6, 460, '#38bdf8', 9, 0.48, 0.36, true);
+          this.spawnShockwave(f.x, ARENA.FLOOR_Y - 40, 360, '#fef08a', 6, 0.40, 1, true);
+          this.applyHit(f, opp, {
+            damage: COMBAT_TUNING.AZURE_ULT_S2_DAMAGE,
+            knockbackX: (opp.x >= f.x ? 1 : -1) * 640,
+            knockbackY: -540,
+            energyGain: 0,
+            hitstop: 0.08,
+            isHeavy: true,
+            isFinisher: true,
+            piercesBlock: true,
+            impactX: opp.x,
+            impactY: opp.y - 54,
+            slashAngle: -Math.PI * 0.5,
+          });
+        }
+      }
+      return;
+    }
+
+    if (az.phase === 'tornado_impact') {
+      f.azureUltS2Phase = 'tornado_impact';
+      f.y = ARENA.FLOOR_Y;
+      f.grounded = true;
+      f.vx = 0;
+      f.vy = 0;
+      az.tornadoProgress = clamp((az.realElapsed - 11.2) / 3.8, 0, 1);
+      if (az.realElapsed >= COMBAT_TUNING.AZURE_ULT_S2_DURATION) {
+        az.active = false;
+        az.phase = 'none';
+        az.timer = 0;
+        f.azureUltS2Phase = 'none';
+        f.azureUltS2Timer = 0;
+        f.skill2Cooldown = COMBAT_TUNING.AZURE_ULT_S2_COOLDOWN;
+        f.action = 'idle';
+        f.actionTime = 0;
+        f.actionDuration = 0;
+        f.recoveryTimer = 0.22;
+      }
+    }
+  }
+
   private triggerMeteorDiveImpact(f: FighterState, opp: FighterState): void {
     const isAwakened = f.awakeningTimer > 0;
     f.hitApplied = true;
@@ -13723,6 +14036,11 @@ export class DojoSimulation {
         pr.active = false;
         continue;
       }
+      if (pr.kind === 'azure_dragon_punch') {
+        const elapsedAge = Math.max(0, pr.maxLife - pr.life);
+        pr.vy = Math.sin(elapsedAge * 18) * 290;
+        pr.angle = Math.atan2(pr.vy, pr.vx);
+      }
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
 
@@ -13754,6 +14072,12 @@ export class DojoSimulation {
           }
           const isPalm = pr.kind === 'palm';
           const isDragon = pr.kind === 'dragon_head';
+          const isDragonPunch = pr.kind === 'azure_dragon_punch';
+          if (isDragonPunch) {
+            this.spawnAzureDragonHeadFade(pr.x, pr.y, pr.facing, 0.70, 1.2);
+            this.soundQueue.push({ type: 'dragon_roar' });
+            this.addShake(0.55, pr.facing, 0);
+          }
           const isSpear = pr.kind === 'shadow_spear';
           const isCrescent = pr.kind === 'crimson_crescent' || pr.kind === 'code_crescent';
           const isCodeCrescent = pr.kind === 'code_crescent';
@@ -16417,6 +16741,15 @@ export class DojoSimulation {
       }
       this.spawnFloatingNumber(defender.x, defender.y - 110, 'INTERRUPTED!', '#fde047', 1.15, true);
     }
+    if (defender.azureUltS2Phase === 'windup') {
+      defender.azureUltS2Phase = 'none';
+      defender.azureUltS2Timer = 0;
+      if (this.azureUltS2.ownerSlot === defender.slot) {
+        this.azureUltS2.active = false;
+        this.azureUltS2.phase = 'none';
+      }
+      this.spawnFloatingNumber(defender.x, defender.y - 110, 'INTERRUPTED!', '#fde047', 1.15, true);
+    }
     // Apply outgoing damage dealt reduction from Real Man's Aura Walk (-20% for 60s) & Cancelled on "Z" (-40% for 20s)!
     const auraDmgMult =
       attacker.auraWalkDebuffTimer > 0 ? COMBAT_TUNING.REALMAN_AURA_WALK_DMG_MULT : 1;
@@ -17541,6 +17874,10 @@ export class DojoSimulation {
       this.crimsonWallExec.active &&
       this.crimsonWallExec.phase !== 'none' &&
       this.crimsonWallExec.phase !== 'windup';
+    const inAzureUltS2 =
+      this.azureUltS2.active &&
+      this.azureUltS2.phase !== 'none' &&
+      this.azureUltS2.phase !== 'windup';
     const inLockoutGrab = this.lockoutGrab.active;
     const inSuplexGrab = this.americanSuplexGrab.active;
     const inStrengthKnee = this.strengthKneeGrab.active;
@@ -17589,6 +17926,18 @@ export class DojoSimulation {
           : ph === 'windup'
           ? 1.08
           : 1.16;
+    } else if (inAzureUltS2) {
+      const ph = this.azureUltS2.phase;
+      targetZoom =
+        ph === 'stomp_shatter'
+          ? 1.42
+          : ph === 'sky_launch_hold'
+          ? 1.18
+          : ph === 'dragon_coil'
+          ? 0.86
+          : ph === 'dive_rend'
+          ? 1.06
+          : 0.82;
     } else if (inLockoutGrab) {
       targetZoom = 1.44;
     } else if (inRealManSniperSlowMo) {
@@ -17650,6 +17999,22 @@ export class DojoSimulation {
         focusX = ex.targetWallX - ex.throwDir * 36;
         focusY = ex.wallPinY - 38;
       }
+    } else if (inAzureUltS2) {
+      const az = this.azureUltS2;
+      const actor = az.ownerSlot === 'player' ? this.player : this.dummy;
+      if (az.phase === 'stomp_shatter') {
+        focusX = actor.x;
+        focusY = ARENA.FLOOR_Y - 64;
+      } else if (az.phase === 'sky_launch_hold' || az.phase === 'dragon_coil') {
+        focusX = actor.x;
+        focusY = actor.y - 48;
+      } else if (az.phase === 'dive_rend') {
+        focusX = actor.x * 0.6 + az.targetX * 0.4;
+        focusY = actor.y * 0.65 + (ARENA.FLOOR_Y - 70) * 0.35;
+      } else {
+        focusX = az.targetX;
+        focusY = ARENA.FLOOR_Y - 150;
+      }
     } else if (inLockoutGrab) {
       // Position locked fighters in lower-center so the holographic Target Inspector sits cleanly directly above them
       focusX = this.lockoutGrab.centerX;
@@ -17700,6 +18065,7 @@ export class DojoSimulation {
     const cinematicCam =
       inPhysicistCam ||
       inCutscene ||
+      inAzureUltS2 ||
       inLockoutGrab ||
       inSuplexGrab ||
       inStrengthKnee ||
@@ -17859,6 +18225,12 @@ export class DojoSimulation {
   }
 
   private updateVfx(simDt: number, realDt: number): void {
+    for (let i = 0; i < this.azureDragonHeadFades.length; i++) {
+      const dh = this.azureDragonHeadFades[i];
+      if (!dh.active) continue;
+      dh.age += realDt;
+      if (dh.age >= dh.maxAge) dh.active = false;
+    }
     this.updatePostFx(realDt);
     for (let i = 0; i < this.slashArcs.length; i++) {
       const a = this.slashArcs[i];

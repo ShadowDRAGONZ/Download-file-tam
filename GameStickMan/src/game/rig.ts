@@ -2947,14 +2947,34 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
     } else if (fighter.action === 'skill1') {
       if (fighter.awakeningTimer > 0) {
         // Awakened Azure: Ten-Thousand Dragon Fist — rapid-fire advancing alternating palm barrage!
-        const flurry = Math.sin(worldTime * 48);
-        hipHeight = 31;
-        hipOffsetX = 16 * f;
-        torsoLean = (0.46 + flurry * 0.08) * f;
-        footL = { x: (-28 + flurry * 8) * f, y: 0 };
-        footR = { x: (30 - flurry * 8) * f, y: 0 };
-        handRTarget = { x: (24 + flurry * 24) * f, y: -8 + Math.cos(worldTime * 48) * 10 };
-        handLTarget = { x: (24 - flurry * 24) * f, y: -2 - Math.cos(worldTime * 48) * 10 };
+        if (fighter.azureUltS1Phase === 'finisher_charge') {
+          const ch = easeOutExpo(Math.min(1, fighter.azureUltS1Timer / 0.28));
+          hipHeight = lerp(32, 36, ch);
+          hipOffsetX = lerp(12, -10, ch) * f;
+          torsoLean = lerp(0.32, -0.26, ch) * f;
+          footL = { x: -30 * f, y: 0 };
+          footR = { x: 28 * f, y: 0 };
+          handRTarget = { x: lerp(22, 8, ch) * f, y: lerp(-8, -56, ch) };
+          handLTarget = { x: -16 * f, y: 12 };
+        } else if (fighter.azureUltS1Phase === 'finisher_punch' || fighter.azureUltS1Phase === 'recovery') {
+          const punch = easeOutExpo(Math.min(1, fighter.azureUltS1Timer / 0.12));
+          hipHeight = 30;
+          hipOffsetX = lerp(-10, 28, punch) * f;
+          torsoLean = lerp(-0.22, 0.58, punch) * f;
+          footL = { x: -36 * f, y: 0 };
+          footR = { x: 38 * f, y: 0 };
+          handRTarget = { x: lerp(8, 54, punch) * f, y: lerp(-50, -8, punch) };
+          handLTarget = { x: -24 * f, y: 14 };
+        } else {
+          const flurry = Math.sin(worldTime * 48);
+          hipHeight = 31;
+          hipOffsetX = 16 * f;
+          torsoLean = (0.46 + flurry * 0.08) * f;
+          footL = { x: (-28 + flurry * 8) * f, y: 0 };
+          footR = { x: (30 - flurry * 8) * f, y: 0 };
+          handRTarget = { x: (24 + flurry * 24) * f, y: -8 + Math.cos(worldTime * 48) * 10 };
+          handLTarget = { x: (24 - flurry * 24) * f, y: -2 - Math.cos(worldTime * 48) * 10 };
+        }
       } else if (progress < 0.24) {
         // Base Shockwave Palm: Rooted horse stance -> twin blazing palm thrust forward!
         const coil = easeInOutCubic(progress / 0.24);
@@ -2976,15 +2996,47 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
         handLTarget = { x: lerp(-8, 40, blast) * f, y: 4 };
       }
     } else if (fighter.action === 'skill2') {
-      if (fighter.awakeningTimer > 0) {
-        // Awakened Azure: World-Breaker Stomp — vertical lightning-heel axe kick drop!
-        const drop = easeOutExpo(Math.min(1, progress / 0.25));
-        hipHeight = lerp(44, 30, drop);
-        torsoLean = lerp(-0.32, 0.44, drop) * f;
-        footL = { x: -18 * f, y: -26 };
-        footR = { x: 20 * f, y: lerp(-58, 12, drop) };
-        handRTarget = { x: -26 * f, y: -22 };
-        handLTarget = { x: 24 * f, y: -18 };
+      if (fighter.awakeningTimer > 0 || fighter.azureUltS2Phase !== 'none') {
+        if (fighter.azureUltS2Phase === 'windup') {
+          const w = easeOutExpo(Math.min(1, fighter.azureUltS2Timer / 0.5));
+          hipHeight = lerp(38, 34, w);
+          torsoLean = lerp(0.05, -0.22, w) * f;
+          footL = { x: -16 * f, y: 0 };
+          footR = { x: lerp(18, 22, w) * f, y: lerp(0, -38, w) };
+          handRTarget = { x: -18 * f, y: 8 };
+          handLTarget = { x: 20 * f, y: -10 };
+        } else if (fighter.azureUltS2Phase === 'stomp_shatter') {
+          const st = easeOutExpo(Math.min(1, fighter.azureUltS2Timer / 0.2));
+          hipHeight = lerp(34, 24, st);
+          torsoLean = lerp(-0.1, 0.34, st) * f;
+          footL = { x: -28 * f, y: 0 };
+          footR = { x: 30 * f, y: 0 };
+          handRTarget = { x: -24 * f, y: 12 };
+          handLTarget = { x: 26 * f, y: 10 };
+        } else if (fighter.azureUltS2Phase === 'sky_launch_hold' || fighter.azureUltS2Phase === 'dragon_coil') {
+          const pulse = Math.sin(worldTime * 18) * 2;
+          hipHeight = 44;
+          torsoLean = -0.26 * f;
+          footL = { x: -14 * f, y: -12 };
+          footR = { x: 24 * f, y: -44 + pulse };
+          handRTarget = { x: -26 * f, y: -18 - pulse };
+          handLTarget = { x: 26 * f, y: -22 + pulse };
+        } else if (fighter.azureUltS2Phase === 'dive_rend') {
+          hipHeight = 38;
+          torsoLean = -0.64 * f;
+          footL = { x: -22 * f, y: -28 };
+          footR = { x: 48 * f, y: 12 };
+          handRTarget = { x: -30 * f, y: -18 };
+          handLTarget = { x: -16 * f, y: -28 };
+          wholeBodyRotation = 0.28 * f;
+        } else {
+          hipHeight = 29;
+          torsoLean = 0.28 * f;
+          footL = { x: -32 * f, y: 0 };
+          footR = { x: 34 * f, y: 0 };
+          handRTarget = { x: -26 * f, y: 8 };
+          handLTarget = { x: 28 * f, y: -6 };
+        }
       } else if (fighter.azureBaseS2Phase === 'startup') {
         // Base Skill 2 Skeleton: Coiled crouch wind-up before high leap
         const coil = easeOutExpo(Math.min(1, fighter.azureBaseS2Timer / 0.10));
@@ -3768,56 +3820,41 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
         }
       }
     } else if (isAzure) {
-      // CELESTIAL DRAGON OVERDRIVE (4.5s)
-      if (elapsed < 1.5) {
-        // Act I (0.0s-1.5s): Deep rooted horse stance as ground cracks & dragon aura coils
-        const sink = easeOutExpo(Math.min(1, elapsed / 0.55));
-        hipHeight = lerp(40, 24, sink) + pulse * 0.3;
-        torsoLean = lerp(0.1, 0.08, sink) * f;
-        footL = { x: lerp(-20, -38, sink) * f, y: 0 };
-        footR = { x: lerp(20, 38, sink) * f, y: 0 };
-        handRTarget = { x: -16 * f, y: 14 + pulse * 0.4 };
-        handLTarget = { x: 18 * f, y: 12 - pulse * 0.4 };
-        headWhip = 0.08 * f;
-      } else if (elapsed < 3.2) {
-        // Act II (1.5s-3.2s): Close-up ignition of fists (1.5-2.35s) then heels (2.35-3.2s)
-        if (elapsed < 2.35) {
-          const fistT = easeOutExpo(Math.min(1, (elapsed - 1.5) / 0.35));
-          hipHeight = 28;
-          torsoLean = lerp(0.1, 0.32, fistT) * f;
-          footL = { x: -34 * f, y: 0 };
-          footR = { x: 34 * f, y: 0 };
-          handRTarget = { x: lerp(-12, 42, fistT) * f, y: -12 + pulse * 0.5 };
-          handLTarget = { x: lerp(14, 34, fistT) * f, y: 4 - pulse * 0.5 };
-        } else {
-          const heelT = easeOutExpo(Math.min(1, (elapsed - 2.35) / 0.38));
-          hipHeight = 36;
-          torsoLean = lerp(0.2, -0.58, heelT) * f;
-          footL = { x: -18 * f, y: 0 };
-          footR = { x: lerp(26, 54, heelT) * f, y: lerp(0, -56, heelT) };
-          handRTarget = { x: -24 * f, y: -8 };
-          handLTarget = { x: 20 * f, y: 10 };
-        }
+      // AZURE REWORK PART 2: CELESTIAL DRAGON ASCENSION (5.8s)
+      if (elapsed < 2.0) {
+        const raise = easeOutExpo(Math.min(1, elapsed / 0.45));
+        hipHeight = lerp(40, 34, raise) + pulse * 0.25;
+        torsoLean = lerp(0.05, -0.22, raise) * f;
+        footL = { x: -16 * f, y: 0 };
+        footR = { x: lerp(18, 22, raise) * f, y: lerp(0, -40, raise) + pulse * 0.4 };
+        handRTarget = { x: -18 * f, y: 10 + pulse * 0.3 };
+        handLTarget = { x: 20 * f, y: -6 - pulse * 0.3 };
+        headWhip = -0.08 * f;
+      } else if (elapsed < 2.55) {
+        const launch = easeOutExpo(Math.min(1, (elapsed - 2.0) / 0.35));
+        hipHeight = lerp(26, 44, launch);
+        torsoLean = lerp(0.32, -0.1, launch) * f;
+        footL = { x: -14 * f, y: lerp(0, -14, launch) };
+        footR = { x: 16 * f, y: lerp(0, -24, launch) };
+        handRTarget = { x: -18 * f, y: 8 };
+        handLTarget = { x: 18 * f, y: 8 };
+      } else if (elapsed < 4.95) {
+        // Hold mid-air with BOTH HANDS ON HIPS while Dragon orbits!
+        hipHeight = 44;
+        torsoLean = -0.06 * f;
+        footL = { x: -12 * f, y: -4 };
+        footR = { x: 14 * f, y: -8 };
+        handRTarget = { x: 14 * f, y: 12 };
+        handLTarget = { x: -14 * f, y: 12 };
+        headWhip = -0.05 * f;
       } else {
-        // Act III (3.2s-4.5s): Skyward Dragon Uppercut (3.2-3.95s) -> blazing combat stance (3.95-4.5s)
-        if (elapsed < 3.95) {
-          const up = easeOutExpo(Math.min(1, (elapsed - 3.2) / 0.32));
-          hipHeight = lerp(28, 52, up);
-          torsoLean = lerp(0.45, -0.36, up) * f;
-          footL = { x: -24 * f, y: 0 };
-          footR = { x: 26 * f, y: lerp(0, -14, up) };
-          handRTarget = { x: lerp(12, 22, up) * f, y: lerp(18, -50, up) };
-          handLTarget = { x: -22 * f, y: 10 };
-          headWhip = -0.32 * f;
-        } else {
-          const land = easeOutExpo(Math.min(1, (elapsed - 3.95) / 0.3));
-          hipHeight = lerp(52, 34, land);
-          torsoLean = lerp(-0.36, 0.24, land) * f;
-          footL = { x: -32 * f, y: 0 };
-          footR = { x: 34 * f, y: 0 };
-          handRTarget = { x: 32 * f, y: -12 };
-          handLTarget = { x: 20 * f, y: -4 };
-        }
+        const land = easeOutExpo(Math.min(1, (elapsed - 4.95) / 0.75));
+        hipHeight = lerp(44, 40, land);
+        torsoLean = lerp(-0.04, 0.08, land) * f;
+        footL = { x: lerp(-12, -22, land) * f, y: lerp(-4, 0, land) };
+        footR = { x: lerp(14, 24, land) * f, y: lerp(-8, 0, land) };
+        handRTarget = { x: lerp(14, 20, land) * f, y: lerp(12, 4, land) };
+        handLTarget = { x: lerp(-14, -16, land) * f, y: lerp(12, 6, land) };
       }
     } else if (isVoid) {
       // ABYSSAL ECLIPSE SOVEREIGN (4.5s)
