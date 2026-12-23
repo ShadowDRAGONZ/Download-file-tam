@@ -5454,3 +5454,32 @@ test('99. Azure Rework Part 3 (Base S2 Instant Mid-Air Drop): Re-pressing Skill 
   assert.equal(sim.player.azureBaseS2Phase, 'none', 'Base S2 must reset cleanly after instant drop recovery');
   assert.equal(sim.player.grounded, true, 'Azure must end grounded');
 });
+
+
+test('100. Azure Rework Part 4 (Camera Centering Fix): Camera Y tracks sky-hovering Azure cleanly above bottom edge in Ult Cutscene & Ult S2', () => {
+  // Part A: 5.8s Ult Cutscene sky hover camera centering
+  const simCut = new DojoSimulation();
+  simCut.selectFighter('azure', true);
+  simCut.setPhase('playing');
+  simCut.player.energy = 100;
+  stepFrames(simCut, 1, { ultimateJustPressed: true });
+  stepFrames(simCut, 210); // t=3.5s (mid-air hover with hands on hips)
+  assert.ok(simCut.player.y < ARENA.FLOOR_Y - 170, 'Azure must be hovering high in Ult Cutscene');
+  assert.ok(
+    simCut.cameraY > simCut.player.y + 20,
+    `Ult Cutscene cameraY (${simCut.cameraY.toFixed(1)}) must stay below airborne Azure (${simCut.player.y.toFixed(1)}) to center character in viewport`
+  );
+
+  // Part B: 15.0s Ult Skill 2 sky hold / dragon coil camera centering
+  const simS2 = new DojoSimulation();
+  simS2.selectFighter('azure', true);
+  simS2.setPhase('playing');
+  simS2.player.awakeningTimer = 10;
+  stepFrames(simS2, 1, { skill2JustPressed: true });
+  stepFrames(simS2, 330); // t=5.5s (dragon_coil sky hold)
+  assert.equal(simS2.azureUltS2.phase, 'dragon_coil', 'Must be in dragon_coil phase at t=5.5s');
+  assert.ok(
+    simS2.cameraY > simS2.player.y + 20,
+    `Ult S2 cameraY (${simS2.cameraY.toFixed(1)}) must stay below airborne Azure (${simS2.player.y.toFixed(1)}) to center character in viewport`
+  );
+});

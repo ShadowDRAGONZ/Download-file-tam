@@ -52,7 +52,7 @@ const manifest = {
   bundleUrl: 'https://crimson-edge.pages.dev/ota-bundle.zip',
   sha256,
   sizeBytes: zipBuffer.length,
-  notes: 'v2.6.0 Crimson Ult S2 Cinema Overhaul: Chiêu cuối Crimson Wall-Pin Execution 15s điện ảnh (hồi chiêu 10s), lửa 4 lớp hữu cơ + máu vòng cung, 8 âm thanh Foley + nhạc thích ứng 2-bar, cùng toàn bộ rework Crimson Swordsman (Blood Moon & Phantom Quartet 4 phân thân).',
+  notes: 'v2.7.0 Azure Martial Artist Full Rework: Đại tu toàn bộ Azure — Base Skill 2 nhảy cao + bấm lại trên không giậm tức thì, Ult Cutscene 5.8s Thanh Long thủy mặc, Ult Skill 1 cú đấm rồng uốn lượn hiện đầu rồng mờ dần, Ult Skill 2 Thanh Long Giáng Thiên Cước 15s điện ảnh (125 DMG, tự aim, hồi chiêu 10s), tối ưu camera giữa màn hình và 9 âm thanh Foley 3 lớp.',
 };
 
 fs.writeFileSync(path.join(distDir, 'ota-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');

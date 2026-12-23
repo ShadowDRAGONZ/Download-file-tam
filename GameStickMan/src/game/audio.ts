@@ -560,6 +560,46 @@ export class ProceduralAudio {
         this.playTone(now, 'sawtooth', 180 * pitchJitter, 42, 0.16, 0.18 * gainJitter);
         this.playHighPassSnap(now + 0.02, 0.045, 4200 * pitchJitter, 0.20 * gainJitter);
         break;
+      case 'azure_ult_charge':
+        this.playTone(now, 'sine', 96 * pitchJitter, 185, 0.55, 0.36 * gainJitter);
+        this.playWhoosh(now, 0.52, 320 * pitchJitter, 1900, 0.34 * gainJitter);
+        this.playMetallicRing(now + 0.08, 720 * pitchJitter, 0.42, 0.16 * gainJitter);
+        break;
+      case 'azure_ult_stomp_shatter':
+        this.duckMusic(now, 0.85, 0.30);
+        this.playTone(now, 'sine', 148 * pitchJitter, 20, 0.52, 0.78 * gainJitter);
+        this.playTone(now, 'sawtooth', 92 * pitchJitter, 22, 0.38, 0.34 * gainJitter);
+        this.playWhoosh(now, 0.40, 1400 * pitchJitter, 95, 0.62 * gainJitter);
+        this.playHighPassSnap(now, 0.04, 2400 * pitchJitter, 0.30 * gainJitter);
+        break;
+      case 'azure_dragon_summon':
+        this.duckMusic(now, 1.15, 0.28);
+        this.playTone(now, 'sawtooth', 145 * pitchJitter, 62, 0.72, 0.42 * gainJitter);
+        this.playTone(now, 'sine', 220 * pitchJitter, 78, 0.82, 0.58 * gainJitter);
+        this.playWhoosh(now, 0.68, 2800 * pitchJitter, 340, 0.54 * gainJitter);
+        this.playMetallicRing(now + 0.05, 1120 * pitchJitter, 0.65, 0.24 * gainJitter);
+        break;
+      case 'azure_dragon_punch_fire':
+        this.playTone(now, 'sine', 180 * pitchJitter, 38, 0.36, 0.64 * gainJitter);
+        this.playTone(now, 'sawtooth', 260 * pitchJitter, 72, 0.28, 0.30 * gainJitter);
+        this.playWhoosh(now, 0.32, 3600 * pitchJitter, 420, 0.56 * gainJitter);
+        this.playMetallicRing(now, 960 * pitchJitter, 0.32, 0.22 * gainJitter);
+        break;
+      case 'azure_ult_dive_rend':
+        this.duckMusic(now, 0.75, 0.34);
+        this.playWhoosh(now, 0.58, 4400 * pitchJitter, 240, 0.66 * gainJitter);
+        this.playTone(now, 'sine', 340 * pitchJitter, 46, 0.46, 0.52 * gainJitter);
+        this.playTone(now, 'sawtooth', 195 * pitchJitter, 38, 0.34, 0.28 * gainJitter);
+        this.playHighPassSnap(now + 0.03, 0.06, 4800 * pitchJitter, 0.28 * gainJitter);
+        break;
+      case 'azure_ult_tornado_boom':
+        this.duckMusic(now, 1.6, 0.22);
+        this.playTone(now, 'sine', 135 * pitchJitter, 18, 0.92, 0.84 * gainJitter);
+        this.playTone(now, 'sawtooth', 84 * pitchJitter, 20, 0.68, 0.38 * gainJitter);
+        this.playWhoosh(now, 1.15, 2400 * pitchJitter, 160, 0.72 * gainJitter);
+        this.playMetallicRing(now + 0.04, 840 * pitchJitter, 0.78, 0.30 * gainJitter);
+        this.playHighPassSnap(now, 0.05, 3200 * pitchJitter, 0.32 * gainJitter);
+        break;
       case 'azure_meteor_impact':
         // 3-layer heroic seismic stomp: crater sub-boom + fractured stone crunch + jade-qi ring
         this.duckMusic(now, 0.65, 0.36);

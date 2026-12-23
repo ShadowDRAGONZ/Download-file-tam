@@ -2591,57 +2591,183 @@ export class DojoRenderer {
     ctx: CanvasRenderingContext2D,
     pts: Array<{ x: number; y: number }>,
     alpha: number,
-    headScale = 1
+    headScale = 1,
+    worldTime = 0
   ): void {
-    if (pts.length < 3 || alpha <= 0.01) return;
+    if (pts.length < 4 || alpha <= 0.01) return;
+    const n = pts.length;
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.globalAlpha = alpha * 0.42;
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 26 * headScale;
+
+    // 1. Soft Jade-Teal Ink-Wash Outer Mist Aura (#8EE7DF -> #38B2AC)
+    ctx.globalAlpha = alpha * 0.30;
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 34 * headScale;
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    for (let i = 1; i < n - 1; i++) {
+      const mx = (pts[i].x + pts[i + 1].x) * 0.5;
+      const my = (pts[i].y + pts[i + 1].y) * 0.5;
+      ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+    }
     ctx.stroke();
 
-    ctx.globalAlpha = alpha * 0.92;
-    ctx.strokeStyle = '#1b4d5c';
-    ctx.lineWidth = 14 * headScale;
+    // 2. Tapered Multi-Segment Body: Deep Obsidian-Ink Underside Shadow (#0F1F26) + Jade-Teal Body (#1B4D5C -> #38B2AC) + Misty White Belly (#E6FAF8)
+    for (let i = 0; i < n - 1; i++) {
+      const frac = i / (n - 1);
+      const taper = Math.sin(Math.min(1, frac * 1.15) * Math.PI * 0.85) * 0.85 + (1 - frac) * 0.45;
+      const segW = Math.max(3, 22 * headScale * taper);
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const dx = p1.x - p0.x;
+      const dy = p1.y - p0.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+
+      // Obsidian ink shadow belly
+      ctx.globalAlpha = alpha * 0.90;
+      ctx.strokeStyle = '#0f1f26';
+      ctx.lineWidth = segW * 1.12;
+      ctx.beginPath();
+      ctx.moveTo(p0.x - nx * 3.2, p0.y - ny * 3.2);
+      ctx.lineTo(p1.x - nx * 3.2, p1.y - ny * 3.2);
+      ctx.stroke();
+
+      // Jade-teal ink body
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.strokeStyle = frac < 0.45 ? '#38b2ac' : '#1b4d5c';
+      ctx.lineWidth = segW * 0.88;
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+
+      // Misty pale jade highlight along upper spine
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.strokeStyle = '#e6faf8';
+      ctx.lineWidth = segW * 0.32;
+      ctx.beginPath();
+      ctx.moveTo(p0.x + nx * (segW * 0.22), p0.y + ny * (segW * 0.22));
+      ctx.lineTo(p1.x + nx * (segW * 0.22), p1.y + ny * (segW * 0.22));
+      ctx.stroke();
+
+      // Hooked wave-like dorsal ridge fins along every 2nd segment
+      if (i >= 1 && i < n - 2 && i % 2 === 1) {
+        const finH = (12 + (1 - frac) * 10) * headScale;
+        ctx.globalAlpha = alpha * 0.86;
+        ctx.fillStyle = '#1b4d5c';
+        ctx.beginPath();
+        ctx.moveTo(p0.x + nx * (segW * 0.35), p0.y + ny * (segW * 0.35));
+        ctx.quadraticCurveTo(
+          p0.x + nx * (segW * 0.45 + finH) - dx * 0.35,
+          p0.y + ny * (segW * 0.45 + finH) - dy * 0.35,
+          p1.x + nx * (segW * 0.3),
+          p1.y + ny * (segW * 0.3)
+        );
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // 3. Signature Golden Constellation Lines & Star Nodes (#F59E0B / #FBBF24) from reference art!
+    ctx.globalAlpha = alpha * 0.88;
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.8 * headScale;
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    for (let i = 2; i < n; i += 2) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
     ctx.stroke();
+    ctx.fillStyle = '#fde68a';
+    for (let i = 0; i < n; i += 2) {
+      ctx.beginPath();
+      ctx.arc(pts[i].x, pts[i].y, (i === 0 ? 3.8 : 2.6) * headScale, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    ctx.globalAlpha = alpha * 0.85;
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-    ctx.stroke();
+    // 4. Calligraphic Amber-Orange Flame/Qi Wisps (#FB923C) drifting off the coils!
+    ctx.globalAlpha = alpha * 0.82;
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 2.6 * headScale;
+    for (let i = 2; i < n - 2; i += 3) {
+      const side = i % 2 === 0 ? 1 : -1;
+      const sway = Math.sin(worldTime * 11 + i * 1.4) * 10;
+      const wx = pts[i].x + side * (22 * headScale);
+      const wy = pts[i].y + sway;
+      ctx.beginPath();
+      ctx.moveTo(wx, wy);
+      ctx.quadraticCurveTo(wx + side * 14, wy - 14, wx + side * 6, wy - 28 * headScale);
+      ctx.stroke();
+    }
 
+    // 5. Fierce Ink-Wash Thanh Long Head (Branching Black Deer Antlers, Flowing Jade Mane/Whiskers & Ice-Cyan Eyes)
     const head = pts[0];
     const neck = pts[1];
     const ang = Math.atan2(head.y - neck.y, head.x - neck.x);
     ctx.translate(head.x, head.y);
     ctx.rotate(ang);
+
+    // Flowing cyan-jade mane & twin whiskers
+    ctx.globalAlpha = alpha * 0.86;
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 2.5 * headScale;
+    for (const sgn of [-1, 1]) {
+      const wave = Math.sin(worldTime * 16 + sgn) * 6 * headScale;
+      ctx.beginPath();
+      ctx.moveTo(16 * headScale, sgn * 7 * headScale);
+      ctx.quadraticCurveTo(4 * headScale, sgn * 24 * headScale + wave, -26 * headScale, sgn * 32 * headScale - wave);
+      ctx.stroke();
+    }
+
+    // Branching black deer antlers (#0B1215)
+    ctx.globalAlpha = alpha * 0.96;
+    ctx.strokeStyle = '#0b1215';
+    ctx.lineWidth = 3.2 * headScale;
+    for (const sgn of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(-4 * headScale, sgn * 9 * headScale);
+      ctx.lineTo(-22 * headScale, sgn * 24 * headScale);
+      ctx.lineTo(-34 * headScale, sgn * 20 * headScale);
+      ctx.moveTo(-16 * headScale, sgn * 18 * headScale);
+      ctx.lineTo(-24 * headScale, sgn * 32 * headScale);
+      ctx.stroke();
+    }
+
+    // Sculpted dragon skull & roaring jaw
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = '#38b2ac';
+    ctx.fillStyle = '#0f1f26';
     ctx.beginPath();
-    ctx.moveTo(28 * headScale, 0);
-    ctx.lineTo(-10 * headScale, -16 * headScale);
-    ctx.lineTo(-22 * headScale, 0);
-    ctx.lineTo(-10 * headScale, 16 * headScale);
+    ctx.moveTo(34 * headScale, -2 * headScale);
+    ctx.lineTo(12 * headScale, -16 * headScale);
+    ctx.lineTo(-16 * headScale, -13 * headScale);
+    ctx.lineTo(-24 * headScale, 0);
+    ctx.lineTo(-14 * headScale, 14 * headScale);
+    ctx.lineTo(18 * headScale, 12 * headScale);
+    ctx.lineTo(30 * headScale, 4 * headScale);
+    ctx.lineTo(12 * headScale, 2 * headScale);
     ctx.closePath();
     ctx.fill();
+
+    // Jade-teal upper brow & snout plate
+    ctx.fillStyle = '#38b2ac';
+    ctx.beginPath();
+    ctx.moveTo(32 * headScale, -3 * headScale);
+    ctx.lineTo(10 * headScale, -14 * headScale);
+    ctx.lineTo(-12 * headScale, -9 * headScale);
+    ctx.lineTo(8 * headScale, 1 * headScale);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing Ice-Cyan Dragon Eye (#E0F2FE)
     ctx.fillStyle = '#e0f2fe';
     ctx.beginPath();
-    ctx.arc(6 * headScale, -5 * headScale, 3.5 * headScale, 0, Math.PI * 2);
+    ctx.arc(8 * headScale, -6 * headScale, 3.8 * headScale, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
-
   private drawAzureReworkVfx(ctx: CanvasRenderingContext2D, sim: DojoSimulation): void {
     const t = sim.worldTime;
 
@@ -2731,7 +2857,7 @@ export class DojoRenderer {
           y: actor.y - 45 + dropY + Math.sin(segT) * radY,
         });
       }
-      this.drawAzureDragonSkeleton(ctx, pts, 0.92 * fadeOut, 1.15);
+      this.drawAzureDragonSkeleton(ctx, pts, 0.96 * fadeOut, 1.25, t);
     }
 
     for (let i = 0; i < sim.azureDragonHeadFades.length; i++) {
@@ -2743,21 +2869,60 @@ export class DojoRenderer {
       ctx.save();
       ctx.translate(dh.x, dh.y);
       ctx.scale(dh.facing, 1);
-      ctx.globalAlpha = alpha * 0.85;
-      ctx.fillStyle = '#38bdf8';
+      // Outer jade mist halo
+      ctx.globalAlpha = alpha * 0.35;
+      ctx.fillStyle = '#67e8f9';
       ctx.beginPath();
-      ctx.moveTo(58 * sc, 0);
-      ctx.lineTo(12 * sc, -36 * sc);
-      ctx.lineTo(-42 * sc, -26 * sc);
-      ctx.lineTo(-24 * sc, 0);
-      ctx.lineTo(-42 * sc, 26 * sc);
-      ctx.lineTo(12 * sc, 36 * sc);
+      ctx.ellipse(4 * sc, 0, 68 * sc, 46 * sc, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Branching black deer antlers
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.strokeStyle = '#0b1215';
+      ctx.lineWidth = 4.5 * sc;
+      ctx.lineCap = 'round';
+      for (const sgn of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(-6 * sc, sgn * 18 * sc);
+        ctx.lineTo(-36 * sc, sgn * 48 * sc);
+        ctx.lineTo(-56 * sc, sgn * 40 * sc);
+        ctx.moveTo(-24 * sc, sgn * 36 * sc);
+        ctx.lineTo(-40 * sc, sgn * 60 * sc);
+        ctx.stroke();
+      }
+      // Sculpted obsidian-ink & jade Thanh Long head
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.fillStyle = '#0f1f26';
+      ctx.beginPath();
+      ctx.moveTo(64 * sc, -4 * sc);
+      ctx.lineTo(18 * sc, -36 * sc);
+      ctx.lineTo(-34 * sc, -26 * sc);
+      ctx.lineTo(-22 * sc, 0);
+      ctx.lineTo(-34 * sc, 28 * sc);
+      ctx.lineTo(24 * sc, 26 * sc);
+      ctx.lineTo(54 * sc, 10 * sc);
+      ctx.lineTo(18 * sc, 4 * sc);
       ctx.closePath();
       ctx.fill();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#fef08a';
+      ctx.fillStyle = '#38b2ac';
       ctx.beginPath();
-      ctx.arc(18 * sc, -10 * sc, 6 * sc, 0, Math.PI * 2);
+      ctx.moveTo(60 * sc, -5 * sc);
+      ctx.lineTo(16 * sc, -32 * sc);
+      ctx.lineTo(-26 * sc, -18 * sc);
+      ctx.lineTo(12 * sc, 2 * sc);
+      ctx.closePath();
+      ctx.fill();
+      // Golden constellation accent & ice-cyan glowing eye
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2.2 * sc;
+      ctx.beginPath();
+      ctx.moveTo(-24 * sc, -16 * sc);
+      ctx.lineTo(14 * sc, -22 * sc);
+      ctx.lineTo(44 * sc, -6 * sc);
+      ctx.stroke();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#e0f2fe';
+      ctx.beginPath();
+      ctx.arc(20 * sc, -12 * sc, 6.5 * sc, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -2778,7 +2943,7 @@ export class DojoRenderer {
           y: actor.y - 30 + Math.sin(ang) * (radius * 0.45) - (9 - i) * 7,
         });
       }
-      this.drawAzureDragonSkeleton(ctx, pts, 0.95, 1.35);
+      this.drawAzureDragonSkeleton(ctx, pts, 0.98, 1.45, t);
     } else if (az.phase === 'dive_rend') {
       ctx.save();
       const ang = Math.atan2(az.targetY - actor.y, az.targetX - actor.x);
@@ -2822,7 +2987,7 @@ export class DojoRenderer {
           y: ARENA.FLOOR_Y - 24 - frac * height,
         });
       }
-      this.drawAzureDragonSkeleton(ctx, pts, 0.95 * fade, 1.45);
+      this.drawAzureDragonSkeleton(ctx, pts, 0.98 * fade, 1.55, t);
     }
   }
 
