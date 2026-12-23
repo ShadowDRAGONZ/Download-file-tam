@@ -52,7 +52,7 @@ const manifest = {
   bundleUrl: 'https://crimson-edge.pages.dev/ota-bundle.zip',
   sha256,
   sizeBytes: zipBuffer.length,
-  notes: 'Gói 2 Elemental VFX Overhaul: Lửa cột dung nham đẩy nhiệt + khói cuộn nhiều lớp, sét phân nhánh stepped-leader 30Hz, kiếm khí & thương hư không sắc cạnh, tia năng lượng xoắn ốc không còn hình chữ nhật phẳng.',
+  notes: 'v2.6.0 Crimson Ult S2 Cinema Overhaul: Chiêu cuối Crimson Wall-Pin Execution 15s điện ảnh (hồi chiêu 10s), lửa 4 lớp hữu cơ + máu vòng cung, 8 âm thanh Foley + nhạc thích ứng 2-bar, cùng toàn bộ rework Crimson Swordsman (Blood Moon & Phantom Quartet 4 phân thân).',
 };
 
 fs.writeFileSync(path.join(distDir, 'ota-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
