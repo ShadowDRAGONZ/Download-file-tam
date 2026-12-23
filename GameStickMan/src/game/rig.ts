@@ -3587,28 +3587,6 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
           swordAngle = f === 1 ? -2.1 : Math.PI + 2.1;
         }
       }
-    } else if (fighter.awakeningTimer > 0) {
-      // Awakened Crimson: Crimson Meteor Descent — vaults skyward then plunges down with giant flaming sword!
-      if (progress < 0.32) {
-        const rise = easeOutExpo(progress / 0.32);
-        hipHeight = 44;
-        torsoLean = lerp(0.15, -0.42, rise) * f;
-        footL = { x: -16 * f, y: -18 };
-        footR = { x: 18 * f, y: -12 };
-        handRTarget = { x: -12 * f, y: -38 };
-        handLTarget = { x: -4 * f, y: -34 };
-        swordAngle = f === 1 ? -2.2 : Math.PI + 2.2;
-      } else {
-        const slam = easeOutExpo(Math.min(1, (progress - 0.32) / 0.32));
-        hipHeight = lerp(42, 26, slam);
-        hipOffsetX = lerp(0, 26, slam) * f;
-        torsoLean = lerp(-0.42, 0.84, slam) * f;
-        footL = { x: -32 * f, y: 0 };
-        footR = { x: 36 * f, y: 0 };
-        handRTarget = { x: 38 * f, y: lerp(-34, 22, slam) };
-        handLTarget = { x: 30 * f, y: lerp(-30, 18, slam) };
-        swordAngle = f === 1 ? lerp(-2.2, 0.72, slam) : Math.PI - lerp(-2.2, 0.72, slam);
-      }
     } else if (progress < 0.16) {
       // Base Crimson Rising Crescent
       const coil = easeInOutCubic(progress / 0.16);
@@ -4216,7 +4194,7 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
     }
   }
 
-  // Suspended / Frozen Mid-Air Pose (Dimensional Sever spatial freeze or Singularity Collapse black hole crush)
+  // Suspended / Frozen Mid-Air Pose (Singularity Collapse black hole crush or Kernel Panic)
   if (fighter.suspendedTimer > 0) {
     const tremor = Math.sin(worldTime * 55) * 2.5;
     hipHeight = 46;

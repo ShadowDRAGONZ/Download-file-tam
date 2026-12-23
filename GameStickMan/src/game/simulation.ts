@@ -75,7 +75,6 @@ import {
   type InputState,
   type KineticConeVfx,
   type LockoutGrabState,
-  type MagmaPillarVfx,
   type MoltenScarDecal,
   type ProjectileVfx,
   type RealManCameraFlashState,
@@ -85,7 +84,6 @@ import {
   type RealManLamboVfx,
   type RealManZFeedState,
   type RockDebrisVfx,
-  type SeverZoneVfx,
   type ArenaStageId,
   type FeedbackTier,
   type GroundScorchDecal,
@@ -502,7 +500,6 @@ export class DojoSimulation {
   public horseWhipArcs: HorseWhipArcVfx[] = [];
   public horseNeighWaves: HorseNeighWaveVfx[] = [];
   public horseSplatDecals: HorseSplatDecal[] = [];
-  public severZones: SeverZoneVfx[] = [];
   public crimsonUltS1ActiveSlot: 'player' | 'opponent' | null = null;
   private lastRawDt = 1 / 60;
   public crimsonWallExec: CrimsonWallExecState = {
@@ -531,7 +528,6 @@ export class DojoSimulation {
     yankApplied: false,
     cleaveApplied: false,
   };
-  public magmaPillars: MagmaPillarVfx[] = [];
   public voidRifts: VoidRiftVfx[] = [];
   public fallingBlades: FallingBladeVfx[] = [];
   public vortexes: VortexVfx[] = [];
@@ -1000,36 +996,6 @@ export class DojoSimulation {
         damage: COMBAT_TUNING.ADMIN_CMD_METEOR_DAMAGE,
       });
     }
-    for (let i = 0; i < 4; i++) {
-      this.severZones.push({
-        active: false,
-        owner: 'player',
-        x: 0,
-        y: 0,
-        width: 390,
-        height: 196,
-        life: 0,
-        maxLife: 0.85,
-        shatterDelay: 0.44,
-        shattered: false,
-        damage: COMBAT_TUNING.AWAKENED_CRIMSON_SEVER_DAMAGE,
-        lines: [],
-      });
-    }
-    for (let i = 0; i < 12; i++) {
-      this.magmaPillars.push({
-        active: false,
-        owner: 'player',
-        x: 0,
-        width: 58,
-        maxHeight: 240,
-        delay: 0,
-        life: 0,
-        maxLife: 0.48,
-        hitApplied: false,
-        damage: COMBAT_TUNING.AWAKENED_CRIMSON_MAGMA_DAMAGE,
-      });
-    }
     for (let i = 0; i < 8; i++) {
       this.voidRifts.push({
         active: false,
@@ -1061,7 +1027,7 @@ export class DojoSimulation {
         hitApplied: false,
         impacted: false,
         impactLife: 0,
-        damage: COMBAT_TUNING.AWAKENED_CRIMSON_METEOR_DAMAGE,
+        damage: 0,
       });
     }
     for (let i = 0; i < 6; i++) {
@@ -3085,8 +3051,6 @@ export class DojoSimulation {
       hs.active = false;
       hs.fadeOutTimer = -1;
     }
-    for (const sz of this.severZones) sz.active = false;
-    for (const mp of this.magmaPillars) mp.active = false;
     for (const vr of this.voidRifts) vr.active = false;
     for (const fb of this.fallingBlades) fb.active = false;
     for (const vx of this.vortexes) vx.active = false;
@@ -6918,7 +6882,7 @@ export class DojoSimulation {
       return;
     }
 
-    // 1.5 Dimensional Sever / Singularity Collapse / Kernel Panic / Horse Base S2 Mid-Air Spatial Suspension Lockout
+    // 1.5 Singularity Collapse / Kernel Panic / Horse Base S2 Mid-Air Spatial Suspension Lockout
     if (f.suspendedTimer > 0) {
       f.action = 'hurt';
       f.actionTime += dt;
@@ -7486,12 +7450,6 @@ export class DojoSimulation {
       const wasAirborne = !f.grounded && f.vy > 180;
       const wasMeteorDiving =
         f.fighterId === 'azure' && f.action === 'skill2' && f.diveKickLaunched && !f.hitApplied;
-      const wasCrimsonMeteor =
-        f.fighterId === 'crimson' &&
-        f.awakeningTimer > 0 &&
-        f.action === 'skill2' &&
-        f.diveKickLaunched &&
-        !f.hitApplied;
       const wasAdminHammer =
         f.fighterId === 'admin' &&
         f.action === 'skill2' &&
@@ -7511,9 +7469,6 @@ export class DojoSimulation {
       if (wasMeteorDiving) {
         const opp = f.slot === 'player' ? this.dummy : this.player;
         this.triggerMeteorDiveImpact(f, opp);
-      } else if (wasCrimsonMeteor) {
-        const opp = f.slot === 'player' ? this.dummy : this.player;
-        this.triggerCrimsonMeteorImpact(f, opp);
       } else if (wasAdminHammer) {
         const opp = f.slot === 'player' ? this.dummy : this.player;
         this.triggerAdminTaskTerminateImpact(f, opp);
@@ -13666,56 +13621,6 @@ export class DojoSimulation {
     }
   }
 
-  private triggerCrimsonMeteorImpact(f: FighterState, opp: FighterState): void {
-    f.hitApplied = true;
-    f.vx = 0;
-    f.vy = 0;
-    f.y = ARENA.FLOOR_Y;
-    f.grounded = true;
-    f.squashX = 1.4;
-    f.squashY = 0.65;
-
-    this.soundQueue.push({ type: 'magma_erupt' });
-    this.soundQueue.push({ type: 'stone_slam' });
-    this.addShake(0.96, 0, 1);
-    this.triggerImpactFlash('crimson_black', 2);
-
-    this.spawnStoneCrack('floor', f.x, ARENA.FLOOR_Y, 1.85, true, f.facing);
-    this.spawnMoltenScar(f.x - 210, ARENA.FLOOR_Y + 3, f.x + 210, ARENA.FLOOR_Y + 3, 8.5, 'ground');
-    this.spawnRockDebris(f.x, ARENA.FLOOR_Y - 4, 16, f.facing, 580, true);
-    this.spawnShockwave(f.x, ARENA.FLOOR_Y - 4, 290, '#ff1f44', 7.5, 0.36, 0.38, true);
-    this.spawnShockwave(f.x, ARENA.FLOOR_Y - 4, 210, '#f97316', 5, 0.28, 0.42, true);
-
-    // Direct flaming sword impact hit
-    if (Math.abs(opp.x - f.x) < 175 && Math.abs(opp.y - f.y) < 135) {
-      this.triggerSlowMo(COMBAT_TUNING.SLOWMO_SKILL, true);
-      const dir: 1 | -1 = opp.x >= f.x ? 1 : -1;
-      this.applyHit(f, opp, {
-        damage: COMBAT_TUNING.AWAKENED_CRIMSON_METEOR_DAMAGE,
-        knockbackX: dir * 480,
-        knockbackY: -540,
-        energyGain: 0,
-        hitstop: COMBAT_TUNING.HITSTOP_HEAVY,
-        isHeavy: true,
-        isFinisher: true,
-        piercesBlock: false,
-        impactX: opp.x,
-        impactY: opp.y - 54,
-        slashAngle: Math.PI * 0.5,
-        accentColor: '#ff1f44',
-        hitSound: 'hit_heavy',
-      });
-    }
-
-    // Erupt 5 magma pillars radiating across the arena floor!
-    const offsets = [-220, -110, 0, 110, 220];
-    for (let i = 0; i < COMBAT_TUNING.AWAKENED_CRIMSON_MAGMA_PILLARS; i++) {
-      const px = clamp(f.x + offsets[i], ARENA.LEFT_WALL + 42, ARENA.RIGHT_WALL - 42);
-      const waveDelay = Math.abs(i - 2) * 0.08 + 0.02;
-      this.spawnMagmaPillar(f.slot, px, waveDelay, COMBAT_TUNING.AWAKENED_CRIMSON_MAGMA_DAMAGE);
-    }
-  }
-
   private triggerMeteorDiveImpact(f: FighterState, opp: FighterState): void {
     const isAwakened = f.awakeningTimer > 0;
     f.hitApplied = true;
@@ -13978,103 +13883,6 @@ export class DojoSimulation {
       }
     }
 
-    // 1.2 Dimensional Sever Zones (Awakened Crimson Skill 1 — 12 instantaneous slashes + delayed glass shatter!)
-    for (const sz of this.severZones) {
-      if (!sz.active) continue;
-      sz.life -= dt;
-      const elapsed = sz.maxLife - sz.life;
-      const attacker = sz.owner === 'player' ? this.player : this.dummy;
-      const target = sz.owner === 'player' ? this.dummy : this.player;
-
-      if (!sz.shattered && elapsed >= sz.shatterDelay) {
-        sz.shattered = true;
-        this.soundQueue.push({ type: 'glass_shatter' });
-        this.soundQueue.push({ type: 'ult_finish' });
-        this.triggerImpactFlash('crimson_black', 2);
-        this.addShake(0.92, attacker.facing, 0);
-        this.spawnShockwave(sz.x, sz.y, 260, '#ff1f44', 7, 0.34, 0.72, true);
-        this.spawnSparkBurst(sz.x, sz.y, 18, '#fef08a', 520, 0, Math.PI * 2);
-
-        const inRect =
-          Math.abs(target.x - sz.x) <= sz.width * 0.56 &&
-          Math.abs(target.y - 52 - sz.y) <= sz.height * 0.65;
-        if (inRect) {
-          target.suspendedTimer = 0;
-          this.triggerSlowMo(COMBAT_TUNING.SLOWMO_SKILL, true);
-          this.applyHit(attacker, target, {
-            damage: sz.damage,
-            knockbackX: (target.x >= attacker.x ? 1 : -1) * 760,
-            knockbackY: -440,
-            energyGain: 0,
-            hitstop: COMBAT_TUNING.HITSTOP_HEAVY,
-            isHeavy: true,
-            isFinisher: true,
-            piercesBlock: false,
-            impactX: target.x,
-            impactY: target.y - 54,
-            slashAngle: 0.24,
-            accentColor: '#ff1f44',
-            hitSound: 'hit_heavy',
-            allowParry: false,
-          });
-        }
-      }
-
-      if (sz.life <= 0) {
-        sz.active = false;
-      }
-    }
-
-    // 1.3 Erupting Magma Pillars (Awakened Crimson Skill 2 — Crimson Meteor Descent!)
-    for (const mp of this.magmaPillars) {
-      if (!mp.active) continue;
-      if (mp.delay > 0) {
-        mp.delay -= dt;
-        if (mp.delay <= 0) {
-          this.soundQueue.push({ type: 'magma_erupt' });
-          this.addShake(0.28, 0, -1);
-          this.spawnStoneCrack('floor', mp.x, ARENA.FLOOR_Y, 0.95, true, 1);
-          this.spawnRockDebris(mp.x, ARENA.FLOOR_Y - 4, 5, 1, 380, true);
-          this.spawnShockwave(mp.x, ARENA.FLOOR_Y - 4, 96, '#f97316', 4.2, 0.22, 0.36, false);
-        }
-        continue;
-      }
-
-      mp.life -= dt;
-      if (mp.life <= 0) {
-        mp.active = false;
-        continue;
-      }
-
-      const attacker = mp.owner === 'player' ? this.player : this.dummy;
-      const target = mp.owner === 'player' ? this.dummy : this.player;
-      const t = 1 - mp.life / mp.maxLife;
-      const curH = t < 0.22 ? (t / 0.22) * mp.maxHeight : mp.maxHeight * Math.min(1, mp.life / (mp.maxLife * 0.45));
-
-      if (!mp.hitApplied && t >= 0.08 && t <= 0.65) {
-        const dx = Math.abs(target.x - mp.x);
-        const dy = ARENA.FLOOR_Y - target.y;
-        if (dx < mp.width * 0.72 + 20 && dy <= curH + 24) {
-          mp.hitApplied = true;
-          this.applyHit(attacker, target, {
-            damage: mp.damage,
-            knockbackX: (target.x >= mp.x ? 1 : -1) * 165,
-            knockbackY: -420,
-            energyGain: 0,
-            hitstop: 0.025,
-            isHeavy: false,
-            isFinisher: false,
-            piercesBlock: false,
-            impactX: target.x,
-            impactY: target.y - 54,
-            slashAngle: -Math.PI * 0.5,
-            accentColor: '#f97316',
-            hitSound: 'hit_slash',
-            allowParry: false,
-          });
-        }
-      }
-    }
 
     // 1.4 Void Rift Portals (Awakened Void Skill 1 — 3 spatial portals firing 3 converging shadow spears!)
     for (const vr of this.voidRifts) {
@@ -16052,19 +15860,6 @@ export class DojoSimulation {
         label: 'SPIKE',
       });
     }
-    for (let i = 0; i < this.magmaPillars.length; i++) {
-      const mp = this.magmaPillars[i];
-      if (!mp.active || mp.delay > 0) continue;
-      this.debugHitboxes.push({
-        x: mp.x - mp.width * 0.5,
-        y: ARENA.FLOOR_Y - mp.maxHeight,
-        w: mp.width,
-        h: mp.maxHeight,
-        kind: 'hitbox',
-        owner: mp.owner,
-        label: 'PILLAR',
-      });
-    }
     for (let i = 0; i < this.adminPopupCrushes.length; i++) {
       const pc = this.adminPopupCrushes[i];
       if (!pc.active || pc.phase === 'shatter') continue;
@@ -17149,74 +16944,6 @@ export class DojoSimulation {
         pr.hitApplied = false;
         pr.piercing = piercing;
         pr.damage = damage;
-        return;
-      }
-    }
-  }
-
-  private spawnSeverZone(
-    owner: FighterSlot,
-    x: number,
-    y: number,
-    width: number,
-    height: number,
-    shatterDelay: number,
-    damage: number
-  ): void {
-    for (let i = 0; i < this.severZones.length; i++) {
-      const sz = this.severZones[i];
-      if (!sz.active) {
-        sz.active = true;
-        sz.owner = owner;
-        sz.x = x;
-        sz.y = y;
-        sz.width = width;
-        sz.height = height;
-        sz.maxLife = shatterDelay + 0.42;
-        sz.life = sz.maxLife;
-        sz.shatterDelay = shatterDelay;
-        sz.shattered = false;
-        sz.damage = damage;
-        sz.lines = [];
-        const hw = width * 0.5;
-        const hh = height * 0.5;
-        for (let k = 0; k < COMBAT_TUNING.AWAKENED_CRIMSON_SEVER_SLASHES; k++) {
-          const ang = (k / COMBAT_TUNING.AWAKENED_CRIMSON_SEVER_SLASHES) * Math.PI + (this.rand() - 0.5) * 0.35;
-          const cx = x + (this.rand() - 0.5) * width * 0.52;
-          const cy = y + (this.rand() - 0.5) * height * 0.46;
-          const len = Math.max(hw, hh) * (0.95 + this.rand() * 0.35);
-          sz.lines.push({
-            x1: cx - Math.cos(ang) * len,
-            y1: cy - Math.sin(ang) * len,
-            x2: cx + Math.cos(ang) * len,
-            y2: cy + Math.sin(ang) * len,
-            revealAt: (k / COMBAT_TUNING.AWAKENED_CRIMSON_SEVER_SLASHES) * (shatterDelay * 0.68),
-          });
-        }
-        return;
-      }
-    }
-  }
-
-  private spawnMagmaPillar(
-    owner: FighterSlot,
-    x: number,
-    delay: number,
-    damage: number
-  ): void {
-    for (let i = 0; i < this.magmaPillars.length; i++) {
-      const mp = this.magmaPillars[i];
-      if (!mp.active) {
-        mp.active = true;
-        mp.owner = owner;
-        mp.x = x;
-        mp.width = 58;
-        mp.maxHeight = 230 + this.rand() * 55;
-        mp.delay = delay;
-        mp.maxLife = 0.48;
-        mp.life = mp.maxLife;
-        mp.hitApplied = false;
-        mp.damage = damage;
         return;
       }
     }

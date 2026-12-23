@@ -464,7 +464,7 @@ test('Phase 5 Fix 2A: Exact Balanced Ult Gauge Gains (+2 M1, +5 Finisher, +7 S1,
   assert.equal(sim.player.energy, COMBAT_TUNING.ENERGY_SKILL2_HIT, 'Skill 2 hit must grant +8% energy');
 });
 
-test('Phase 6A: Crimson 4.5s Unskippable 3-Act Awakening Cutscene -> 10s Mode (X-Cross Blitz, Dimensional Sever 12-slash freeze & Meteor Descent + 5 Magma Pillars)', () => {
+test('Phase 6A: Crimson 4.5s Unskippable 3-Act Awakening Cutscene -> 10s Mode (Blood Moon, Phantom Quartet & Wall-Pin Execution)', () => {
   const sim = new DojoSimulation();
   sim.selectFighter('crimson', true);
   sim.setPhase('playing');
