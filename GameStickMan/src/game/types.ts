@@ -225,19 +225,19 @@ export const FIGHTER_ROSTER: Record<FighterId, FighterProfile> = {
       skill1Desc: 'Ranged cyan wind blast that slams targets back',
       skill2Name: 'Meteor Dive Kick',
       skill2Short: 'METEOR',
-      skill2Desc: 'Vaulting diagonal meteor slam shattering stone',
-      ultName: 'Celestial Dragon Overdrive',
-      ultDesc: '4.5s Cinematic -> 10s Dragon Mode: Afterimage Rush, 10,000 Dragon Fist & World-Breaker Stomp',
+      skill2Desc: 'High-jump meteor slam (re-press mid-air for instant drop)',
+      ultName: 'Celestial Dragon Ascension',
+      ultDesc: '5.8s Dragon Ascension -> 10s Mode: 10K Dragon Fist Finisher & 15s Thanh Long Sky-Fall Kick (125 DMG)',
     },
     awakening: {
       kanji: '天龍',
-      title: 'CELESTIAL DRAGON OVERDRIVE',
+      title: 'CELESTIAL DRAGON ASCENSION',
       m1Short: 'RUSH',
       m1Name: 'Dragon Afterimage Rush',
       skill1Short: '10K FIST',
       skill1Name: 'Ten-Thousand Dragon Fist',
-      skill2Short: 'STOMP',
-      skill2Name: 'World-Breaker Stomp',
+      skill2Short: 'DRAGON',
+      skill2Name: 'Thanh Long Sky-Fall Kick',
       auraColor: '#38BDF8',
     },
     theme: {
@@ -2750,6 +2750,12 @@ export interface SoundEvent {
     | 'azure_leap_burst'
     | 'azure_dive_whoosh'
     | 'azure_meteor_impact'
+    | 'azure_ult_charge'
+    | 'azure_ult_stomp_shatter'
+    | 'azure_dragon_summon'
+    | 'azure_dragon_punch_fire'
+    | 'azure_ult_dive_rend'
+    | 'azure_ult_tornado_boom'
     | 'rift_open'
     | 'shadow_spear'
     | 'virabot_launch'
