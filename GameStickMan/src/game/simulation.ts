@@ -8544,7 +8544,7 @@ export class DojoSimulation {
         // Awakened Skill 1 (Azure Rework Part 2): Ten-Thousand Dragon Fist -> 1-Hand Charge -> Undulating Dragon Punch Finisher!
         f.action = 'skill1';
         f.actionTime = 0;
-        f.actionDuration = 1.65;
+        f.actionDuration = 1.85;
         f.skill1Cooldown = COMBAT_TUNING.AWAKENED_SKILL1_COOLDOWN;
         f.hitApplied = false;
         f.azureUltS1Phase = 'barrage';
@@ -11687,49 +11687,77 @@ export class DojoSimulation {
             if (f.barrageShotsLeft <= 0) {
               f.azureUltS1Phase = 'finisher_charge';
               f.azureUltS1Timer = 0;
+              f.hitApplied = false;
               f.vx *= 0.2;
-              this.spawnShockwave(f.x + f.facing * 12, f.y - 98, 120, '#38bdf8', 4.5, 0.24, 1, true);
+              this.soundQueue.push({ type: 'azure_ult_charge' });
+              this.spawnShockwave(f.x - f.facing * 10, f.y - 88, 128, '#5eead4', 4.5, 0.28, 1, true);
+              this.spawnFloorDustPlume(f.x - f.facing * 20, -f.facing, 4, 1.0);
             }
           } else if (f.azureUltS1Phase === 'finisher_charge') {
-            f.vx = approach(f.vx, 0, 1800 * dt);
-            if (f.azureUltS1Timer >= 0.28) {
+            f.vx = approach(f.vx, 0, 1900 * dt);
+            if (this.rand() < 0.45) {
+              const ang = this.rand() * Math.PI * 2;
+              const rad = 36 + this.rand() * 28;
+              const cx = f.x - f.facing * 12;
+              const cy = f.y - 84;
+              this.spawnSpark(
+                cx + Math.cos(ang) * rad,
+                cy + Math.sin(ang) * rad,
+                -Math.cos(ang) * 180,
+                -Math.sin(ang) * 180,
+                2.2,
+                this.rand() < 0.35 ? '#fbbf24' : '#5eead4',
+                0.18,
+                0.9,
+                0,
+                1.2
+              );
+            }
+            if (f.azureUltS1Timer >= 0.30) {
               f.azureUltS1Phase = 'finisher_punch';
               f.azureUltS1Timer = 0;
-              f.vx = f.facing * 320;
-              f.squashX = 1.2;
-              f.squashY = 0.84;
-              const spawnX = f.x + f.facing * 48;
-              const spawnY = f.y - 56;
+              f.hitApplied = false;
+              f.vx = f.facing * 360;
+              f.squashX = 1.18;
+              f.squashY = 0.85;
+              this.spawnFloorDustPlume(f.x - f.facing * 18, -f.facing, 6, 1.3);
+            }
+          } else if (f.azureUltS1Phase === 'finisher_punch') {
+            f.vx = approach(f.vx, 0, 1500 * dt);
+            // Fire undulating Thanh Long dragon at exact punch extension beat (0.05s into punch)
+            if (!f.hitApplied && f.azureUltS1Timer >= 0.05) {
+              f.hitApplied = true;
+              const spawnX = f.x + f.facing * 56;
+              const spawnY = f.y - 58;
               this.spawnProjectile(
                 f.slot,
                 'azure_dragon_punch',
                 spawnX,
                 spawnY,
                 f.facing,
-                1080,
+                960,
                 COMBAT_TUNING.AZURE_ULT_S1_FINISHER_DAMAGE,
-                44,
-                68,
-                '#38bdf8',
-                '#fef08a',
+                48,
+                76,
+                '#2dd4bf',
+                '#fde68a',
                 false,
-                f.facing * 1080,
+                f.facing * 960,
                 0
               );
               this.soundQueue.push({ type: 'azure_dragon_punch_fire' });
-              this.addShake(0.58, f.facing, 0);
-              this.spawnImpactCore(spawnX, spawnY, 0, 1.15, '#38bdf8', '#fef08a', true);
-              this.spawnShockwave(spawnX, spawnY, 165, '#38bdf8', 5.5, 0.26, 1, true);
+              this.addShake(0.64, f.facing, 0);
+              this.spawnImpactCore(spawnX, spawnY, 0, 1.25, '#2dd4bf', '#fde68a', true);
+              this.spawnShockwave(spawnX, spawnY, 185, '#5eead4', 6.0, 0.28, 1, true);
+              this.spawnShockwave(spawnX, spawnY, 118, '#fbbf24', 3.6, 0.22, 1, false);
             }
-          } else if (f.azureUltS1Phase === 'finisher_punch') {
-            f.vx = approach(f.vx, 0, 1400 * dt);
-            if (f.azureUltS1Timer >= 0.14) {
+            if (f.azureUltS1Timer >= 0.16) {
               f.azureUltS1Phase = 'recovery';
               f.azureUltS1Timer = 0;
             }
           } else if (f.azureUltS1Phase === 'recovery') {
-            f.vx = approach(f.vx, 0, 1600 * dt);
-            if (f.azureUltS1Timer >= 0.22) {
+            f.vx = approach(f.vx, 0, 1700 * dt);
+            if (f.azureUltS1Timer >= 0.20) {
               f.azureUltS1Phase = 'none';
               f.azureUltS1Timer = 0;
               f.actionTime = f.actionDuration;
@@ -14096,8 +14124,19 @@ export class DojoSimulation {
       }
       if (pr.kind === 'azure_dragon_punch') {
         const elapsedAge = Math.max(0, pr.maxLife - pr.life);
-        pr.vy = Math.sin(elapsedAge * 18) * 290;
+        pr.vy = Math.sin(elapsedAge * 16) * 230;
         pr.angle = Math.atan2(pr.vy, pr.vx);
+        if (this.rand() < 0.55) {
+          this.spawnInkSmokeTrail(
+            pr.x - pr.facing * (35 + this.rand() * 90),
+            pr.y + (this.rand() - 0.5) * 28,
+            -pr.facing * (70 + this.rand() * 80),
+            (this.rand() - 0.5) * 40,
+            1,
+            '#2dd4bf',
+            13
+          );
+        }
       }
       pr.x += pr.vx * dt;
       pr.y += pr.vy * dt;
@@ -14132,9 +14171,14 @@ export class DojoSimulation {
           const isDragon = pr.kind === 'dragon_head';
           const isDragonPunch = pr.kind === 'azure_dragon_punch';
           if (isDragonPunch) {
-            this.spawnAzureDragonHeadFade(pr.x, pr.y, pr.facing, 0.70, 1.2);
+            this.spawnAzureDragonHeadFade(target.x, target.y - 58, pr.facing, 0.85, 1.55);
             this.soundQueue.push({ type: 'dragon_roar' });
-            this.addShake(0.55, pr.facing, 0);
+            this.addShake(0.78, pr.facing, 0);
+            this.triggerSlowMo(COMBAT_TUNING.SLOWMO_SKILL, true);
+            this.spawnShockwave(target.x, target.y - 54, 240, '#5eead4', 6.5, 0.32, 1, true);
+            this.spawnShockwave(target.x, target.y - 54, 155, '#fbbf24', 4.0, 0.24, 1, false);
+            this.spawnFloorDustPlume(target.x, pr.facing, 7, 1.45);
+            this.spawnImpactCore(target.x, target.y - 54, pr.angle, 1.35, '#2dd4bf', '#fde68a', true);
           }
           const isSpear = pr.kind === 'shadow_spear';
           const isCrescent = pr.kind === 'crimson_crescent' || pr.kind === 'code_crescent';
@@ -14160,19 +14204,19 @@ export class DojoSimulation {
           const isCrescentFinisher = isCrescent && Boolean(pr.isFinisher);
           this.applyHit(attacker, target, {
             damage: pr.damage,
-            knockbackX: hitDir * (isCrescentFinisher ? 760 : isPalm ? 620 : isSpear ? 320 : isMeteor ? 260 : isCrescent ? 240 : 120),
-            knockbackY: isCrescentFinisher ? -370 : isPalm ? -240 : isSpear ? -170 : isMeteor ? -210 : isCrescent ? -90 : -75,
+            knockbackX: hitDir * (isCrescentFinisher ? 760 : isDragonPunch ? 680 : isPalm ? 620 : isSpear ? 320 : isMeteor ? 260 : isCrescent ? 240 : 120),
+            knockbackY: isCrescentFinisher ? -370 : isDragonPunch ? -260 : isPalm ? -240 : isSpear ? -170 : isMeteor ? -210 : isCrescent ? -90 : -75,
             energyGain: isPalm ? COMBAT_TUNING.ENERGY_SKILL1_HIT : isMeteor ? 2 : 0,
-            hitstop: isPalm || isCrescentFinisher ? COMBAT_TUNING.HITSTOP_HEAVY : isDragon ? 0.012 : COMBAT_TUNING.HITSTOP_LIGHT * 0.85,
-            isHeavy: isPalm || isSpear || isMeteor || isCrescentFinisher,
-            isFinisher: isPalm || isCrescentFinisher,
+            hitstop: isPalm || isCrescentFinisher || isDragonPunch ? COMBAT_TUNING.HITSTOP_HEAVY : isDragon ? 0.012 : COMBAT_TUNING.HITSTOP_LIGHT * 0.85,
+            isHeavy: isPalm || isSpear || isMeteor || isCrescentFinisher || isDragonPunch,
+            isFinisher: isPalm || isCrescentFinisher || isDragonPunch,
             piercesBlock: false,
             impactX: target.x,
             impactY: target.y - 54,
             slashAngle: pr.angle,
             accentColor: pr.color,
-            hitSound: isPalm || isDragon ? 'punch_heavy' : isMeteor ? 'virabot_detonate' : isSpear ? 'hit_heavy' : isCodeCrescent ? 'digital_impact' : 'hit_slash',
-            allowParry: !isDragon,
+            hitSound: isPalm || isDragon || isDragonPunch ? 'punch_heavy' : isMeteor ? 'virabot_detonate' : isSpear ? 'hit_heavy' : isCodeCrescent ? 'digital_impact' : 'hit_slash',
+            allowParry: !isDragon && !isDragonPunch,
           });
           if (!pr.piercing) continue;
         }

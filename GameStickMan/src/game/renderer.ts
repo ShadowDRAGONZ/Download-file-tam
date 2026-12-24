@@ -2923,70 +2923,111 @@ export class DojoRenderer {
       });
     }
 
+    // P2 OVERHAUL: 1-Hand Dragon Qi Vortex converging onto Azure's raised charging fist
+    const azureSlots: Array<{ f: FighterState; pose: SkeletonPose }> = [
+      { f: sim.player, pose: sim.playerPose },
+      { f: sim.dummy, pose: sim.dummyPose },
+    ];
+    for (const item of azureSlots) {
+      const af = item.f;
+      if (af.fighterId !== 'azure' || af.action !== 'skill1' || af.azureUltS1Phase !== 'finisher_charge') continue;
+      const chP = Math.min(1, af.azureUltS1Timer / 0.36);
+      const hx = item.pose.handR.x;
+      const hy = item.pose.handR.y;
+      ctx.save();
+      // Soft radial jade-gold qi core at the raised fist
+      const rad = 20 + chP * 30;
+      const g = ctx.createRadialGradient(hx, hy, 2, hx, hy, rad);
+      g.addColorStop(0, `rgba(254, 240, 138, ${(0.75 * chP).toFixed(3)})`);
+      g.addColorStop(0.42, `rgba(94, 234, 212, ${(0.55 * chP).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(13, 36, 48, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(hx, hy, rad, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 4 inward-spiraling tapered ink-jade qi ribbons converging into the fist
+      for (let rIdx = 0; rIdx < 4; rIdx++) {
+        const baseAng = t * 11 + rIdx * (Math.PI * 0.5);
+        const rPts: Array<{ x: number; y: number }> = [];
+        for (let s = 0; s <= 7; s++) {
+          const u = s / 7;
+          const dist = (1 - u) * (58 - chP * 14) + 4;
+          const ang = baseAng + u * 2.1;
+          rPts.push({ x: hx + Math.cos(ang) * dist, y: hy + Math.sin(ang) * dist });
+        }
+        drawTaperedRibbon(ctx, rPts, 2.0, 7.5 * chP + 1.5, rIdx % 2 === 0 ? '#5eead4' : '#0f2933', 0.85 * chP);
+      }
+
+      // Orbiting calligraphic amber-orange qi wisps around charging fist
+      for (let w = 0; w < 3; w++) {
+        const wang = t * 9 + w * 2.09;
+        drawCalligraphicQiWisp(
+          ctx,
+          hx + Math.cos(wang) * (24 + (1 - chP) * 18),
+          hy + Math.sin(wang) * (24 + (1 - chP) * 18),
+          wang + Math.PI * 0.5,
+          22 + chP * 12,
+          4.2,
+          0.9 * chP
+        );
+      }
+      ctx.restore();
+    }
+
+    // P2 OVERHAUL: Real v4 Roaring Thanh Long Head Closeup on Ult S1 Finisher Hit (NO geometric polygon / mắt giun!)
     for (let i = 0; i < sim.azureDragonHeadFades.length; i++) {
       const dh = sim.azureDragonHeadFades[i];
       if (!dh.active) continue;
       const p = Math.min(1, dh.age / Math.max(0.01, dh.maxAge));
-      const alpha = (1 - p) * (1 - p);
-      const sc = dh.scale * (0.9 + p * 0.45);
+      const punchIn = 1 - Math.pow(1 - Math.min(1, p / 0.16), 3);
+      const fadeOut = p < 0.28 ? 1 : Math.pow(1 - (p - 0.28) / 0.72, 1.5);
+      const alpha = Math.max(0, Math.min(1, fadeOut));
+      const sc = dh.scale * (0.78 + punchIn * 0.42 + p * 0.26);
+      const headAngle = dh.facing === 1 ? -0.06 : Math.PI + 0.06;
+      const lungeX = dh.x + dh.facing * (p * 34);
+
       ctx.save();
-      ctx.translate(dh.x, dh.y);
-      ctx.scale(dh.facing, 1);
-      // Outer jade mist halo
-      ctx.globalAlpha = alpha * 0.35;
-      ctx.fillStyle = '#67e8f9';
-      ctx.beginPath();
-      ctx.ellipse(4 * sc, 0, 68 * sc, 46 * sc, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Branching black deer antlers
-      ctx.globalAlpha = alpha * 0.92;
-      ctx.strokeStyle = '#0b1215';
-      ctx.lineWidth = 4.5 * sc;
-      ctx.lineCap = 'round';
-      for (const sgn of [-1, 1]) {
-        ctx.beginPath();
-        ctx.moveTo(-6 * sc, sgn * 18 * sc);
-        ctx.lineTo(-36 * sc, sgn * 48 * sc);
-        ctx.lineTo(-56 * sc, sgn * 40 * sc);
-        ctx.moveTo(-24 * sc, sgn * 36 * sc);
-        ctx.lineTo(-40 * sc, sgn * 60 * sc);
-        ctx.stroke();
+      // Ink-jade wind burst ribbons sweeping back behind the roaring dragon head
+      for (let k = 0; k < 5; k++) {
+        const spread = (k - 2) * 0.28;
+        const rPts: Array<{ x: number; y: number }> = [];
+        for (let s = 0; s <= 6; s++) {
+          const u = s / 6;
+          const dist = 18 * sc + u * (95 + p * 55) * sc;
+          const ang = (dh.facing === 1 ? Math.PI : 0) + spread + Math.sin(u * 4 + k) * 0.12;
+          rPts.push({ x: lungeX + Math.cos(ang) * dist, y: dh.y + Math.sin(ang) * dist });
+        }
+        drawTaperedRibbon(ctx, rPts, 9 * sc, 1.5, k % 2 === 0 ? '#2dd4bf' : '#0b1e28', alpha * 0.65);
       }
-      // Sculpted obsidian-ink & jade Thanh Long head
-      ctx.globalAlpha = alpha * 0.95;
-      ctx.fillStyle = '#0f1f26';
-      ctx.beginPath();
-      ctx.moveTo(64 * sc, -4 * sc);
-      ctx.lineTo(18 * sc, -36 * sc);
-      ctx.lineTo(-34 * sc, -26 * sc);
-      ctx.lineTo(-22 * sc, 0);
-      ctx.lineTo(-34 * sc, 28 * sc);
-      ctx.lineTo(24 * sc, 26 * sc);
-      ctx.lineTo(54 * sc, 10 * sc);
-      ctx.lineTo(18 * sc, 4 * sc);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#38b2ac';
-      ctx.beginPath();
-      ctx.moveTo(60 * sc, -5 * sc);
-      ctx.lineTo(16 * sc, -32 * sc);
-      ctx.lineTo(-26 * sc, -18 * sc);
-      ctx.lineTo(12 * sc, 2 * sc);
-      ctx.closePath();
-      ctx.fill();
-      // Golden constellation accent & ice-cyan glowing eye
-      ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 2.2 * sc;
-      ctx.beginPath();
-      ctx.moveTo(-24 * sc, -16 * sc);
-      ctx.lineTo(14 * sc, -22 * sc);
-      ctx.lineTo(44 * sc, -6 * sc);
-      ctx.stroke();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#e0f2fe';
-      ctx.beginPath();
-      ctx.arc(20 * sc, -12 * sc, 6.5 * sc, 0, Math.PI * 2);
-      ctx.fill();
+
+      // Calligraphic amber-orange qi sparks bursting out on roar
+      for (let w = 0; w < 4; w++) {
+        const wang = (dh.facing === 1 ? 0 : Math.PI) + (w - 1.5) * 0.52;
+        const wdist = (32 + p * 78) * sc;
+        drawCalligraphicQiWisp(
+          ctx,
+          lungeX + Math.cos(wang) * wdist,
+          dh.y + Math.sin(wang) * wdist,
+          wang,
+          30 * sc,
+          5.2 * sc,
+          alpha * 0.9
+        );
+      }
+
+      // Full sculpted v4 Thanh Long roaring dragon head closeup
+      drawThanhLongHeadCloseup(
+        ctx,
+        lungeX,
+        dh.y,
+        headAngle,
+        sc,
+        alpha * 0.98,
+        t,
+        dh.facing < 0,
+        0.95 - p * 0.35
+      );
       ctx.restore();
     }
 
@@ -7612,80 +7653,121 @@ export class DojoRenderer {
     }
 
     if (proj.kind === 'dragon_head') {
-      // Azure Ten-Thousand Dragon Fist roaring spectral blue-white dragon head projectile
+      // P2 POLISH: Rapid-fire Dragon-Qi Martial Fist / Air-Blast (crisp shock-fist + subtle dragon-qi wisps, reserving full Thanh Long for the finisher!)
       ctx.rotate(proj.angle);
-      const pulse = 0.92 + Math.sin(worldTime * 42) * 0.08;
+      const pulse = 0.94 + Math.sin(worldTime * 44 + proj.x * 0.03) * 0.06;
 
-      ctx.globalAlpha = alpha * 0.45;
-      ctx.fillStyle = '#0284C7';
+      // Tapered ink-cyan slipstream wake trailing behind the energy fist
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      const wakePts = [
+        { x: r * 0.35, y: 0 },
+        { x: -r * 0.8, y: Math.sin(worldTime * 30 + proj.x * 0.02) * r * 0.12 },
+        { x: -r * 2.0, y: -Math.sin(worldTime * 30 + proj.x * 0.02) * r * 0.14 },
+        { x: -r * 2.9, y: 0 },
+      ];
+      drawTaperedRibbon(ctx, wakePts, r * 0.72, 1.5, '#0c2430', alpha * 0.58);
+      drawTaperedRibbon(ctx, wakePts, r * 0.42, 1.0, '#38bdf8', alpha * 0.72);
+      ctx.restore();
+
+      // Aerodynamic crescent shock-front (punch air-wave)
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = r * 0.18;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(r * 0.95, 0);
-      ctx.quadraticCurveTo(-r * 0.2, -r * 0.95 * pulse, -r * 1.9, -r * 0.45);
-      ctx.lineTo(-r * 1.35, 0);
-      ctx.lineTo(-r * 1.9, r * 0.45);
-      ctx.quadraticCurveTo(-r * 0.2, r * 0.95 * pulse, r * 0.95, 0);
-      ctx.closePath();
-      ctx.fill();
+      ctx.moveTo(-r * 0.45, -r * 0.62 * pulse);
+      ctx.quadraticCurveTo(r * 0.75, -r * 0.42 * pulse, r * 1.12 * pulse, 0);
+      ctx.quadraticCurveTo(r * 0.75, r * 0.42 * pulse, -r * 0.45, r * 0.62 * pulse);
+      ctx.stroke();
 
+      // Glowing compressed martial qi fist silhouette (knuckle-front dome + tapered back)
+      const fistGrad = ctx.createRadialGradient(r * 0.35, 0, r * 0.08, r * 0.1, 0, r * 0.95);
+      fistGrad.addColorStop(0, '#ffffff');
+      fistGrad.addColorStop(0.35, '#bae6fd');
+      fistGrad.addColorStop(0.75, '#0ea5e9');
+      fistGrad.addColorStop(1, 'rgba(14, 165, 233, 0)');
       ctx.globalAlpha = alpha * 0.92;
-      ctx.fillStyle = proj.color;
+      ctx.fillStyle = fistGrad;
       ctx.beginPath();
-      ctx.moveTo(-r * 0.85, -r * 0.65);
-      ctx.lineTo(r * 0.65, -r * 0.42);
-      ctx.lineTo(r * 1.05, -r * 0.08);
-      ctx.lineTo(r * 0.4, r * 0.08);
-      ctx.lineTo(r * 0.82, r * 0.38);
-      ctx.lineTo(-r * 0.65, r * 0.46);
-      ctx.lineTo(-r * 0.35, 0);
+      ctx.moveTo(r * 0.95 * pulse, -r * 0.16);
+      ctx.quadraticCurveTo(r * 1.08 * pulse, 0, r * 0.95 * pulse, r * 0.16);
+      ctx.quadraticCurveTo(r * 0.3, r * 0.48 * pulse, -r * 0.65, r * 0.28);
+      ctx.quadraticCurveTo(-r * 0.95, 0, -r * 0.65, -r * 0.28);
+      ctx.quadraticCurveTo(r * 0.3, -r * 0.48 * pulse, r * 0.95 * pulse, -r * 0.16);
       ctx.closePath();
       ctx.fill();
 
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = proj.coreColor;
-      ctx.beginPath();
-      ctx.ellipse(r * 0.32, 0, r * 0.48, r * 0.16, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(r * 0.15, -r * 0.2, r * 0.12, 0, Math.PI * 2);
-      ctx.fill();
+      // Subtle hint of dragon-qi amber spark & whisker streak
+      ctx.globalCompositeOperation = 'source-over';
+      drawCalligraphicQiWisp(ctx, -r * 0.75, -r * 0.24, 0.1, r * 0.95, r * 0.12, alpha * 0.65);
 
       ctx.restore();
       return;
     }
 
     if (proj.kind === 'azure_dragon_punch') {
-      ctx.rotate(proj.angle);
-      const pulse = 0.94 + Math.sin(worldTime * 36) * 0.08;
-      ctx.globalAlpha = alpha * 0.72;
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = r * 0.55;
+      // P2 OVERHAUL: Full undulating v4 Thanh Long Ink-Wash Dragon + swirling wind ribbons (source-over so obsidian ink never bleaches!)
+      ctx.globalCompositeOperation = 'source-over';
+      const elapsedAge = Math.max(0, proj.maxLife - proj.life);
+      const dir = proj.facing;
+      const bodyLen = 360;
+      const spinePts: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < 14; i++) {
+        const u = i / 13;
+        const bx = -dir * u * bodyLen;
+        const waveAmp = 14 + u * 34;
+        const by = Math.sin(elapsedAge * 16 - u * Math.PI * 2.45) * waveAmp;
+        spinePts.push({ x: bx, y: by });
+      }
+
+      // 3 swirling tapered wind-qi ribbons enveloping the flying Thanh Long
+      for (let k = 0; k < 3; k++) {
+        const wPts: Array<{ x: number; y: number }> = [];
+        for (let i = 0; i < 12; i++) {
+          const u = i / 11;
+          const bx = -dir * (u * (bodyLen + 55) - 16);
+          const helix = Math.sin(elapsedAge * 20 - u * Math.PI * 3.2 + k * 2.09);
+          const by =
+            Math.sin(elapsedAge * 16 - u * Math.PI * 2.45) * (14 + u * 34) +
+            helix * (30 + u * 18);
+          wPts.push({ x: bx, y: by });
+        }
+        const col = k === 0 ? '#091a24' : k === 1 ? '#2dd4bf' : '#99f6e4';
+        drawTaperedRibbon(ctx, wPts, 11 - k * 2, 1.8, col, alpha * (k === 0 ? 0.68 : 0.74));
+      }
+
+      // Draw full approved v4 Thanh Long Dragon along the undulating spine
+      drawThanhLongDragon(ctx, spinePts, {
+        alpha: alpha * 0.99,
+        baseRadius: 23,
+        headScale: 1.18,
+        time: worldTime,
+        showLimbs: true,
+        showConstellations: true,
+        showQiWisps: true,
+        flipY: dir < 0,
+        jawOpen: 0.90,
+      });
+
+      // Subtle aerodynamic air-cone glint shearing ahead of snout
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = alpha * 0.45;
+      const coneGrad = ctx.createLinearGradient(dir * 68, 0, -dir * 45, 0);
+      coneGrad.addColorStop(0, '#e0f2fe');
+      coneGrad.addColorStop(0.5, '#2dd4bf');
+      coneGrad.addColorStop(1, 'rgba(13, 36, 48, 0)');
+      ctx.strokeStyle = coneGrad;
+      ctx.lineWidth = 4.2;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(r * 0.4, 0);
-      for (let i = 1; i <= 5; i++) {
-        const bx = r * 0.4 - i * r * 0.65;
-        const by = Math.sin(worldTime * 22 - i * 1.1) * r * 0.32;
-        ctx.lineTo(bx, by);
-      }
+      ctx.moveTo(-dir * 38, -42);
+      ctx.quadraticCurveTo(dir * 30, -22, dir * 64, 0);
+      ctx.quadraticCurveTo(dir * 30, 22, -dir * 38, 42);
       ctx.stroke();
-
-      ctx.globalAlpha = alpha * 0.95;
-      ctx.fillStyle = '#0ea5e9';
-      ctx.beginPath();
-      ctx.moveTo(r * 1.35 * pulse, 0);
-      ctx.lineTo(r * 0.35, -r * 0.75 * pulse);
-      ctx.lineTo(-r * 0.65, -r * 0.48);
-      ctx.lineTo(-r * 0.3, 0);
-      ctx.lineTo(-r * 0.65, r * 0.48);
-      ctx.lineTo(r * 0.35, r * 0.75 * pulse);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.arc(r * 0.48, -r * 0.16, r * 0.15, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.restore();
 
       ctx.restore();
       return;

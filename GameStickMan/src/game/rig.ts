@@ -2947,34 +2947,64 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
       }
     } else if (fighter.action === 'skill1') {
       if (fighter.awakeningTimer > 0) {
-        // Awakened Azure: Ten-Thousand Dragon Fist — rapid-fire advancing alternating palm barrage!
+        // P2 OVERHAUL: Continuous 4-phase kinetic chain (barrage -> 1-hand charge -> dragon fist thrust -> smooth recovery, ZERO joint TP!)
         if (fighter.azureUltS1Phase === 'finisher_charge') {
-          const ch = easeOutExpo(Math.min(1, fighter.azureUltS1Timer / 0.28));
-          hipHeight = lerp(32, 36, ch);
-          hipOffsetX = lerp(12, -10, ch) * f;
-          torsoLean = lerp(0.32, -0.26, ch) * f;
-          footL = { x: -30 * f, y: 0 };
-          footR = { x: 28 * f, y: 0 };
-          handRTarget = { x: lerp(22, 8, ch) * f, y: lerp(-8, -56, ch) };
-          handLTarget = { x: -16 * f, y: 12 };
-        } else if (fighter.azureUltS1Phase === 'finisher_punch' || fighter.azureUltS1Phase === 'recovery') {
-          const punch = easeOutExpo(Math.min(1, fighter.azureUltS1Timer / 0.12));
-          hipHeight = 30;
-          hipOffsetX = lerp(-10, 28, punch) * f;
-          torsoLean = lerp(-0.22, 0.58, punch) * f;
-          footL = { x: -36 * f, y: 0 };
-          footR = { x: 38 * f, y: 0 };
-          handRTarget = { x: lerp(8, 54, punch) * f, y: lerp(-50, -8, punch) };
-          handLTarget = { x: -24 * f, y: 14 };
+          const ch = easeInOutCubic(Math.min(1, fighter.azureUltS1Timer / 0.28));
+          const tremor = Math.sin(worldTime * 54) * 1.4 * ch;
+          hipHeight = lerp(32, 28, ch);
+          hipOffsetX = lerp(12, -16, ch) * f;
+          torsoLean = lerp(0.35, -0.24, ch) * f;
+          footL = { x: lerp(-28, -32, ch) * f, y: 0 };
+          footR = { x: lerp(28, 28, ch) * f, y: 0 };
+          // Smooth shoulder-relative arc raising & cocking the right dragon fist high-back
+          const arcLift = Math.sin(ch * Math.PI) * -14;
+          handRTarget = {
+            x: (lerp(24, -18, ch) + tremor) * f,
+            y: lerp(-6, -38, ch) + arcLift + tremor * 0.6,
+          };
+          handLTarget = { x: lerp(18, -14, ch) * f, y: lerp(-2, 10, ch) };
+          headWhip = lerp(0.08, -0.10, ch) * f;
+        } else if (fighter.azureUltS1Phase === 'finisher_punch') {
+          const punch = easeOutExpo(Math.min(1, fighter.azureUltS1Timer / 0.14));
+          // Exact continuation from finisher_charge end pose: hips lead chest -> chest leads fist arc
+          hipHeight = lerp(28, 31, punch);
+          hipOffsetX = lerp(-16, 26, punch) * f;
+          torsoLean = lerp(-0.24, 0.56, punch) * f;
+          footL = { x: lerp(-32, -36, punch) * f, y: 0 };
+          footR = { x: lerp(28, 40, punch) * f, y: 0 };
+          const swingArc = Math.sin(punch * Math.PI) * -12;
+          handRTarget = {
+            x: lerp(-18, 52, punch) * f,
+            y: lerp(-38, -6, punch) + swingArc,
+          };
+          handLTarget = { x: lerp(-14, -26, punch) * f, y: lerp(10, 14, punch) };
+          headWhip = lerp(-0.10, 0.14, punch) * f;
+        } else if (fighter.azureUltS1Phase === 'recovery') {
+          // Dedicated smooth follow-through & recoil back to martial guard (fixes double-punch TP bug!)
+          const rec = easeInOutCubic(Math.min(1, fighter.azureUltS1Timer / 0.20));
+          const overshoot = Math.sin(Math.min(1, rec * 2.2) * Math.PI) * 3.5;
+          hipHeight = lerp(31, 40, rec);
+          hipOffsetX = lerp(26, 4, rec) * f;
+          torsoLean = lerp(0.56, 0.14, rec) * f;
+          footL = { x: lerp(-36, -24, rec) * f, y: 0 };
+          footR = { x: lerp(40, 24, rec) * f, y: 0 };
+          handRTarget = { x: (lerp(52, 20, rec) + overshoot) * f, y: lerp(-6, 4, rec) };
+          handLTarget = { x: lerp(-26, -14, rec) * f, y: lerp(14, 8, rec) };
+          headWhip = lerp(0.14, 0, rec) * f;
         } else {
-          const flurry = Math.sin(worldTime * 48);
-          hipHeight = 31;
-          hipOffsetX = 16 * f;
-          torsoLean = (0.46 + flurry * 0.08) * f;
-          footL = { x: (-28 + flurry * 8) * f, y: 0 };
-          footR = { x: (30 - flurry * 8) * f, y: 0 };
-          handRTarget = { x: (24 + flurry * 24) * f, y: -8 + Math.cos(worldTime * 48) * 10 };
-          handLTarget = { x: (24 - flurry * 24) * f, y: -2 - Math.cos(worldTime * 48) * 10 };
+          // Phase-locked advancing martial barrage with smooth settle into finisher_charge
+          const flurryPhase = fighter.azureUltS1Timer * 44;
+          const settle = fighter.barrageShotsLeft <= 2 ? 0.35 : 1.0;
+          const flurry = Math.sin(flurryPhase) * settle;
+          const cosFlurry = Math.cos(flurryPhase) * settle;
+          hipHeight = 32;
+          hipOffsetX = lerp(12, 16, settle) * f;
+          torsoLean = (0.35 + 0.10 * settle + flurry * 0.08) * f;
+          footL = { x: (-28 + flurry * 7) * f, y: 0 };
+          footR = { x: (28 - flurry * 7) * f, y: 0 };
+          handRTarget = { x: (24 + flurry * 24) * f, y: -6 + cosFlurry * 9 };
+          handLTarget = { x: (18 - flurry * 24) * f, y: -2 - cosFlurry * 9 };
+          headWhip = 0.08 * f;
         }
       } else if (progress < 0.24) {
         // Base Shockwave Palm: Rooted horse stance -> twin blazing palm thrust forward!
