@@ -13889,12 +13889,13 @@ export class DojoSimulation {
         f.skill2Cooldown = COMBAT_TUNING.AZURE_ULT_S2_COOLDOWN;
         az.stompTriggered = true;
         this.soundQueue.push({ type: 'azure_ult_stomp_shatter' });
-        this.spawnFloorDustPlume(f.x - 28, -1, 7, 1.45);
-        this.spawnFloorDustPlume(f.x + 28, 1, 7, 1.45);
-        this.addShake(0.88, 0, 1);
-        this.spawnStoneCrack('floor', f.x, ARENA.FLOOR_Y, 1.85, true, f.facing);
-        this.spawnRockDebris(f.x, ARENA.FLOOR_Y - 4, 18, f.facing, 560, true);
-        this.spawnShockwave(f.x, ARENA.FLOOR_Y - 4, 310, '#38bdf8', 7, 0.38, 0.36, true);
+        this.spawnFloorDustPlume(f.x - 32, -1, 8, 1.6);
+        this.spawnFloorDustPlume(f.x + 32, 1, 8, 1.6);
+        this.addShake(0.95, 0, 1);
+        this.spawnStoneCrack('floor', f.x, ARENA.FLOOR_Y, 2.15, true, f.facing);
+        this.spawnRockDebris(f.x, ARENA.FLOOR_Y - 4, 28, f.facing, 620, true);
+        this.spawnShockwave(f.x, ARENA.FLOOR_Y - 4, 330, '#5eead4', 7.5, 0.40, 0.35, true);
+        this.spawnShockwave(f.x, ARENA.FLOOR_Y - 6, 210, '#fbbf24', 4.2, 0.30, 0.35, false);
       }
       return;
     }

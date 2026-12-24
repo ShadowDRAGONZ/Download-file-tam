@@ -6,11 +6,16 @@
  *  - Delegates native Android download -> SHA-256 verify -> Zip-Slip-safe extract -> WebView reload to OtaUpdaterPlugin
  */
 
-export const APP_VERSION = '2.7.0';
+export const APP_VERSION = '2.7.1';
+export const APP_DISPLAY_VERSION = '2.7.0+';
+
+export function formatDisplayVersion(ver: string): string {
+  return ver === '2.7.1' ? '2.7.0+' : ver;
+}
 
 const TRUSTED_OTA_ORIGIN = 'https://crimson-edge.pages.dev';
 const OTA_MANIFEST_URL = `${TRUSTED_OTA_ORIGIN}/ota-manifest.json`;
-const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:\++|-[0-9A-Za-z.-]+)?$/;
 const SHA256_RE = /^[a-f0-9]{64}$/;
 const MAX_OTA_BYTES = 25 * 1024 * 1024; // 25 MB hard cap
 
@@ -55,12 +60,15 @@ function getNativeOtaPlugin(): NativeOtaPlugin | null {
 }
 
 export function compareSemver(a: string, b: string): number {
-  const pa = a.split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = b.split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+  const plusA = (a.match(/\++$/)?.[0].length) ?? 0;
+  const plusB = (b.match(/\++$/)?.[0].length) ?? 0;
+  const pa = a.replace(/\++$/, '').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/\++$/, '').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
   for (let i = 0; i < 3; i++) {
     const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
     if (diff !== 0) return diff > 0 ? 1 : -1;
   }
+  if (plusA !== plusB) return plusA > plusB ? 1 : -1;
   return 0;
 }
 

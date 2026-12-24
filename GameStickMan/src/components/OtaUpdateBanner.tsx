@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   applyOtaUpdate,
+  formatDisplayVersion,
   type OtaManifest,
   type OtaProgressEvent,
 } from '../game/otaUpdater';
@@ -61,7 +62,7 @@ export const OtaUpdateBanner: React.FC<OtaUpdateBannerProps> = ({
             </h2>
           </div>
           <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#ff2a4b]/20 text-[#ff6b81] border border-[#ff2a4b]/40">
-            v{currentVersion} → v{manifest.version}
+            v{formatDisplayVersion(currentVersion)} → v{formatDisplayVersion(manifest.version)}
           </span>
         </div>
 

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppIntroCutscene } from './components/AppIntroCutscene';
 import { CharacterSelectOverlay } from './components/CharacterSelectOverlay';
 import { OtaUpdateBanner } from './components/OtaUpdateBanner';
-import { APP_VERSION, checkForOtaUpdate, type OtaCheckResult } from './game/otaUpdater';
+import { APP_VERSION, checkForOtaUpdate, formatDisplayVersion, type OtaCheckResult } from './game/otaUpdater';
 import { GameHud } from './components/GameHud';
 import { OrientationOverlay, useOrientationLock } from './components/OrientationGuard';
 import { TouchControls, type TouchInputCallbacks } from './components/TouchControls';
@@ -1290,7 +1290,7 @@ export default function App() {
       {/* 5-Second App Boot Loading & Cinematic Cutscene */}
       {!introDone && (
         <AppIntroCutscene
-          appVersion={otaUpdate?.currentVersion || APP_VERSION}
+          appVersion={formatDisplayVersion(otaUpdate?.currentVersion || APP_VERSION)}
           onComplete={() => setIntroDone(true)}
         />
       )}

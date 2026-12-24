@@ -52,7 +52,7 @@ const manifest = {
   bundleUrl: 'https://crimson-edge.pages.dev/ota-bundle.zip',
   sha256,
   sizeBytes: zipBuffer.length,
-  notes: 'v2.7.0 Azure Martial Artist Full Rework: Đại tu toàn bộ Azure — Base Skill 2 nhảy cao + bấm lại trên không giậm tức thì, Ult Cutscene 5.8s Thanh Long thủy mặc, Ult Skill 1 cú đấm rồng uốn lượn hiện đầu rồng mờ dần, Ult Skill 2 Thanh Long Giáng Thiên Cước 15s điện ảnh (125 DMG, tự aim, hồi chiêu 10s), tối ưu camera giữa màn hình và 9 âm thanh Foley 3 lớp.',
+  notes: 'v2.7.0+ Thanh Long Overhaul: Model Thanh Long thủy mặc v4 chuẩn giải phẫu, đại tu Ult Cutscene 5.8s (nhấc chân -> giậm nứt đất 30 đá văng -> 2 tay chống hông quay mặt -> Thanh Long lao thẳng + lốc xoáy 11 tầng), Ult Skill 1 quyền kình liên hoàn + chưởng Thanh Long v4 uốn lượn bung đầu rồng gầm, Ult Skill 2 Thanh Long Giáng Thiên Cước (không TP khớp, rồng bay thẳng uốn lượn từ sau + lốc xoáy rồng 14 tầng), dọn sạch code thừa.',
 };
 
 fs.writeFileSync(path.join(distDir, 'ota-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');

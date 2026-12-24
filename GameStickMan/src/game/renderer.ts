@@ -2591,187 +2591,7 @@ export class DojoRenderer {
     ctx.restore();
   }
 
-  private drawAzureDragonSkeleton(
-    ctx: CanvasRenderingContext2D,
-    pts: Array<{ x: number; y: number }>,
-    alpha: number,
-    headScale = 1,
-    worldTime = 0
-  ): void {
-    if (pts.length < 4 || alpha <= 0.01) return;
-    const n = pts.length;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
 
-    // 1. Soft Jade-Teal Ink-Wash Outer Mist Aura (#8EE7DF -> #38B2AC)
-    ctx.globalAlpha = alpha * 0.30;
-    ctx.strokeStyle = '#67e8f9';
-    ctx.lineWidth = 34 * headScale;
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < n - 1; i++) {
-      const mx = (pts[i].x + pts[i + 1].x) * 0.5;
-      const my = (pts[i].y + pts[i + 1].y) * 0.5;
-      ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
-    }
-    ctx.stroke();
-
-    // 2. Tapered Multi-Segment Body: Deep Obsidian-Ink Underside Shadow (#0F1F26) + Jade-Teal Body (#1B4D5C -> #38B2AC) + Misty White Belly (#E6FAF8)
-    for (let i = 0; i < n - 1; i++) {
-      const frac = i / (n - 1);
-      const taper = Math.sin(Math.min(1, frac * 1.15) * Math.PI * 0.85) * 0.85 + (1 - frac) * 0.45;
-      const segW = Math.max(3, 22 * headScale * taper);
-      const p0 = pts[i];
-      const p1 = pts[i + 1];
-      const dx = p1.x - p0.x;
-      const dy = p1.y - p0.y;
-      const len = Math.hypot(dx, dy) || 1;
-      const nx = -dy / len;
-      const ny = dx / len;
-
-      // Obsidian ink shadow belly
-      ctx.globalAlpha = alpha * 0.90;
-      ctx.strokeStyle = '#0f1f26';
-      ctx.lineWidth = segW * 1.12;
-      ctx.beginPath();
-      ctx.moveTo(p0.x - nx * 3.2, p0.y - ny * 3.2);
-      ctx.lineTo(p1.x - nx * 3.2, p1.y - ny * 3.2);
-      ctx.stroke();
-
-      // Jade-teal ink body
-      ctx.globalAlpha = alpha * 0.95;
-      ctx.strokeStyle = frac < 0.45 ? '#38b2ac' : '#1b4d5c';
-      ctx.lineWidth = segW * 0.88;
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
-      ctx.stroke();
-
-      // Misty pale jade highlight along upper spine
-      ctx.globalAlpha = alpha * 0.65;
-      ctx.strokeStyle = '#e6faf8';
-      ctx.lineWidth = segW * 0.32;
-      ctx.beginPath();
-      ctx.moveTo(p0.x + nx * (segW * 0.22), p0.y + ny * (segW * 0.22));
-      ctx.lineTo(p1.x + nx * (segW * 0.22), p1.y + ny * (segW * 0.22));
-      ctx.stroke();
-
-      // Hooked wave-like dorsal ridge fins along every 2nd segment
-      if (i >= 1 && i < n - 2 && i % 2 === 1) {
-        const finH = (12 + (1 - frac) * 10) * headScale;
-        ctx.globalAlpha = alpha * 0.86;
-        ctx.fillStyle = '#1b4d5c';
-        ctx.beginPath();
-        ctx.moveTo(p0.x + nx * (segW * 0.35), p0.y + ny * (segW * 0.35));
-        ctx.quadraticCurveTo(
-          p0.x + nx * (segW * 0.45 + finH) - dx * 0.35,
-          p0.y + ny * (segW * 0.45 + finH) - dy * 0.35,
-          p1.x + nx * (segW * 0.3),
-          p1.y + ny * (segW * 0.3)
-        );
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-
-    // 3. Signature Golden Constellation Lines & Star Nodes (#F59E0B / #FBBF24) from reference art!
-    ctx.globalAlpha = alpha * 0.88;
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 1.8 * headScale;
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 2; i < n; i += 2) {
-      ctx.lineTo(pts[i].x, pts[i].y);
-    }
-    ctx.stroke();
-    ctx.fillStyle = '#fde68a';
-    for (let i = 0; i < n; i += 2) {
-      ctx.beginPath();
-      ctx.arc(pts[i].x, pts[i].y, (i === 0 ? 3.8 : 2.6) * headScale, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 4. Calligraphic Amber-Orange Flame/Qi Wisps (#FB923C) drifting off the coils!
-    ctx.globalAlpha = alpha * 0.82;
-    ctx.strokeStyle = '#fb923c';
-    ctx.lineWidth = 2.6 * headScale;
-    for (let i = 2; i < n - 2; i += 3) {
-      const side = i % 2 === 0 ? 1 : -1;
-      const sway = Math.sin(worldTime * 11 + i * 1.4) * 10;
-      const wx = pts[i].x + side * (22 * headScale);
-      const wy = pts[i].y + sway;
-      ctx.beginPath();
-      ctx.moveTo(wx, wy);
-      ctx.quadraticCurveTo(wx + side * 14, wy - 14, wx + side * 6, wy - 28 * headScale);
-      ctx.stroke();
-    }
-
-    // 5. Fierce Ink-Wash Thanh Long Head (Branching Black Deer Antlers, Flowing Jade Mane/Whiskers & Ice-Cyan Eyes)
-    const head = pts[0];
-    const neck = pts[1];
-    const ang = Math.atan2(head.y - neck.y, head.x - neck.x);
-    ctx.translate(head.x, head.y);
-    ctx.rotate(ang);
-
-    // Flowing cyan-jade mane & twin whiskers
-    ctx.globalAlpha = alpha * 0.86;
-    ctx.strokeStyle = '#67e8f9';
-    ctx.lineWidth = 2.5 * headScale;
-    for (const sgn of [-1, 1]) {
-      const wave = Math.sin(worldTime * 16 + sgn) * 6 * headScale;
-      ctx.beginPath();
-      ctx.moveTo(16 * headScale, sgn * 7 * headScale);
-      ctx.quadraticCurveTo(4 * headScale, sgn * 24 * headScale + wave, -26 * headScale, sgn * 32 * headScale - wave);
-      ctx.stroke();
-    }
-
-    // Branching black deer antlers (#0B1215)
-    ctx.globalAlpha = alpha * 0.96;
-    ctx.strokeStyle = '#0b1215';
-    ctx.lineWidth = 3.2 * headScale;
-    for (const sgn of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(-4 * headScale, sgn * 9 * headScale);
-      ctx.lineTo(-22 * headScale, sgn * 24 * headScale);
-      ctx.lineTo(-34 * headScale, sgn * 20 * headScale);
-      ctx.moveTo(-16 * headScale, sgn * 18 * headScale);
-      ctx.lineTo(-24 * headScale, sgn * 32 * headScale);
-      ctx.stroke();
-    }
-
-    // Sculpted dragon skull & roaring jaw
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = '#0f1f26';
-    ctx.beginPath();
-    ctx.moveTo(34 * headScale, -2 * headScale);
-    ctx.lineTo(12 * headScale, -16 * headScale);
-    ctx.lineTo(-16 * headScale, -13 * headScale);
-    ctx.lineTo(-24 * headScale, 0);
-    ctx.lineTo(-14 * headScale, 14 * headScale);
-    ctx.lineTo(18 * headScale, 12 * headScale);
-    ctx.lineTo(30 * headScale, 4 * headScale);
-    ctx.lineTo(12 * headScale, 2 * headScale);
-    ctx.closePath();
-    ctx.fill();
-
-    // Jade-teal upper brow & snout plate
-    ctx.fillStyle = '#38b2ac';
-    ctx.beginPath();
-    ctx.moveTo(32 * headScale, -3 * headScale);
-    ctx.lineTo(10 * headScale, -14 * headScale);
-    ctx.lineTo(-12 * headScale, -9 * headScale);
-    ctx.lineTo(8 * headScale, 1 * headScale);
-    ctx.closePath();
-    ctx.fill();
-
-    // Glowing Ice-Cyan Dragon Eye (#E0F2FE)
-    ctx.fillStyle = '#e0f2fe';
-    ctx.beginPath();
-    ctx.arc(8 * headScale, -6 * headScale, 3.8 * headScale, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
   private drawAzureReworkVfx(ctx: CanvasRenderingContext2D, sim: DojoSimulation): void {
     const t = sim.worldTime;
 
@@ -3034,64 +2854,220 @@ export class DojoRenderer {
     const az = sim.azureUltS2;
     if (!az.active || az.phase === 'none' || az.phase === 'windup') return;
     const actor = az.ownerSlot === 'player' ? sim.player : sim.dummy;
+    const actorPose = az.ownerSlot === 'player' ? sim.playerPose : sim.dummyPose;
 
-    if (az.phase === 'dragon_coil') {
+    if (az.phase === 'stomp_shatter') {
+      // P3 OVERHAUL: Erupting jade-ink ground fissure pillars & earth-qi ribbons around stomping Azure
+      const p = Math.min(1, az.timer / 1.5);
+      const fade = p < 0.75 ? 1 : 1 - (p - 0.75) / 0.25;
+      for (let k = 0; k < 6; k++) {
+        const side = k % 2 === 0 ? 1 : -1;
+        const baseX = actor.x + side * (26 + Math.floor(k / 2) * 34);
+        const h = (85 + (k % 3) * 38) * Math.min(1, az.timer / 0.22);
+        const rPts = [
+          { x: baseX, y: ARENA.FLOOR_Y },
+          { x: baseX + side * 12, y: ARENA.FLOOR_Y - h * 0.45 },
+          { x: baseX + side * (18 + Math.sin(t * 14 + k) * 8), y: ARENA.FLOOR_Y - h },
+        ];
+        drawTaperedRibbon(ctx, rPts, 10, 1.5, k % 2 === 0 ? '#0c2430' : '#2dd4bf', 0.78 * fade);
+      }
+      for (let w = 0; w < 4; w++) {
+        const wx = actor.x + (w - 1.5) * 44;
+        drawCalligraphicQiWisp(ctx, wx, ARENA.FLOOR_Y - 28 - ((t * 95 + w * 26) % 75), -Math.PI * 0.5, 26, 4.5, 0.82 * fade);
+      }
+    } else if (az.phase === 'sky_launch_hold') {
+      // P3 OVERHAUL: Upward sonic ink-jade launch ribbons + chambered kick-leg dragon qi vortex
+      if (az.timer < 0.85) {
+        const fade = 1 - az.timer / 0.85;
+        for (let k = 0; k < 5; k++) {
+          const ox = (k - 2) * 20;
+          const rPts = [
+            { x: actor.x + ox, y: actor.y + 8 },
+            { x: actor.x + ox * 1.3, y: actor.y + 78 },
+            { x: actor.x + ox * 1.7, y: Math.min(ARENA.FLOOR_Y, actor.y + 180) },
+          ];
+          drawTaperedRibbon(ctx, rPts, 8, 1.5, k % 2 === 0 ? '#5eead4' : '#0c2430', 0.72 * fade);
+        }
+      } else {
+        const ch = Math.min(1, (az.timer - 0.85) / 0.8);
+        const fx = actorPose.footR.x;
+        const fy = actorPose.footR.y;
+        for (let rIdx = 0; rIdx < 3; rIdx++) {
+          const baseAng = t * 9 + rIdx * 2.09;
+          const rPts: Array<{ x: number; y: number }> = [];
+          for (let s = 0; s <= 6; s++) {
+            const u = s / 6;
+            const dist = (1 - u) * 52 + 6;
+            rPts.push({ x: fx + Math.cos(baseAng + u * 2.0) * dist, y: fy + Math.sin(baseAng + u * 2.0) * dist });
+          }
+          drawTaperedRibbon(ctx, rPts, 1.8, 6.5 * ch + 1.5, rIdx === 0 ? '#0c2430' : '#5eead4', 0.8 * ch);
+        }
+        drawCalligraphicQiWisp(ctx, fx + az.facing * 18, fy - 12, -0.4 * az.facing, 26, 4.5, 0.85 * ch);
+      }
+    } else if (az.phase === 'dragon_coil') {
+      // P3 OVERHAUL: Approved v4 Thanh Long flies out from BEHIND along a STRAIGHT-ISH gently undulating path (ZERO circling / PowerPoint merge!)
       const dp = az.dragonProgress;
+      const dir = az.facing;
+      const fadeIn = Math.min(1, dp / 0.12);
+      const fadeOut = dp > 0.88 ? Math.max(0, 1 - (dp - 0.88) / 0.12) : 1;
+      const alpha = fadeIn * fadeOut;
+
+      // Head glides cleanly from far behind (-560px) straight past Azure (+210px) along a gentle serpentine wave
+      const glideP = 1 - Math.pow(1 - Math.min(1, dp / 0.78), 2.1);
+      const headX = actor.x + dir * (-540 + glideP * 740);
+      const bodyLen = 420;
       const pts: Array<{ x: number; y: number }> = [];
-      for (let i = 0; i < 18; i++) {
-        const ang = dp * Math.PI * 6 - i * 0.32;
-        const radius = 190 - dp * 75 + i * 5;
-        const behindOffset = (1 - Math.min(1, dp * 2.5)) * (-az.facing * 420);
+      for (let i = 0; i < 15; i++) {
+        const u = i / 14;
+        const bx = headX - dir * u * bodyLen;
+        // Subtle straight-ish gentle undulation + slight downward tilt toward target in final 20%
+        const wave = Math.sin(t * 7.2 - u * Math.PI * 2.15) * (18 + u * 22);
+        const aimDip = Math.max(0, (dp - 0.72) / 0.28) * (1 - u) * 42;
         pts.push({
-          x: actor.x + behindOffset + Math.cos(ang) * radius,
-          y: actor.y - 30 + Math.sin(ang) * (radius * 0.45) - (9 - i) * 7,
+          x: bx,
+          y: actor.y - 46 + wave + aimDip,
         });
       }
-      this.drawAzureDragonSkeleton(ctx, pts, 0.98, 1.45, t);
-    } else if (az.phase === 'dive_rend') {
-      ctx.save();
-      const ang = Math.atan2(az.targetY - actor.y, az.targetX - actor.x);
-      ctx.translate(actor.x, actor.y - 24);
-      ctx.rotate(ang);
-      ctx.globalAlpha = 0.78;
-      ctx.strokeStyle = '#bae6fd';
-      ctx.lineWidth = 4;
-      for (let k = -1; k <= 1; k += 2) {
-        ctx.beginPath();
-        ctx.moveTo(46, 0);
-        ctx.quadraticCurveTo(-40, k * 54, -170, k * 82);
-        ctx.stroke();
+
+      // 4 horizontal wind-qi ribbons streaming along the straight-ish dragon wake
+      for (let k = 0; k < 4; k++) {
+        const wPts: Array<{ x: number; y: number }> = [];
+        for (let i = 0; i < 12; i++) {
+          const u = i / 11;
+          const bx = headX - dir * (u * (bodyLen + 70) - 24);
+          const by =
+            actor.y -
+            46 +
+            Math.sin(t * 7.2 - u * Math.PI * 2.15) * (18 + u * 22) +
+            Math.sin(t * 11 - u * Math.PI * 2.8 + k * 1.57) * (32 + u * 16);
+          wPts.push({ x: bx, y: by });
+        }
+        drawTaperedRibbon(ctx, wPts, 10 - k * 1.6, 1.8, k % 2 === 0 ? '#0c2430' : '#5eead4', alpha * 0.68);
       }
-      ctx.restore();
+
+      // Full approved v4 Thanh Long Dragon (source-over ink wash!)
+      drawThanhLongDragon(ctx, pts, {
+        alpha: 0.99 * alpha,
+        baseRadius: 26,
+        headScale: 1.24,
+        time: t,
+        showLimbs: true,
+        showConstellations: true,
+        showQiWisps: true,
+        flipY: dir < 0,
+        jawOpen: 0.85,
+      });
+
+      // Charged kick-leg qi resonance around Azure's raised foot
+      const fx = actorPose.footR.x;
+      const fy = actorPose.footR.y;
+      drawCalligraphicQiWisp(ctx, fx + dir * 16, fy - 14, -0.3 * dir, 30, 5.0, 0.9 * alpha);
+      drawCalligraphicQiWisp(ctx, fx - dir * 18, fy + 10, 0.4 * dir, 26, 4.5, 0.85 * alpha);
+    } else if (az.phase === 'dive_rend') {
+      // P3 OVERHAUL: Multi-layered ink-jade air-rending Mach sheath + v4 Thanh Long surging alongside Azure's dive kick!
+      const dx = az.targetX - actor.x;
+      const dy = az.targetY - actor.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const ux = dx / dist;
+      const uy = dy / dist;
+      const nx = -uy;
+      const ny = ux;
+
+      // 6 tapered air-rending wind ribbons tearing backward from the diving kick
+      for (let k = 0; k < 6; k++) {
+        const side = k % 2 === 0 ? 1 : -1;
+        const spread = (1 + Math.floor(k / 2)) * 22;
+        const rPts = [
+          { x: actor.x + ux * 54, y: actor.y - 16 + uy * 54 },
+          { x: actor.x - ux * 50 + nx * side * spread * 0.7, y: actor.y - 16 - uy * 50 + ny * side * spread * 0.7 },
+          { x: actor.x - ux * 195 + nx * side * spread * 1.45, y: actor.y - 16 - uy * 195 + ny * side * spread * 1.45 },
+        ];
+        const col = k < 2 ? '#e0f2fe' : k < 4 ? '#2dd4bf' : '#0b1e28';
+        drawTaperedRibbon(ctx, rPts, 11 - Math.floor(k / 2) * 2.2, 1.5, col, 0.82);
+      }
+
+      // Streamlined v4 Thanh Long plunging in lockstep with Azure's dive kick
+      const dPts: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < 12; i++) {
+        const u = i / 11;
+        const sway = Math.sin(t * 20 - u * Math.PI * 2.4) * (10 + u * 22);
+        dPts.push({
+          x: actor.x + ux * (42 - u * 310) + nx * sway,
+          y: actor.y - 18 + uy * (42 - u * 310) + ny * sway,
+        });
+      }
+      drawThanhLongDragon(ctx, dPts, {
+        alpha: 0.96,
+        baseRadius: 22,
+        headScale: 1.16,
+        time: t,
+        showLimbs: true,
+        showConstellations: true,
+        showQiWisps: true,
+        flipY: az.facing < 0,
+        jawOpen: 0.92,
+      });
     } else if (az.phase === 'tornado_impact') {
+      // P3 OVERHAUL: Colossal 14-band Ink-Jade-Gold Dragon Tornado + Spiraling v4 Thanh Long (ZERO flat ellipses!)
       const tp = az.tornadoProgress;
       const fade = tp > 0.78 ? Math.max(0, 1 - (tp - 0.78) / 0.22) : 1;
-      const height = 420 * Math.min(1, tp * 3.5);
-      ctx.save();
-      ctx.globalAlpha = 0.45 * fade;
-      for (let rIdx = 0; rIdx < 10; rIdx++) {
-        const frac = rIdx / 9;
-        const ry = ARENA.FLOOR_Y - 14 - frac * height;
-        const rx = 55 + frac * 145 + Math.sin(t * 14 + rIdx) * 14;
-        ctx.strokeStyle = rIdx % 2 === 0 ? '#38bdf8' : '#fef08a';
-        ctx.lineWidth = 5 - frac * 2;
-        ctx.beginPath();
-        ctx.ellipse(az.targetX, ry, rx, rx * 0.22, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
+      const height = 460 * Math.min(1, tp * 3.8);
 
+      // 14 tapered conical ink-jade-gold tornado bands spiraling upward
+      for (let b = 0; b < 14; b++) {
+        const frac = b / 13;
+        const bandY = ARENA.FLOOR_Y - 10 - frac * height;
+        const coneR = 62 + frac * 175 + Math.sin(t * 10 + b) * 10;
+        const spin = t * (8.5 + b * 0.45) + b * 0.78;
+        const rPts: Array<{ x: number; y: number }> = [];
+        for (let s = 0; s <= 12; s++) {
+          const ang = spin + (s / 12) * Math.PI * 1.42;
+          rPts.push({
+            x: az.targetX + Math.cos(ang) * coneR,
+            y: bandY + Math.sin(ang) * (coneR * 0.22) - s * 2.5,
+          });
+        }
+        const col = b % 3 === 0 ? '#091a24' : b % 3 === 1 ? '#2dd4bf' : '#99f6e4';
+        drawTaperedRibbon(ctx, rPts, 15 - frac * 3.5, 2.2, col, fade * (0.48 + (b % 2) * 0.22));
+      }
+
+      // 8 calligraphic amber-orange qi sparks ascending the tornado wall
+      for (let w = 0; w < 8; w++) {
+        const wang = t * 6.5 + w * 0.785;
+        const h = ((w / 8) + tp * 0.6) % 1 * height;
+        const rad = 75 + (h / Math.max(1, height)) * 165;
+        drawCalligraphicQiWisp(
+          ctx,
+          az.targetX + Math.cos(wang) * rad,
+          ARENA.FLOOR_Y - 24 - h,
+          wang + Math.PI * 0.45,
+          36,
+          6.0,
+          fade * 0.9
+        );
+      }
+
+      // Colossal approved v4 Thanh Long spiraling majestically up the tornado
       const pts: Array<{ x: number; y: number }> = [];
-      for (let i = 0; i < 18; i++) {
-        const frac = Math.max(0, Math.min(1, 0.95 - i * 0.055));
-        const ang = t * 8 - i * 0.45;
-        const rad = 48 + frac * 115;
+      for (let i = 0; i < 16; i++) {
+        const frac = Math.max(0.05, Math.min(0.98, 0.96 - i * 0.058));
+        const ang = t * 5.8 - i * 0.42;
+        const rad = 52 + frac * 130;
         pts.push({
           x: az.targetX + Math.cos(ang) * rad,
-          y: ARENA.FLOOR_Y - 24 - frac * height,
+          y: ARENA.FLOOR_Y - 20 - frac * height,
         });
       }
-      this.drawAzureDragonSkeleton(ctx, pts, 0.98 * fade, 1.55, t);
+      drawThanhLongDragon(ctx, pts, {
+        alpha: 0.99 * fade,
+        baseRadius: 30,
+        headScale: 1.38,
+        time: t,
+        showLimbs: true,
+        showConstellations: true,
+        showQiWisps: true,
+        jawOpen: 0.95,
+      });
     }
   }
 
@@ -4292,120 +4268,6 @@ export class DojoRenderer {
     ctx.restore();
   }
 
-  private drawSpectralBlueDragon(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    baseY: number,
-    facing: 1 | -1,
-    progress: number,
-    worldTime: number
-  ): void {
-    ctx.save();
-    ctx.translate(x, baseY);
-    ctx.scale(facing, 1);
-
-    const rise = 0.35 + progress * 0.65;
-    const wave = Math.sin(worldTime * 14) * 14;
-
-    // 1. Sinuous colossal dragon torso coiling up from ground into sky
-    const drawBody = (width: number, color: string, alpha: number) => {
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-12, 10);
-      ctx.bezierCurveTo(-135, -70 * rise, 145, -160 * rise, -55 + wave, -255 * rise);
-      ctx.quadraticCurveTo(-90 + wave, -320 * rise, 28 + wave * 0.6, -355 * rise);
-      ctx.stroke();
-    };
-
-    drawBody(58, '#0284C7', 0.34 * progress);
-    drawBody(34, '#38BDF8', 0.72 * progress);
-    drawBody(14, '#E0F2FE', 0.95 * progress);
-
-    // 2. Jagged dorsal energy spine spikes along dragon neck
-    ctx.globalAlpha = 0.8 * progress;
-    ctx.fillStyle = '#BAE6FD';
-    const hx = 28 + wave * 0.6;
-    const hy = -355 * rise;
-    for (let i = 0; i < 6; i++) {
-      const f = i / 6;
-      const sx = -45 + f * 65 + wave * 0.5;
-      const sy = (-240 - f * 105) * rise;
-      ctx.beginPath();
-      ctx.moveTo(sx - 8, sy);
-      ctx.lineTo(sx - 28, sy - 22);
-      ctx.lineTo(sx + 8, sy - 10);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // 3. Roaring Dragon Head Silhouette (swept antlers/horns, snarling open jaws, glowing white eyes, whiskers)
-    ctx.save();
-    ctx.translate(hx, hy);
-    ctx.rotate(-0.22);
-
-    // Swept horns
-    ctx.strokeStyle = '#E0F2FE';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(-18, -18);
-    ctx.lineTo(-68, -58);
-    ctx.moveTo(-26, -6);
-    ctx.lineTo(-74, -26);
-    ctx.stroke();
-
-    // Upper roaring snout & skull
-    ctx.fillStyle = '#38BDF8';
-    ctx.globalAlpha = 0.88 * progress;
-    ctx.beginPath();
-    ctx.moveTo(-36, -24);
-    ctx.lineTo(54, -30);
-    ctx.lineTo(74, -8);
-    ctx.lineTo(28, 0);
-    ctx.lineTo(-24, 6);
-    ctx.closePath();
-    ctx.fill();
-
-    // Lower roaring jaw
-    ctx.beginPath();
-    ctx.moveTo(-18, 12);
-    ctx.lineTo(62, 26);
-    ctx.lineTo(36, 38);
-    ctx.lineTo(-28, 26);
-    ctx.closePath();
-    ctx.fill();
-
-    // Incandescent roaring inner mouth flare & fangs
-    ctx.fillStyle = '#FFFFFF';
-    ctx.globalAlpha = 0.96 * progress;
-    ctx.beginPath();
-    ctx.ellipse(26, 10, 26, 10, 0.14, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Fierce glowing white slit eye
-    ctx.beginPath();
-    ctx.moveTo(4, -14);
-    ctx.lineTo(22, -18);
-    ctx.lineTo(14, -8);
-    ctx.closePath();
-    ctx.fill();
-
-    // Flowing celestial dragon whiskers
-    ctx.strokeStyle = '#BAE6FD';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(42, -8);
-    ctx.quadraticCurveTo(92, -32 + wave, 134, -8 - wave * 0.5);
-    ctx.moveTo(36, 18);
-    ctx.quadraticCurveTo(86, 48 - wave, 126, 26 + wave * 0.5);
-    ctx.stroke();
-
-    ctx.restore();
-    ctx.restore();
-  }
 
   private drawVoidShadowWings(
     ctx: CanvasRenderingContext2D,

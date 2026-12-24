@@ -3028,45 +3028,108 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
       }
     } else if (fighter.action === 'skill2') {
       if (fighter.awakeningTimer > 0 || fighter.azureUltS2Phase !== 'none') {
+        // P3 OVERHAUL: Continuous 5-phase kinetic chain (ZERO joint TP, dynamic launch & mid-air chamber!)
+        const t2 = fighter.azureUltS2Timer;
         if (fighter.azureUltS2Phase === 'windup') {
-          const w = easeOutExpo(Math.min(1, fighter.azureUltS2Timer / 0.5));
+          const w = easeInOutCubic(Math.min(1, t2 / 0.48));
           hipHeight = lerp(38, 34, w);
           torsoLean = lerp(0.05, -0.22, w) * f;
           footL = { x: -16 * f, y: 0 };
-          footR = { x: lerp(18, 22, w) * f, y: lerp(0, -38, w) };
-          handRTarget = { x: -18 * f, y: 8 };
-          handLTarget = { x: 20 * f, y: -10 };
+          footR = { x: lerp(18, 24, w) * f, y: lerp(0, -40, w) };
+          handRTarget = { x: lerp(16, -18, w) * f, y: lerp(6, 8, w) };
+          handLTarget = { x: lerp(-14, 20, w) * f, y: lerp(6, -10, w) };
+          headWhip = lerp(0, -0.08, w) * f;
         } else if (fighter.azureUltS2Phase === 'stomp_shatter') {
-          const st = easeOutExpo(Math.min(1, fighter.azureUltS2Timer / 0.2));
-          hipHeight = lerp(34, 24, st);
-          torsoLean = lerp(-0.1, 0.34, st) * f;
-          footL = { x: -28 * f, y: 0 };
-          footR = { x: 30 * f, y: 0 };
-          handRTarget = { x: -24 * f, y: 12 };
-          handLTarget = { x: 26 * f, y: 10 };
-        } else if (fighter.azureUltS2Phase === 'sky_launch_hold' || fighter.azureUltS2Phase === 'dragon_coil') {
-          const pulse = Math.sin(worldTime * 18) * 2;
-          hipHeight = 44;
-          torsoLean = -0.26 * f;
-          footL = { x: -14 * f, y: -12 };
-          footR = { x: 24 * f, y: -44 + pulse };
-          handRTarget = { x: -26 * f, y: -18 - pulse };
-          handLTarget = { x: 26 * f, y: -22 + pulse };
+          if (t2 < 0.16) {
+            // Exact continuation from windup -> forceful stomp impact
+            const st = easeOutExpo(t2 / 0.16);
+            hipHeight = lerp(34, 22, st);
+            torsoLean = lerp(-0.22, 0.40, st) * f;
+            footL = { x: lerp(-16, -26, st) * f, y: 0 };
+            footR = { x: lerp(24, 28, st) * f, y: lerp(-40, 0, st) };
+            handRTarget = { x: lerp(-18, -28, st) * f, y: lerp(8, 14, st) };
+            handLTarget = { x: lerp(20, 28, st) * f, y: lerp(-10, 10, st) };
+            headWhip = lerp(-0.08, 0.14, st) * f;
+          } else {
+            // Coiled crouch holding shattered ground -> spring-loaded launch prep
+            const prep = easeInOutCubic(Math.min(1, Math.max(0, (t2 - 1.1) / 0.4)));
+            const tremor = Math.sin(worldTime * 46) * 0.9;
+            hipHeight = lerp(22, 20, prep) + tremor * 0.3;
+            torsoLean = lerp(0.40, 0.48, prep) * f;
+            footL = { x: -26 * f, y: 0 };
+            footR = { x: 28 * f, y: 0 };
+            handRTarget = { x: -28 * f, y: 14 + tremor * 0.4 };
+            handLTarget = { x: 28 * f, y: 10 - tremor * 0.4 };
+            headWhip = 0.14 * f;
+          }
+        } else if (fighter.azureUltS2Phase === 'sky_launch_hold') {
+          if (t2 < 0.75) {
+            // Dynamic upward martial leap (legs trail cleanly, arms drive downward — NOT stuck in ground/leg-raise!)
+            const lp = easeOutExpo(t2 / 0.75);
+            hipHeight = lerp(20, 46, lp);
+            torsoLean = lerp(0.48, -0.08, lp) * f;
+            footL = { x: lerp(-26, -16, lp) * f, y: lerp(0, -14, lp) };
+            footR = { x: lerp(28, 18, lp) * f, y: lerp(0, -22, lp) };
+            handRTarget = { x: lerp(-28, -22, lp) * f, y: lerp(14, 6, lp) };
+            handLTarget = { x: lerp(28, 24, lp) * f, y: lerp(10, 4, lp) };
+            headWhip = lerp(0.14, -0.06, lp) * f;
+          } else {
+            // Smoothly transition from airborne ascent into elevated Dragon-Guard chambered kick readiness
+            const ch = easeInOutCubic(Math.min(1, (t2 - 0.75) / 0.85));
+            const hoverBreath = Math.sin(worldTime * 6) * 1.4 * ch;
+            hipHeight = lerp(46, 44, ch);
+            torsoLean = lerp(-0.08, -0.22, ch) * f;
+            footL = { x: -16 * f, y: -14 };
+            footR = { x: lerp(18, 26, ch) * f, y: lerp(-22, -42, ch) + hoverBreath };
+            handRTarget = { x: lerp(-22, -28, ch) * f, y: lerp(6, -16, ch) - hoverBreath };
+            handLTarget = { x: lerp(24, 28, ch) * f, y: lerp(4, -18, ch) + hoverBreath };
+            headWhip = -0.08 * f;
+          }
+        } else if (fighter.azureUltS2Phase === 'dragon_coil') {
+          // Mid-air sky-kick charge while Thanh Long glides straight-ish undulating from behind
+          const c = easeInOutCubic(Math.min(1, t2 / 0.65));
+          const pivotIn = easeInOutCubic(Math.min(1, Math.max(0, (t2 - 4.60) / 0.40)));
+          const qiTremor = Math.sin(worldTime * 22) * 1.6;
+          hipHeight = lerp(44, 42, c);
+          torsoLean = lerp(-0.22, -0.34, c) * f;
+          footL = { x: lerp(-16, -18, c) * f, y: lerp(-14, -18, c) };
+          footR = { x: lerp(26, 22, c) * f, y: lerp(-42, -48, c) + qiTremor };
+          handRTarget = { x: lerp(-28, -32, c) * f, y: lerp(-16, -20, c) - qiTremor * 0.6 };
+          handLTarget = { x: lerp(28, 22, c) * f, y: lerp(-18, -24, c) + qiTremor * 0.6 };
+          headWhip = -0.10 * f;
+          wholeBodyRotation = lerp(0, 0.24, pivotIn) * f;
         } else if (fighter.azureUltS2Phase === 'dive_rend') {
-          hipHeight = 38;
-          torsoLean = -0.64 * f;
-          footL = { x: -22 * f, y: -28 };
-          footR = { x: 48 * f, y: 12 };
-          handRTarget = { x: -30 * f, y: -18 };
-          handLTarget = { x: -16 * f, y: -28 };
-          wholeBodyRotation = 0.28 * f;
+          // Exact continuation from dragon_coil -> explosive extended Sky-Rend Dive Kick
+          const d = easeOutExpo(Math.min(1, t2 / 0.22));
+          hipHeight = lerp(42, 38, d);
+          torsoLean = lerp(-0.34, -0.62, d) * f;
+          footL = { x: lerp(-18, -24, d) * f, y: lerp(-18, -28, d) };
+          footR = { x: lerp(22, 50, d) * f, y: lerp(-48, 14, d) };
+          handRTarget = { x: lerp(-32, -30, d) * f, y: lerp(-20, -18, d) };
+          handLTarget = { x: lerp(22, -16, d) * f, y: lerp(-24, -28, d) };
+          headWhip = lerp(-0.10, 0.12, d) * f;
+          wholeBodyRotation = lerp(0.24, 0.34, d) * f;
         } else {
-          hipHeight = 29;
-          torsoLean = 0.28 * f;
-          footL = { x: -32 * f, y: 0 };
-          footR = { x: 34 * f, y: 0 };
-          handRTarget = { x: -26 * f, y: 8 };
-          handLTarget = { x: 28 * f, y: -6 };
+          // tornado_impact: absorb crater landing smoothly -> rise into commanding martial stance
+          if (t2 < 0.22) {
+            const imp = easeOutExpo(t2 / 0.22);
+            hipHeight = lerp(38, 24, imp);
+            torsoLean = lerp(-0.62, 0.36, imp) * f;
+            footL = { x: lerp(-24, -30, imp) * f, y: lerp(-28, 0, imp) };
+            footR = { x: lerp(50, 32, imp) * f, y: lerp(14, 0, imp) };
+            handRTarget = { x: lerp(-30, -26, imp) * f, y: lerp(-18, 10, imp) };
+            handLTarget = { x: lerp(-16, 28, imp) * f, y: lerp(-28, 4, imp) };
+            wholeBodyRotation = lerp(0.34, 0, imp) * f;
+          } else {
+            const rise = easeInOutCubic(Math.min(1, (t2 - 0.22) / 0.65));
+            hipHeight = lerp(24, 38, rise);
+            torsoLean = lerp(0.36, 0.14, rise) * f;
+            footL = { x: lerp(-30, -24, rise) * f, y: 0 };
+            footR = { x: lerp(32, 26, rise) * f, y: 0 };
+            handRTarget = { x: lerp(-26, 20, rise) * f, y: lerp(10, -4, rise) };
+            handLTarget = { x: lerp(28, -18, rise) * f, y: lerp(4, 6, rise) };
+            wholeBodyRotation = 0;
+          }
         }
       } else if (fighter.azureBaseS2Phase === 'startup') {
         // Part 3 Heroic Overhaul: Deep spring-loaded martial crouch (hip leads chest, fists chambered)
