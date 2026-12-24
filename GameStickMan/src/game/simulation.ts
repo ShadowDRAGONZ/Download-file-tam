@@ -4421,65 +4421,77 @@ export class DojoSimulation {
           }
         }
       } else if (actor.fighterId === 'azure') {
-        // AZURE REWORK PART 4: CELESTIAL DRAGON ASCENSION (5.8s) — Centered Sky Camera + Thanh Long Ink-Wash Cinema
+        // P1B OVERHAUL: CELESTIAL DRAGON ASCENSION (5.8s) — 5 kinetic phases, visible stomp + debris, front-facing sky hover, straight sky plunge
         const hoverY = ARENA.FLOOR_Y - 195;
         this.ultCenterX = actor.x;
-        if (elapsed < 2.0) {
-          const p = clamp(elapsed / 2.0, 0, 1);
+        if (elapsed < 1.85) {
+          // Phase 1: Raise leg & gather qi on ground (NO premature Ult aura)
+          const p = clamp(elapsed / 1.85, 0, 1);
           actor.y = ARENA.FLOOR_Y;
           actor.vy = 0;
           actor.grounded = true;
           this.ultCenterY = actor.y;
-          this.cutsceneCamZoom = 1.44 + p * 0.14;
+          this.cutsceneCamZoom = 1.40 + p * 0.12;
+          this.cutsceneCamOffsetX = 0;
+          this.cutsceneCamOffsetY = -18;
+          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.72, dt * 5);
+          if ((this.cutsceneBeatsTriggered & 1) === 0 && elapsed >= 0.30) {
+            this.cutsceneBeatsTriggered |= 1;
+            this.soundQueue.push({ type: 'azure_ult_charge' });
+            this.spawnFloorDustPlume(actor.x - 18, -1, 4, 1.0);
+            this.spawnFloorDustPlume(actor.x + 18, 1, 4, 1.0);
+          }
+        } else if (elapsed < 2.32) {
+          // Phase 2: Weighty stomp drive (1.85-2.02s) -> shatter impact (2.02s) -> coiled crouch hold (2.02-2.32s)
+          actor.y = ARENA.FLOOR_Y;
+          actor.vy = 0;
+          actor.grounded = true;
+          this.ultCenterY = actor.y;
+          this.cutsceneCamZoom = 1.52;
           this.cutsceneCamOffsetX = 0;
           this.cutsceneCamOffsetY = -18;
           this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.80, dt * 5);
-          if ((this.cutsceneBeatsTriggered & 1) === 0 && elapsed >= 0.35) {
-            this.cutsceneBeatsTriggered |= 1;
-            this.soundQueue.push({ type: 'azure_ult_charge' });
-            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 12, 185, '#38bdf8', 5, 0.30, 0.38, true);
-            this.spawnFloorDustPlume(actor.x - 18, -1, 4, 1.1);
-            this.spawnFloorDustPlume(actor.x + 18, 1, 4, 1.1);
+          if ((this.cutsceneBeatsTriggered & 2) === 0 && elapsed >= 2.02) {
+            this.cutsceneBeatsTriggered |= 2;
+            this.soundQueue.push({ type: 'azure_ult_stomp_shatter' });
+            this.addShake(0.92, 0, 1);
+            this.spawnStoneCrack('floor', actor.x, ARENA.FLOOR_Y, 2.05, true, actor.facing);
+            this.spawnRockDebris(actor.x, ARENA.FLOOR_Y - 4, 30, actor.facing, 600, true);
+            this.spawnFloorDustPlume(actor.x - 28, -1, 8, 1.55);
+            this.spawnFloorDustPlume(actor.x + 28, 1, 8, 1.55);
+            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 4, 295, '#5eead4', 6.5, 0.36, 0.34, true);
           }
-        } else if (elapsed < 2.55) {
-          const launchP = clamp((elapsed - 2.0) / 0.55, 0, 1);
+        } else if (elapsed < 2.92) {
+          // Phase 3: Explosive martial push-off & smooth airborne ascent
+          const launchP = clamp((elapsed - 2.32) / 0.60, 0, 1);
           const eased = 1 - Math.pow(1 - launchP, 3);
           actor.y = ARENA.FLOOR_Y - eased * 195;
           actor.vy = 0;
           actor.grounded = false;
           this.ultCenterY = actor.y;
-          this.cutsceneCamZoom = 1.58 - eased * 0.68;
+          this.cutsceneCamZoom = 1.52 - eased * 0.68;
           this.cutsceneCamOffsetX = 0;
-          // Positive offsetY (+56) compensates for renderer's 0.62 floorAnchorRatio so airborne Azure stays DEAD-CENTER!
           this.cutsceneCamOffsetY = -18 + eased * 74;
           this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.84, dt * 5);
-          if ((this.cutsceneBeatsTriggered & 2) === 0) {
-            this.cutsceneBeatsTriggered |= 2;
-            this.soundQueue.push({ type: 'azure_ult_stomp_shatter' });
-            this.addShake(0.84, 0, 1);
-            this.spawnStoneCrack('floor', actor.x, ARENA.FLOOR_Y, 1.75, true, actor.facing);
-            this.spawnRockDebris(actor.x, ARENA.FLOOR_Y - 4, 16, actor.facing, 520, true);
-            this.spawnFloorDustPlume(actor.x - 24, -1, 6, 1.35);
-            this.spawnFloorDustPlume(actor.x + 24, 1, 6, 1.35);
-            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 4, 285, '#38bdf8', 6.5, 0.36, 0.35, true);
-          }
         } else if (elapsed < 4.95) {
-          actor.y = hoverY + Math.sin((elapsed - 2.55) * 3.4) * 3.5;
+          // Phase 4: Front-facing hands-on-hips sky hover; Thanh Long plunges straight down & ignites Ult at t=3.35s
+          actor.y = hoverY + Math.sin((elapsed - 2.92) * 3.2) * 3.5;
           actor.vy = 0;
           actor.grounded = false;
           this.ultCenterY = actor.y;
-          this.cutsceneCamZoom = approach(this.cutsceneCamZoom, 0.88, dt * 3.5);
+          this.cutsceneCamZoom = approach(this.cutsceneCamZoom, 0.84, dt * 3.5);
           this.cutsceneCamOffsetX = 0;
           this.cutsceneCamOffsetY = approach(this.cutsceneCamOffsetY, 56, dt * 4.5);
-          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.72, dt * 4);
-          if ((this.cutsceneBeatsTriggered & 4) === 0 && elapsed >= 2.72) {
+          this.ultDarkenAlpha = approach(this.ultDarkenAlpha, 0.76, dt * 4);
+          if ((this.cutsceneBeatsTriggered & 4) === 0 && elapsed >= 3.35) {
             this.cutsceneBeatsTriggered |= 4;
             this.soundQueue.push({ type: 'azure_dragon_summon' });
-            this.addShake(0.68, 0, 0);
-            this.spawnShockwave(actor.x, actor.y - 45, 340, '#38bdf8', 6.5, 0.40, 1, true);
-            this.spawnShockwave(actor.x, actor.y - 45, 220, '#fef08a', 4.0, 0.32, 1, false);
+            this.addShake(0.75, 0, 0);
+            this.spawnShockwave(actor.x, actor.y - 45, 360, '#5eead4', 6.8, 0.42, 1, true);
+            this.spawnShockwave(actor.x, actor.y - 45, 240, '#fbbf24', 4.2, 0.34, 1, false);
           }
         } else {
+          // Phase 5: Graceful descent & soft landing
           const landP = clamp((elapsed - 4.95) / 0.85, 0, 1);
           const smooth = landP * landP * (3 - 2 * landP);
           actor.y = hoverY + smooth * (ARENA.FLOOR_Y - hoverY);
@@ -4497,7 +4509,7 @@ export class DojoSimulation {
             this.soundQueue.push({ type: 'land' });
             this.spawnFloorDustPlume(actor.x - 16, -1, 4, 1.0);
             this.spawnFloorDustPlume(actor.x + 16, 1, 4, 1.0);
-            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 4, 195, '#38bdf8', 4.5, 0.24, 0.34, false);
+            this.spawnShockwave(actor.x, ARENA.FLOOR_Y - 4, 195, '#5eead4', 4.5, 0.24, 0.34, false);
           }
         }
       } else {

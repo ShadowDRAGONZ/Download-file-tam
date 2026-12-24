@@ -1,5 +1,6 @@
 import { computeQuadrupedPose, computeSkeletonPose, smoothQuadrupedPose } from './rig';
 import { DojoSimulation } from './simulation';
+import { drawThanhLongDragon, drawThanhLongHeadCloseup, drawTaperedRibbon, drawCalligraphicQiWisp } from './azureDragonModel';
 import { drawPhysicistAwakenedAura, drawPhysicistSceneVfx } from './physicistRenderer';
 import {
   ARENA,
@@ -2157,6 +2158,9 @@ export class DojoRenderer {
       if (fighter.fighterId === 'horse') {
         return sim.awakeningCutsceneElapsed >= COMBAT_TUNING.HORSE_AWAKENING_ACT2_END;
       }
+      if (fighter.fighterId === 'azure') {
+        return sim.awakeningCutsceneElapsed >= 3.35;
+      }
       return sim.awakeningCutsceneStage >= 2;
     }
     return fighter.awakeningTimer > 0;
@@ -2840,24 +2844,83 @@ export class DojoRenderer {
     if (
       sim.awakeningCutsceneTimer > 0 &&
       sim.awakeningCutsceneFighterId === 'azure' &&
-      sim.awakeningCutsceneElapsed >= 2.5
+      sim.awakeningCutsceneElapsed >= 2.86 &&
+      sim.awakeningCutsceneElapsed <= 5.43
     ) {
       const actor = sim.awakeningCutsceneSlot === 'opponent' ? sim.dummy : sim.player;
       const el = sim.awakeningCutsceneElapsed;
-      const fadeOut = el > 4.85 ? Math.max(0, 1 - (el - 4.85) / 0.55) : 1;
-      const swoopP = Math.min(1, (el - 2.5) / 0.8);
-      const pts: Array<{ x: number; y: number }> = [];
-      for (let i = 0; i < 16; i++) {
-        const segT = (el - 2.5) * 3.4 - i * 0.22;
-        const radX = 165 * (0.65 + 0.35 * swoopP);
-        const radY = 78;
-        const dropY = (1 - swoopP) * -280;
-        pts.push({
-          x: actor.x + Math.cos(segT) * radX,
-          y: actor.y - 45 + dropY + Math.sin(segT) * radY,
-        });
+      const fadeIn = Math.min(1, (el - 2.86) / 0.16);
+      const fadeOut = el > 4.88 ? Math.max(0, 1 - (el - 4.88) / 0.55) : 1;
+      const masterAlpha = fadeIn * fadeOut;
+
+      // 11-band conical Dragon Ink-Wind Tornado enveloping Azure & the descending Thanh Long
+      const tornadoAlpha = masterAlpha * (el < 3.48 ? Math.min(1, (el - 2.86) / 0.32) : 0.92);
+      if (tornadoAlpha > 0.02) {
+        for (let b = 0; b < 11; b++) {
+          const frac = b / 10;
+          const bandY = actor.y + 70 - frac * 340;
+          const coneR = 68 + frac * 155;
+          const spin = t * (7.5 + b * 0.45) + b * 0.85;
+          const ribbonPts: Array<{ x: number; y: number }> = [];
+          for (let s = 0; s <= 12; s++) {
+            const ang = spin + (s / 12) * Math.PI * 1.45;
+            ribbonPts.push({
+              x: actor.x + Math.cos(ang) * coneR,
+              y: bandY + Math.sin(ang) * (coneR * 0.24) - s * 2.2,
+            });
+          }
+          const col = b % 3 === 0 ? '#0c2430' : b % 3 === 1 ? '#2dd4bf' : '#99f6e4';
+          drawTaperedRibbon(ctx, ribbonPts, 14 - frac * 3, 2.5, col, tornadoAlpha * (0.42 + (b % 2) * 0.18));
+        }
+        // Calligraphic amber-orange qi sparks swirling in tornado
+        for (let w = 0; w < 6; w++) {
+          const ang = t * 5.2 + w * 1.05;
+          const h = (w / 5) * 240;
+          drawCalligraphicQiWisp(
+            ctx,
+            actor.x + Math.cos(ang) * (95 + h * 0.35),
+            actor.y + 20 - h,
+            ang + Math.PI * 0.5,
+            34,
+            5.5,
+            tornadoAlpha * 0.85
+          );
+        }
       }
-      this.drawAzureDragonSkeleton(ctx, pts, 0.96 * fadeOut, 1.25, t);
+
+      // Approved v4 Thanh Long plunging straight down from sky (2.86-3.48s) -> sweeping orbit (3.48-4.95s)
+      const pts: Array<{ x: number; y: number }> = [];
+      const plungeEnd = 3.48;
+      for (let i = 0; i < 14; i++) {
+        const segEl = el - i * 0.042;
+        if (segEl <= plungeEnd) {
+          const p = Math.max(0, Math.min(1, (segEl - 2.86) / (plungeEnd - 2.86)));
+          const easedP = 1 - Math.pow(1 - p, 2.2);
+          const sway = Math.sin(p * Math.PI * 2.2 + i * 0.3) * 32 * (1 - p * 0.35);
+          pts.push({
+            x: actor.x + sway + (1 - easedP) * 28,
+            y: actor.y - 390 + easedP * 365,
+          });
+        } else {
+          const orbT = (segEl - plungeEnd) * 3.1;
+          const radX = 188;
+          const radY = 86;
+          pts.push({
+            x: actor.x + Math.cos(orbT - Math.PI * 0.45) * radX,
+            y: actor.y - 42 + Math.sin(orbT - Math.PI * 0.45) * radY,
+          });
+        }
+      }
+      drawThanhLongDragon(ctx, pts, {
+        alpha: 0.98 * masterAlpha,
+        baseRadius: 27,
+        headScale: 1.24,
+        time: t,
+        showLimbs: true,
+        showConstellations: true,
+        showQiWisps: true,
+        jawOpen: el < 3.65 ? 0.88 : 0.62,
+      });
     }
 
     for (let i = 0; i < sim.azureDragonHeadFades.length; i++) {
@@ -3706,38 +3769,10 @@ export class DojoRenderer {
         ctx.restore();
       }
     } else if (fighterId === 'azure') {
-      // Celestial Dragon Overdrive: midnight cobalt + coiling blue dragon aura + Act III Roaring Spectral Blue Dragon
-      const darken = Math.min(0.8, 0.44 + elapsed * 0.12);
-      ctx.fillStyle = `rgba(3, 10, 22, ${darken.toFixed(3)})`;
+      // P1B OVERHAUL: Atmospheric dark ink-sky backdrop only (NO premature Ult coils, NO green worm rising from floor!)
+      const darken = Math.min(0.78, 0.35 + elapsed * 0.14);
+      ctx.fillStyle = `rgba(3, 10, 20, ${darken.toFixed(3)})`;
       ctx.fillRect(-440, -240, ARENA.WIDTH + 880, 1200);
-
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      // Swirling helical blue dragon-spirit aura coils around fighter
-      const coils = stage >= 2 ? 3 : 2;
-      for (let c = 0; c < coils; c++) {
-        ctx.strokeStyle = c === 0 ? '#38BDF8' : '#E0F2FE';
-        ctx.globalAlpha = 0.55;
-        ctx.lineWidth = c === 0 ? 5.5 : 2.6;
-        ctx.beginPath();
-        for (let step = 0; step <= 20; step++) {
-          const f = step / 20;
-          const ang = sim.worldTime * 11 + f * Math.PI * 4.5 + c * 2.1;
-          const rad = 34 + f * 38;
-          const px = actor.x + Math.cos(ang) * rad;
-          const py = ARENA.FLOOR_Y - f * 210 + Math.sin(ang) * 10;
-          if (step === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.stroke();
-      }
-
-      // Act III: Colossal Roaring Spectral Blue Dragon Silhouette soaring skyward behind uppercut!
-      if (stage === 3) {
-        const riseT = Math.min(1, (elapsed - 3.2) / 0.65);
-        this.drawSpectralBlueDragon(ctx, actor.x, ARENA.FLOOR_Y - 40, actor.facing, riseT, sim.worldTime);
-      }
-      ctx.restore();
     } else if (fighterId === 'void') {
       // Abyssal Eclipse Sovereign: arena lights snuff out into pitch darkness + lunar eclipse halo + space-tear
       const blackout = Math.min(0.95, 0.55 + elapsed * 0.42);

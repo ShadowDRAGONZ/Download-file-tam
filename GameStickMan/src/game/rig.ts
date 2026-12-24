@@ -246,6 +246,7 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
   let hipHeight = 44 + breath * 0.45;
   let torsoLean = fighter.leanAngle;
   let headWhip = 0;
+  let frontFacingBlend = 0;
 
   let footL: Vec2 = { x: -15 * f, y: 0 };
   let footR: Vec2 = { x: 18 * f, y: 0 };
@@ -3826,41 +3827,66 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
         }
       }
     } else if (isAzure) {
-      // AZURE REWORK PART 2: CELESTIAL DRAGON ASCENSION (5.8s)
-      if (elapsed < 2.0) {
-        const raise = easeOutExpo(Math.min(1, elapsed / 0.45));
-        hipHeight = lerp(40, 34, raise) + pulse * 0.25;
-        torsoLean = lerp(0.05, -0.22, raise) * f;
+      // P1B OVERHAUL: 5-phase kinetic chain (ZERO joint TP) + front-facing diamond hands-on-hips
+      if (elapsed < 1.85) {
+        const raise = easeInOutCubic(Math.min(1, elapsed / 0.62));
+        hipHeight = lerp(40, 35, raise) + pulse * 0.22;
+        torsoLean = lerp(0.05, -0.20, raise) * f;
         footL = { x: -16 * f, y: 0 };
-        footR = { x: lerp(18, 22, raise) * f, y: lerp(0, -40, raise) + pulse * 0.4 };
-        handRTarget = { x: -18 * f, y: 10 + pulse * 0.3 };
-        handLTarget = { x: 20 * f, y: -6 - pulse * 0.3 };
-        headWhip = -0.08 * f;
-      } else if (elapsed < 2.55) {
-        const launch = easeOutExpo(Math.min(1, (elapsed - 2.0) / 0.35));
-        hipHeight = lerp(26, 44, launch);
-        torsoLean = lerp(0.32, -0.1, launch) * f;
-        footL = { x: -14 * f, y: lerp(0, -14, launch) };
-        footR = { x: 16 * f, y: lerp(0, -24, launch) };
-        handRTarget = { x: -18 * f, y: 8 };
-        handLTarget = { x: 18 * f, y: 8 };
+        footR = { x: lerp(18, 22, raise) * f, y: lerp(0, -42, raise) + pulse * 0.35 };
+        handRTarget = { x: lerp(16, -16, raise) * f, y: lerp(6, 10, raise) + pulse * 0.25 };
+        handLTarget = { x: lerp(-14, 18, raise) * f, y: lerp(6, -6, raise) - pulse * 0.25 };
+        headWhip = lerp(0, -0.08, raise) * f;
+      } else if (elapsed < 2.02) {
+        const slam = easeOutExpo(Math.min(1, (elapsed - 1.85) / 0.17));
+        hipHeight = lerp(35, 24, slam);
+        torsoLean = lerp(-0.20, 0.36, slam) * f;
+        footL = { x: lerp(-16, -24, slam) * f, y: 0 };
+        footR = { x: lerp(22, 26, slam) * f, y: lerp(-42, 0, slam) };
+        handRTarget = { x: lerp(-16, -26, slam) * f, y: lerp(10, 14, slam) };
+        handLTarget = { x: lerp(18, 26, slam) * f, y: lerp(-6, 10, slam) };
+        headWhip = lerp(-0.08, 0.14, slam) * f;
+      } else if (elapsed < 2.32) {
+        // Visible coiled crouch hold right after stomp shatter
+        const holdP = (elapsed - 2.02) / 0.30;
+        hipHeight = lerp(24, 22, holdP);
+        torsoLean = lerp(0.36, 0.42, holdP) * f;
+        footL = { x: -24 * f, y: 0 };
+        footR = { x: 26 * f, y: 0 };
+        handRTarget = { x: -26 * f, y: 14 };
+        handLTarget = { x: 26 * f, y: 10 };
+        headWhip = 0.14 * f;
+      } else if (elapsed < 2.92) {
+        // Explosive upward martial leap rotating cleanly into front-facing stance
+        const launch = easeInOutCubic(Math.min(1, (elapsed - 2.32) / 0.60));
+        frontFacingBlend = easeInOutCubic(Math.min(1, Math.max(0, (launch - 0.35) / 0.65)));
+        hipHeight = lerp(22, 44, launch);
+        torsoLean = lerp(0.42, 0, launch) * f;
+        footL = { x: lerp(-24 * f, -15, launch), y: lerp(0, -6, launch) };
+        footR = { x: lerp(26 * f, 15, launch), y: lerp(0, -6, launch) };
+        handRTarget = { x: lerp(-26 * f, 8, launch), y: lerp(14, 24, launch) };
+        handLTarget = { x: lerp(26 * f, -8, launch), y: lerp(10, 24, launch) };
+        headWhip = lerp(0.14, 0, launch) * f;
       } else if (elapsed < 4.95) {
-        // Hold mid-air with BOTH HANDS ON HIPS while Dragon orbits!
-        hipHeight = 44;
-        torsoLean = -0.06 * f;
-        footL = { x: -12 * f, y: -4 };
-        footR = { x: 14 * f, y: -8 };
-        handRTarget = { x: 14 * f, y: 12 };
-        handLTarget = { x: -14 * f, y: 12 };
-        headWhip = -0.05 * f;
+        // Front-facing heroic hover: broad shoulders, straight torso, diamond hands-on-hips
+        frontFacingBlend = 1;
+        hipHeight = 44 + Math.sin((elapsed - 2.92) * 3.2) * 1.2;
+        torsoLean = 0;
+        footL = { x: -15, y: -6 };
+        footR = { x: 15, y: -6 };
+        handRTarget = { x: 8, y: 24 };
+        handLTarget = { x: -8, y: 24 };
+        headWhip = 0;
       } else {
-        const land = easeOutExpo(Math.min(1, (elapsed - 4.95) / 0.75));
+        const land = easeInOutCubic(Math.min(1, (elapsed - 4.95) / 0.80));
+        frontFacingBlend = 1 - easeInOutCubic(Math.min(1, land / 0.65));
         hipHeight = lerp(44, 40, land);
-        torsoLean = lerp(-0.04, 0.08, land) * f;
-        footL = { x: lerp(-12, -22, land) * f, y: lerp(-4, 0, land) };
-        footR = { x: lerp(14, 24, land) * f, y: lerp(-8, 0, land) };
-        handRTarget = { x: lerp(14, 20, land) * f, y: lerp(12, 4, land) };
-        handLTarget = { x: lerp(-14, -16, land) * f, y: lerp(12, 6, land) };
+        torsoLean = lerp(0, 0.08 * f, land);
+        footL = { x: lerp(-15, -22 * f, land), y: lerp(-6, 0, land) };
+        footR = { x: lerp(15, 24 * f, land), y: lerp(-6, 0, land) };
+        handRTarget = { x: lerp(8, 20 * f, land), y: lerp(24, 4, land) };
+        handLTarget = { x: lerp(-8, -16 * f, land), y: lerp(24, 6, land) };
+        headWhip = 0;
       }
     } else if (isVoid) {
       // ABYSSAL ECLIPSE SOVEREIGN (4.5s)
@@ -4493,29 +4519,57 @@ export function computeSkeletonPose(fighter: FighterState, worldTime: number): S
     y: neck.y - Math.cos(headAngle) * 13.5 * sy,
   };
 
-  const shoulderHalfW = isStrength ? 7.2 : 3.5;
-  const shoulderL: Vec2 = { x: neck.x - shoulderHalfW * f, y: neck.y + 4.5 };
-  const shoulderR: Vec2 = { x: neck.x + shoulderHalfW * f, y: neck.y + 4.5 };
+  const baseShoulderW = isStrength ? 7.2 : 3.5;
+  const shoulderHalfW = lerp(baseShoulderW, 12.0, frontFacingBlend);
+  const shoulderDir = frontFacingBlend > 0.5 ? 1 : f;
+  const shoulderL: Vec2 = { x: neck.x - shoulderHalfW * shoulderDir, y: neck.y + 4.5 };
+  const shoulderR: Vec2 = { x: neck.x + shoulderHalfW * shoulderDir, y: neck.y + 4.5 };
 
   const worldFootL: Vec2 = { x: baseX + footL.x * sx, y: baseY + footL.y * sy };
   const worldFootR: Vec2 = { x: baseX + footR.x * sx, y: baseY + footR.y * sy };
 
   const kneeBend = -f;
-  const kneeL = solveTwoBoneIK(hip, worldFootL, thighLen, shinLen, kneeBend);
-  const kneeR = solveTwoBoneIK(hip, worldFootR, thighLen, shinLen, kneeBend);
+  const kneeL = solveTwoBoneIK(hip, worldFootL, thighLen, shinLen, frontFacingBlend > 0.5 ? -1 : kneeBend);
+  const kneeR = solveTwoBoneIK(hip, worldFootR, thighLen, shinLen, frontFacingBlend > 0.5 ? 1 : kneeBend);
 
-  const worldHandR: Vec2 = {
-    x: shoulderR.x + handRTarget.x * sx,
-    y: shoulderR.y + handRTarget.y * sy,
-  };
-  const worldHandL: Vec2 = {
-    x: shoulderL.x + handLTarget.x * sx,
-    y: shoulderL.y + handLTarget.y * sy,
-  };
+  const worldHandR: Vec2 =
+    frontFacingBlend > 0.01
+      ? {
+          x: lerp(shoulderR.x + handRTarget.x * sx, hip.x + 8 * sx, frontFacingBlend),
+          y: lerp(shoulderR.y + handRTarget.y * sy, hip.y - 3 * sy, frontFacingBlend),
+        }
+      : {
+          x: shoulderR.x + handRTarget.x * sx,
+          y: shoulderR.y + handRTarget.y * sy,
+        };
+  const worldHandL: Vec2 =
+    frontFacingBlend > 0.01
+      ? {
+          x: lerp(shoulderL.x + handLTarget.x * sx, hip.x - 8 * sx, frontFacingBlend),
+          y: lerp(shoulderL.y + handLTarget.y * sy, hip.y - 3 * sy, frontFacingBlend),
+        }
+      : {
+          x: shoulderL.x + handLTarget.x * sx,
+          y: shoulderL.y + handLTarget.y * sy,
+        };
 
   const elbowBend = f;
-  const elbowR = solveTwoBoneIK(shoulderR, worldHandR, upperArmLen, forearmLen, elbowBend);
-  const elbowL = solveTwoBoneIK(shoulderL, worldHandL, upperArmLen, forearmLen, elbowBend);
+  const ikElbowR = solveTwoBoneIK(shoulderR, worldHandR, upperArmLen, forearmLen, elbowBend);
+  const ikElbowL = solveTwoBoneIK(shoulderL, worldHandL, upperArmLen, forearmLen, elbowBend);
+  const elbowR: Vec2 =
+    frontFacingBlend > 0.01
+      ? {
+          x: lerp(ikElbowR.x, hip.x + 25 * sx, frontFacingBlend),
+          y: lerp(ikElbowR.y, (shoulderR.y + hip.y) * 0.52, frontFacingBlend),
+        }
+      : ikElbowR;
+  const elbowL: Vec2 =
+    frontFacingBlend > 0.01
+      ? {
+          x: lerp(ikElbowL.x, hip.x - 25 * sx, frontFacingBlend),
+          y: lerp(ikElbowL.y, (shoulderL.y + hip.y) * 0.52, frontFacingBlend),
+        }
+      : ikElbowL;
 
   let swordBase: Vec2 = { x: worldHandR.x, y: worldHandR.y };
   let swordTip: Vec2 = {
