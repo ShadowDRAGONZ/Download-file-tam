@@ -109,6 +109,47 @@ const PALETTE_FAR: Scp097Palette = {
   rim: 'rgba(230, 235, 245, 0.25)',
 };
 
+export type Scp097FlashMode = 'none' | 'white' | 'crimson' | 'impact';
+
+const PALETTE_FLASH_WHITE: Scp097Palette = {
+  base: '#ffffff',
+  highlight: '#ffffff',
+  mid: '#f1f5f9',
+  shadow: '#cbd5e1',
+  deepAO: '#94a3b8',
+  ink: '#e2e8f0',
+  rim: 'rgba(255, 255, 255, 0.9)',
+};
+
+const PALETTE_FLASH_CRIMSON: Scp097Palette = {
+  base: '#ff4d6d',
+  highlight: '#ff8fa3',
+  mid: '#e11d48',
+  shadow: '#9f1239',
+  deepAO: '#4c0519',
+  ink: '#2a040e',
+  rim: 'rgba(255, 160, 180, 0.75)',
+};
+
+const PALETTE_FLASH_IMPACT: Scp097Palette = {
+  base: '#ffffff',
+  highlight: '#ffffff',
+  mid: '#e2e8f0',
+  shadow: '#94a3b8',
+  deepAO: '#1e293b',
+  ink: '#050507',
+  rim: 'rgba(255, 255, 255, 0.95)',
+};
+
+let activeFlashMode: Scp097FlashMode = 'none';
+
+function getActivePalette(far?: boolean): Scp097Palette {
+  if (activeFlashMode === 'white') return PALETTE_FLASH_WHITE;
+  if (activeFlashMode === 'crimson') return PALETTE_FLASH_CRIMSON;
+  if (activeFlashMode === 'impact') return PALETTE_FLASH_IMPACT;
+  return far ? PALETTE_FAR : PALETTE_NEAR;
+}
+
 const HEAD_CROWN_Y = -19.5;
 const HEAD_BROW_Y = -9.8;
 const HEAD_CHIN_BASE_Y = 13.5;
@@ -318,7 +359,7 @@ export function drawScp097LimbHull(
   const nx = -uy;
   const ny = ux;
 
-  const pal = opts.far ? PALETTE_FAR : PALETTE_NEAR;
+  const pal = getActivePalette(opts.far);
   const midT = clamp(opts.midT ?? 0.42, 0.2, 0.8);
   const startR = opts.startRadius;
   const midR = opts.midRadius;
@@ -456,7 +497,7 @@ export function drawScp097Hand(
   const far = Boolean(opts?.far);
   const thumbDir = opts?.flipThumb ? -1 : 1;
   const scale = opts?.scale ?? 1.0;
-  const pal = far ? PALETTE_FAR : PALETTE_NEAR;
+  const pal = getActivePalette(far);
 
   ctx.save();
   ctx.translate(wrist.x, wrist.y);
@@ -556,7 +597,7 @@ export function drawScp097Foot(
   const yaw = clamp01(opts?.yaw ?? 0.35);
   const splayDir = opts?.splayDir ?? 1;
   const anklePitch = opts?.anklePitch ?? 0;
-  const pal = far ? PALETTE_FAR : PALETTE_NEAR;
+  const pal = getActivePalette(far);
 
   const isOrthoWide = backView || yaw > 0.72;
   // Ankle-local coordinates: ankle is at (0, 0), sole sits at local y = soleY (6.0px at standing)
@@ -625,7 +666,7 @@ export function drawScp097TorsoAndPelvis(
   p: Scp097PoseParams,
   torsoPitchOverride?: number
 ): void {
-  const pal = PALETTE_NEAR;
+  const pal = getActivePalette(false);
   const backView = Boolean(p.backView);
   const yaw = clamp01(p.yaw);
   const hunch = clamp01(p.neckHunch);
@@ -1151,15 +1192,16 @@ export function drawScp097Head(
     ? ctx.createLinearGradient(-hw, HEAD_BROW_Y, hw, HEAD_CHIN_BASE_Y + drop)
     : ctx.createLinearGradient(hw * 1.05, HEAD_CROWN_Y + 4, -hw * 0.95, HEAD_CHIN_BASE_Y + drop);
 
+  const headPal = getActivePalette(false);
   if (isBack) {
-    skinGrad.addColorStop(0, '#c9cac6');
-    skinGrad.addColorStop(0.5, '#e5e5e2');
-    skinGrad.addColorStop(1, '#a8abb0');
+    skinGrad.addColorStop(0, headPal.mid);
+    skinGrad.addColorStop(0.5, headPal.base);
+    skinGrad.addColorStop(1, headPal.shadow);
   } else {
-    skinGrad.addColorStop(0, '#f5f5f2');
-    skinGrad.addColorStop(0.42, '#e5e5e2');
-    skinGrad.addColorStop(0.78, '#c9cac6');
-    skinGrad.addColorStop(1, '#9b9ea2');
+    skinGrad.addColorStop(0, headPal.highlight);
+    skinGrad.addColorStop(0.42, headPal.base);
+    skinGrad.addColorStop(0.78, headPal.mid);
+    skinGrad.addColorStop(1, headPal.shadow);
   }
 
   ctx.fillStyle = skinGrad;
@@ -1452,7 +1494,8 @@ export function drawScp097AnimPose(
   facing: 1 | -1,
   pose: Scp097AnimPose,
   scale = 1,
-  groundOffsetY = 0
+  groundOffsetY = 0,
+  flashMode: Scp097FlashMode = 'none'
 ): Scp097Skeleton {
   const s = solveScp097FK(pose);
   const poseParams: Scp097PoseParams = {
@@ -1477,19 +1520,25 @@ export function drawScp097AnimPose(
     ? (s.pelvisCenter.x + s.headAnchor.headX) * 0.5
     : (s.pelvisCenter.x + (s.ankleNear.x + s.ankleFar.x) * 0.5) * 0.5;
 
+  const prevFlash = activeFlashMode;
+  activeFlashMode = flashMode;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(facing * scale, scale);
   ctx.scale(pose.squashX, pose.squashY);
-  renderScp097SkeletonLayers(ctx, s, poseParams, {
-    torsoPitch: pose.torsoPitch,
-    ankleNearPitch: pose.ankleNearPitch,
-    ankleFarPitch: pose.ankleFarPitch,
-    shadowCenterX,
-    shadowRadiusX,
-    shadowAlpha,
-    shadowY: Math.max(0, groundOffsetY) / Math.max(0.1, pose.squashY),
-  });
-  ctx.restore();
+  try {
+    renderScp097SkeletonLayers(ctx, s, poseParams, {
+      torsoPitch: pose.torsoPitch,
+      ankleNearPitch: pose.ankleNearPitch,
+      ankleFarPitch: pose.ankleFarPitch,
+      shadowCenterX,
+      shadowRadiusX,
+      shadowAlpha,
+      shadowY: Math.max(0, groundOffsetY) / Math.max(0.1, pose.squashY),
+    });
+  } finally {
+    activeFlashMode = prevFlash;
+    ctx.restore();
+  }
   return s;
 }

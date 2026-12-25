@@ -185,12 +185,15 @@ export class DojoRenderer {
 
     const pose = track.ctrl.update(dt, targetState);
     const groundOffsetY = Math.max(0, floorY - f.y);
-    ctx.save();
-    if (f.hitFlashTimer > 0 || isImpactFrame) {
-      ctx.filter = isImpactFrame ? 'contrast(1.6) brightness(1.15)' : 'brightness(1.45)';
-    }
-    drawScp097AnimPose(ctx, f.x, f.y, f.facing, pose, 1.0, groundOffsetY);
-    ctx.restore();
+    const flashMode =
+      isImpactFrame
+        ? 'impact'
+        : f.hitFlashTimer > 0
+          ? 'white'
+          : f.hitFlashCrimsonTimer > 0
+            ? 'crimson'
+            : 'none';
+    drawScp097AnimPose(ctx, f.x, f.y, f.facing, pose, 1.0, groundOffsetY, flashMode);
   }
   private vignetteW = 0;
   private vignetteH = 0;
