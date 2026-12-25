@@ -7156,8 +7156,9 @@ export class DojoSimulation {
 
     // 5. Trigger Awakening Cutscene -> 10s Awakening Mode at 100% Energy (sealed during 10s Skill Lockout or Horse Devolution!)
     const isDevolvedHorse = f.horseDevolutionTimer > 0;
-    const skillsLocked = f.skillLockoutTimer > 0 || isDevolvedHorse;
-    if (f.skillLockoutTimer > 0) {
+    const isScp097NoSkills = f.fighterId === 'scp097';
+    const skillsLocked = f.skillLockoutTimer > 0 || isDevolvedHorse || isScp097NoSkills;
+    if (f.skillLockoutTimer > 0 || isScp097NoSkills) {
       f.attackBufferTimer = 0;
     }
     if (

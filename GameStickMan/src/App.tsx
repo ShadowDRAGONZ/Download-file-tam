@@ -136,7 +136,9 @@ function parseFighterParam(raw: string | null): FighterId | null {
     raw === 'admin' ||
     raw === 'american' ||
     raw === 'strength' ||
-    raw === 'realman'
+    raw === 'realman' ||
+    raw === 'physicist' ||
+    raw === 'scp097'
   ) {
     return raw;
   }

@@ -278,6 +278,7 @@ const FighterPreviewCanvas: React.FC<FighterPreviewCanvasProps> = ({ fighterId, 
       }
 
       if (dummyState.action === 'idle') {
+        if (fighterId !== 'scp097') {
         cooldown -= dt;
         if (cooldown <= 0) {
           const nextAction = flourishSeq[flourishIdx % flourishSeq.length];
@@ -286,6 +287,7 @@ const FighterPreviewCanvas: React.FC<FighterPreviewCanvasProps> = ({ fighterId, 
           dummyState.actionTime = 0;
           dummyState.actionDuration = nextAction === 'attack1' ? 0.34 : 0.48;
           cooldown = selectedRef.current ? 1.65 : 3.4;
+        }
         }
       } else {
         dummyState.actionTime += dt;
@@ -371,6 +373,7 @@ const BOT_SHORT_LABELS: Partial<Record<FighterId, string>> = {
   strength: 'Strength',
   realman: 'Real Man',
   physicist: 'The Physicist',
+  scp097: 'SCP-097',
 };
 
 const BOT_OPPONENT_OPTIONS: Array<{ value: BotFighterChoice; label: string }> = [
@@ -1334,7 +1337,7 @@ export const CharacterSelectOverlay: React.FC<CharacterSelectOverlayProps> = ({
               className="group relative inline-flex items-center justify-center gap-2 px-5 sm:px-8 [@media(max-height:520px)]:px-5 py-2 sm:py-3 [@media(max-height:520px)]:py-1.5 text-white font-display italic font-extrabold text-lg sm:text-2xl [@media(max-height:520px)]:text-lg tracking-[0.14em] uppercase blade-clip-left transition-transform duration-150 active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
               style={{
                 backgroundColor: active.theme.primary,
-                color: active.id === 'physicist' ? '#0F172A' : '#FFFFFF',
+                color: active.id === 'physicist' || active.id === 'scp097' ? '#0F172A' : '#FFFFFF',
                 boxShadow: `0 0 28px ${active.theme.primary}66`,
               }}
             >

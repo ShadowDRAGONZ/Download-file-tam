@@ -150,6 +150,17 @@ const FIGHTER_SIGNALS: Record<FighterId, FighterSignalSpec> = {
     audioPatterns: [/case\s+['"](physicist_snap|gravity_pull|black_hole_hum|space_warp|glass_shatter|supersonic_boom|sphere_detonate)['"]/],
     uiPatterns: [/fighterId\s*===\s*['"]physicist['"]/, /\bphysicist\b/],
   },
+  scp097: {
+    pathTokens: ['scp097'],
+    codePatterns: [
+      /['"]scp097['"]/,
+      /\bScp097AnimController\b/,
+      /\bdrawScp097AnimPose\b/,
+      /\bsolveScp097FK\b/,
+    ],
+    audioPatterns: [],
+    uiPatterns: [/fighterId\s*===\s*['"]scp097['"]/, /\bscp097\b/],
+  },
   horse: {
     pathTokens: ['horse', 'stallion', 'quadruped', 'rodeo'],
     codePatterns: [

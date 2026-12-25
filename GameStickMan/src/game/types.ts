@@ -55,7 +55,8 @@ export type FighterId =
   | 'strength'
   | 'realman'
   | 'physicist'
-  | 'horse';
+  | 'horse'
+  | 'scp097';
 
 export type BotFighterChoice = 'random' | FighterId;
 
@@ -614,6 +615,57 @@ export const FIGHTER_ROSTER: Record<FighterId, FighterProfile> = {
       afterimage: '#CBD5E1',
     },
   },
+  scp097: {
+    id: 'scp097',
+    name: 'SCP-097',
+    shortName: 'SCP-097',
+    archetype: 'Uncanny Anomaly (No Skills Yet)',
+    weaponLabel: 'Gaunt Limbs (Step 1C Preview)',
+    weaponStyle: 'fists',
+    maxComboHits: 4,
+    moveSpeedMult: 1.02,
+    tagline:
+      'Gaunt chalk-pale humanoid anomaly with hunched predatory locomotion, stiff-torso backstep, and forearm face-guard. Core locomotion & animations ready — skills coming in Step 2.',
+    stats: {
+      speed: 88,
+      power: 84,
+      range: 92,
+      technique: 86,
+    },
+    skills: {
+      comboName: 'Chưa gắn đòn đánh (Bước 1C)',
+      skill1Name: 'Skill 1 — Chưa gắn',
+      skill1Short: 'LOCKED',
+      skill1Desc: 'Chưa làm skill ở Bước 1C. Chỉ test model & animation di chuyển, nhảy, dash, backstep, guard.',
+      skill2Name: 'Skill 2 — Chưa gắn',
+      skill2Short: 'LOCKED',
+      skill2Desc: 'Chưa làm skill ở Bước 1C. Sẽ bổ sung bộ skill ở bước tiếp theo.',
+      ultName: 'AWAKENING — CHƯA GẮN',
+      ultDesc: 'Chưa gắn Ultimate/Awakening ở Bước 1C.',
+    },
+    awakening: {
+      kanji: '異',
+      title: 'SCP-097 — PREVIEW',
+      m1Short: 'LOCKED',
+      m1Name: 'Chưa gắn đòn đánh',
+      skill1Short: 'LOCKED',
+      skill1Name: 'Skill 1 — Chưa gắn',
+      skill2Short: 'LOCKED',
+      skill2Name: 'Skill 2 — Chưa gắn',
+      auraColor: '#CBD5E1',
+    },
+    theme: {
+      primary: '#E5E5E2',
+      primaryHover: '#F5F5F2',
+      glow: '#94A3B8',
+      bright: '#F8FAFC',
+      soft: '#C9CAC6',
+      darkBg: '#0E1015',
+      scarfMain: '#141417',
+      scarfHighlight: '#ECECF0',
+      afterimage: '#C9CAC6',
+    },
+  },
   horse: {
     id: 'horse',
     name: 'Horse',
@@ -966,6 +1018,7 @@ export const FIGHTER_LIST: FighterProfile[] = [
   FIGHTER_ROSTER.strength,
   FIGHTER_ROSTER.realman,
   FIGHTER_ROSTER.physicist,
+  FIGHTER_ROSTER.scp097,
 ];
 
 export function getFighterProfile(id: FighterId): FighterProfile {
@@ -973,6 +1026,7 @@ export function getFighterProfile(id: FighterId): FighterProfile {
 }
 
 export function getTrainingSkillOptions(fighterId: FighterId): TrainingForcedSkillOption[] {
+  if (fighterId === 'scp097') return [];
   const profile = getFighterProfile(fighterId);
   if (fighterId === 'admin') {
     return [

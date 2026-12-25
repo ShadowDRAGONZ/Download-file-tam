@@ -2,6 +2,8 @@ import { computeQuadrupedPose, computeSkeletonPose, smoothQuadrupedPose } from '
 import { DojoSimulation } from './simulation';
 import { drawThanhLongDragon, drawThanhLongHeadCloseup, drawTaperedRibbon, drawCalligraphicQiWisp } from './azureDragonModel';
 import { drawPhysicistAwakenedAura, drawPhysicistSceneVfx } from './physicistRenderer';
+import { Scp097AnimController, evaluateScp097TargetPose, type Scp097AnimState } from './scp097Anim';
+import { drawScp097AnimPose } from './scp097Model';
 import {
   ARENA,
   COMBAT_TUNING,
@@ -123,6 +125,73 @@ export type QualityTier = 'HIGH' | 'MEDIUM' | 'LOW';
 export class DojoRenderer {
   public qualityTier: QualityTier = 'HIGH';
   private vignetteCanvas: HTMLCanvasElement | null = null;
+  private scp097Anims: Record<'player' | 'opponent', { ctrl: Scp097AnimController; wasGrounded: boolean; landTimer: number; wasDown: boolean; getupTimer: number; lastWorldTime: number }> = {
+    player: { ctrl: new Scp097AnimController('idle'), wasGrounded: true, landTimer: 0, wasDown: false, getupTimer: 0, lastWorldTime: 0 },
+    opponent: { ctrl: new Scp097AnimController('idle'), wasGrounded: true, landTimer: 0, wasDown: false, getupTimer: 0, lastWorldTime: 0 },
+  };
+
+  private drawLiveScp097(
+    ctx: CanvasRenderingContext2D,
+    slot: 'player' | 'opponent',
+    f: FighterState,
+    worldTime: number,
+    floorY: number,
+    isImpactFrame: boolean
+  ): void {
+    const track = this.scp097Anims[slot];
+    const rawDt = worldTime > track.lastWorldTime ? worldTime - track.lastWorldTime : 1 / 60;
+    const dt = Math.min(Math.max(rawDt, 1 / 240), 1 / 30);
+    track.lastWorldTime = worldTime;
+
+    if (!track.wasGrounded && f.grounded) {
+      track.landTimer = 0.18;
+    }
+    track.wasGrounded = f.grounded;
+    if (track.landTimer > 0) track.landTimer = Math.max(0, track.landTimer - dt);
+
+    const isDown = f.grounded && f.action === 'hurt' && Math.abs(f.tumbleAngle) > 0.65;
+    if (track.wasDown && !isDown && f.grounded && f.action !== 'hurt') {
+      track.getupTimer = 0.42;
+    }
+    track.wasDown = isDown;
+    if (track.getupTimer > 0) track.getupTimer = Math.max(0, track.getupTimer - dt);
+
+    let targetState: Scp097AnimState = 'idle';
+    if (f.guardBrokenTimer > 0) {
+      targetState = 'guard_break';
+    } else if (isDown) {
+      targetState = 'knockdown';
+    } else if (f.action === 'hurt' || f.hitstunTimer > 0) {
+      targetState = 'hitstun';
+    } else if (track.getupTimer > 0 && f.action === 'idle') {
+      targetState = 'getup';
+    } else if (f.action === 'block') {
+      targetState = 'guard';
+    } else if (f.action === 'dash') {
+      targetState = f.vx * f.facing < -15 ? 'backstep' : 'dash';
+    } else if (!f.grounded) {
+      if (f.vy < -160) targetState = 'jump_rise';
+      else if (Math.abs(f.vy) <= 160) targetState = 'jump_apex';
+      else targetState = 'jump_fall';
+    } else if (track.landTimer > 0 && Math.abs(f.vx) < 120) {
+      targetState = 'jump_land';
+    } else if (Math.abs(f.vx) > 210) {
+      targetState = 'run';
+    } else if (Math.abs(f.vx) > 25) {
+      targetState = 'walk';
+    } else {
+      targetState = 'idle';
+    }
+
+    const pose = track.ctrl.update(dt, targetState);
+    const groundOffsetY = Math.max(0, floorY - f.y);
+    ctx.save();
+    if (f.hitFlashTimer > 0 || isImpactFrame) {
+      ctx.filter = isImpactFrame ? 'contrast(1.6) brightness(1.15)' : 'brightness(1.45)';
+    }
+    drawScp097AnimPose(ctx, f.x, f.y, f.facing, pose, 1.0, groundOffsetY);
+    ctx.restore();
+  }
   private vignetteW = 0;
   private vignetteH = 0;
   public setQualityTier(tier: QualityTier): void {
@@ -1431,6 +1500,8 @@ export class DojoRenderer {
           isImpactFrame ? botImpactRim : devolvedAccent || '#F59E0B',
           devolvedAccent
         );
+      } else if (sim.dummy.fighterId === 'scp097') {
+        this.drawLiveScp097(ctx, 'opponent', sim.dummy, sim.worldTime, ARENA.FLOOR_Y, isImpactFrame);
       } else if (!botRealManHidden) {
         if (botVoidTelegraphing) {
           ctx.save();
@@ -1708,6 +1779,8 @@ export class DojoRenderer {
         isImpactFrame ? playerImpactRim : devolvedAccent || '#F59E0B',
         devolvedAccent
       );
+    } else if (sim.fighterId === 'scp097') {
+      this.drawLiveScp097(ctx, 'player', sim.player, sim.worldTime, ARENA.FLOOR_Y, isImpactFrame);
     } else if (!playerRealManHidden) {
       if (playerVoidTelegraphing) {
         ctx.save();
@@ -10167,7 +10240,13 @@ export class DojoRenderer {
     ctx.translate(cx - 8, floorY);
     ctx.scale(scale, scale);
 
-    if (fighterId === 'horse') {
+    if (fighterId === 'scp097') {
+      const previewPose = evaluateScp097TargetPose('idle', worldTime, 0);
+      drawScp097AnimPose(ctx, 8, 0, 1, previewPose, 1.04, 0);
+      ctx.restore();
+      return;
+    }
+        if (fighterId === 'horse') {
       // Live animated Feral Quadruped Horse preview on Character Select card 9 of 9!
       const previewHorse = {
         id: 'player',
